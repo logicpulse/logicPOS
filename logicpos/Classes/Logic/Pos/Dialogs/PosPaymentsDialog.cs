@@ -253,6 +253,27 @@ namespace logicpos.Classes.Gui.Gtk.Pos.Dialogs
             catch (Exception ex)
             {
                 _log.Error(ex.Message, ex);
+                string errorMessage = string.Empty;
+
+                switch (ex.Message)
+                {
+                    case "ERROR_MISSING_SERIE":
+                        errorMessage = string.Format(Resx.dialog_message_error_creating_financial_document, Resx.dialog_message_error_creating_financial_document_missing_series);
+                        break;
+                    default:
+                        errorMessage = string.Format(Resx.dialog_message_error_creating_financial_document, ex.Message);
+                        break;
+                }
+                Utils.ShowMessageTouch(
+                    _sourceWindow,
+                    DialogFlags.Modal,
+                    new Size(600, 400),
+                    MessageType.Error,
+                    ButtonsType.Close,
+                    Resx.global_error,
+                    errorMessage
+                );
+
                 this.Run();
             }
         }
