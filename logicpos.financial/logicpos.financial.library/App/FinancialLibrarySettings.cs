@@ -4,9 +4,8 @@
     /// Warning this is a Private Key Must be Private for "*.softwarevendor.plugin"
     /// this SecretKey are paired with VenderPlugin SecretKey
     /// </summary>
-    public class SettingsApp : logicpos.shared.App.SettingsApp
+    public static class FinancialLibrarySettings
     {
-        // internal 
         public static string SecretKey = "***REMOVIDO***";
     }
 }
