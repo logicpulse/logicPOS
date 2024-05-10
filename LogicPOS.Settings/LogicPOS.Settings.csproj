@@ -5,8 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\logicpos.plugins\logicpos.plugin.contracts\logicpos.plugin.contracts.csproj" />
-    <ProjectReference Include="..\logicpos.plugins\logicpos.plugin.library\logicpos.plugin.library.csproj" />
+    <ProjectReference Include="..\LogicPOS.Plugin\LogicPOS.Plugin.csproj" />
   </ItemGroup>
 
 </Project>
