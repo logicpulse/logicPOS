@@ -1,15 +1,16 @@
 ﻿using System.Windows.Forms;
 
 
-namespace logicpos.documentviewer
+
+namespace LogicPOS.PDFViewer.Winforms
 {
-    public partial class startDocumentViewer : Form
+    public partial class PDFViewer : Form
     {
-        
-        public startDocumentViewer(string docPath, int widthPDF, int heightPDF, bool export)
+
+        public PDFViewer(string docPath, int widthPDF, int heightPDF, bool export = true)
         {
-           
-            InitializeComponent(docPath, widthPDF, heightPDF, export);
+
+            InitializeComponent(docPath, widthPDF, heightPDF);
         }
 
         private void pdfToolStripMain1_ItemClicked(object sender, ToolStripItemClickedEventArgs e)

@@ -1,4 +1,4 @@
-﻿namespace WindowsFormsApp1
+﻿namespace LogicPOS.PDFViewer.Winforms
 {
     partial class PDFViewer
     {
