@@ -1,9 +1,8 @@
 ﻿using logicpos.shared.Enums;
 using LogicPOS.Data.XPO.Settings;
 using LogicPOS.Domain.Entities;
-using LogicPOS.Globalization;
-using LogicPOS.Reporting.Common;
-using LogicPOS.Reporting.Reports.Documents;
+using LogicPOS.Reporting.Data.Common;
+using LogicPOS.Reporting.Reports.Data;
 using LogicPOS.Settings;
 using LogicPOS.Utility;
 using System;
@@ -36,6 +35,8 @@ namespace LogicPOS.Reporting.Reports
             _readableFilter = readableFilter;
             _reportToken = "REPORT_SALES_PER_VAT";
             _viewMode = viewMode;
+
+            Initialize();
         }
 
         public void Initialize()
@@ -64,7 +65,7 @@ namespace LogicPOS.Reporting.Reports
                                 AND {0}
                                 GROUP BY cfOid, fdVat, ftDocumentTypeDesignation", _filter);
 
-            ReportList<VatSalesSummaryReport> GCDocumentFinanceVatSalesSummary = new ReportList<VatSalesSummaryReport>("", 0, query);
+            ReportList<VatSalesSummaryReportData> GCDocumentFinanceVatSalesSummary = new ReportList<VatSalesSummaryReportData>("", 0, query);
 
             foreach (var item in GCDocumentFinanceVatSalesSummary)
             {
