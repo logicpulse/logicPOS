@@ -57,7 +57,7 @@ namespace LogicPOS.Reporting.Reports
 
         private void PrepareDataSources()
         {
-            ReportList<SystemAuditViewReportData> systemAuditViewReportDataList = new ReportList<SystemAuditViewReportData>(_filter, string.Empty, "SauDate");
+            ReportDataList<SystemAuditViewReportData> systemAuditViewReportDataList = new ReportDataList<SystemAuditViewReportData>(_filter, string.Empty, "SauDate");
 
             if (PluginSettings.HasSoftwareVendorPlugin)
             {
