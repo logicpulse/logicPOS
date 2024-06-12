@@ -57,7 +57,7 @@ namespace LogicPOS.Reporting.Reports
 
         private void PrepareDataSources()
         {
-            ReportDataList<ArticleStockMovementViewReportData> articleStockMovementViewReportDataList = new ReportDataList<ArticleStockMovementViewReportData>(_filter);
+            ReportDataList<StockMovementViewReportData> articleStockMovementViewReportDataList = new ReportDataList<StockMovementViewReportData>(_filter);
 
             _report.RegisterData(articleStockMovementViewReportDataList, "ArticleStockMovement");
 
