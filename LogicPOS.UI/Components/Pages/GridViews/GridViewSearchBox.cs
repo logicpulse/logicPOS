@@ -152,7 +152,6 @@ namespace LogicPOS.UI.Components
         {
             _filter.Refilter();
 
-            //Always set Cursor position to first record on filter, else we LOST Cursor, and it can Crash on Cursor dependent CRUD methods like UPDATE/DELETE
             TreeIter treeIter;
             _filter.GetIterFirst(out treeIter);
             _gridView.SetCursor(_filter.GetPath(treeIter), _gridView.Columns[0], false);
@@ -170,28 +169,19 @@ namespace LogicPOS.UI.Components
         }
         public void BtnMore_Clicked(object sender, EventArgs e)
         {
-
-            ShowMoreButton = true;
-            Button_MoreResponse();
-            TreeIter treeIter;
-
-            _filter.GetIterFirst(out treeIter);
-            _gridView.SetCursor(_filter.GetPath(treeIter), _gridView.Columns[0], false);
-            //_treeView.ScrollToCell(_listStoreModelFilter.GetPath(treeIter), _treeView.Columns[0], false, 0, 0);
+            TreeIter iterator;
+            _filter.GetIterFirst(out iterator);
+            _gridView.SetCursor(_filter.GetPath(iterator), _gridView.Columns[0], false);
             ShowMoreButton = false;
-            Button_MoreResponse();
         }
         public void BtnFilter_Clicked(object sender, EventArgs e)
         {
-
             ShowFilterButton = true;
-            Button_FilterResponse();
             TreeIter treeIter;
 
             _filter.GetIterFirst(out treeIter);
             _gridView.SetCursor(_filter.GetPath(treeIter), _gridView.Columns[0], false);
             ShowFilterButton = false;
-            Button_MoreResponse();
         }
         public bool FilterData(TreeModel model, TreeIter iterator)
         {
@@ -220,14 +210,6 @@ namespace LogicPOS.UI.Components
             }
 
             return result;
-        }
-        public bool Button_MoreResponse()
-        {
-            return ShowMoreButton;
-        }
-        public bool Button_FilterResponse()
-        {
-            return ShowFilterButton;
         }
     }
 }
