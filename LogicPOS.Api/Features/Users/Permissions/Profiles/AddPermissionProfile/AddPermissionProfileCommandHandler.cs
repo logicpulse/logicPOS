@@ -1,7 +1,6 @@
 ﻿using ErrorOr;
 using LogicPOS.Api.Errors;
 using LogicPOS.Api.Features.Common;
-using MediatR;
 using System;
 using System.Net.Http;
 using System.Net.Http.Json;
