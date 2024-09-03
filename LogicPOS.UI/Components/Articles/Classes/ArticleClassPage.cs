@@ -37,9 +37,9 @@ namespace LogicPOS.UI.Components.Pages
         protected override void AddColumns()
         {
             GridView.AppendColumn(Columns.CreateCodeColumn(0));
-            GridView.AppendColumn(Columns.CreateDesignationColumn(4));
+            GridView.AppendColumn(Columns.CreateDesignationColumn(1));
             GridView.AppendColumn(CreateAcronymColumn());
-            GridView.AppendColumn(Columns.CreateUpdatedAtColumn(5));
+            GridView.AppendColumn(Columns.CreateUpdatedAtColumn(3));
         }
 
         private TreeViewColumn CreateAcronymColumn()
@@ -51,7 +51,7 @@ namespace LogicPOS.UI.Components.Pages
             }
 
             var title = GeneralUtils.GetResourceByName("global_acronym");
-            return Columns.CreateColumn(title, 5, RenderMonth);
+            return Columns.CreateColumn(title, 2, RenderMonth);
         }
 
         protected override void InitializeSort()
