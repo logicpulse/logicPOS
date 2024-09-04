@@ -29,7 +29,6 @@ namespace LogicPOS.UI.Components.Modals
 
         protected override void AddValidatableFields()
         {
-
             switch (_modalMode)
             {
                 case EntityModalMode.Insert:
