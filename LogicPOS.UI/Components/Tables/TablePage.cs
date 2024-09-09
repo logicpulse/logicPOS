@@ -1,6 +1,5 @@
 ﻿using ErrorOr;
 using Gtk;
-using LogicPOS.Api.Entities;
 using LogicPOS.Api.Features.Tables.GetAllTables;
 using LogicPOS.UI.Components.Modals;
 using LogicPOS.UI.Components.Pages.GridViews;
