@@ -37,7 +37,7 @@ namespace LogicPOS.UI.Components.Pages
             GridView.AppendColumn(CreateNameColumn());
             GridView.AppendColumn(CreateProfileColumn());
             GridView.AppendColumn(CreateFiscalNumberColumn());
-            GridView.AppendColumn(Columns.CreateUpdatedAtColumn(3));
+            GridView.AppendColumn(Columns.CreateUpdatedAtColumn(4));
         }
 
         private TreeViewColumn CreateNameColumn()
