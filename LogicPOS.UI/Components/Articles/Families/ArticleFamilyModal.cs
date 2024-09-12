@@ -3,7 +3,6 @@ using LogicPOS.Api.Features.Articles.Families.AddArticleFamily;
 using LogicPOS.Api.Features.Articles.Families.UpdateArticleFamily;
 using LogicPOS.Api.Features.CommissionGroups.GetAllCommissionGroups;
 using LogicPOS.Api.Features.Printers.GetAllPrinters;
-using LogicPOS.Api.ValueObjects;
 using System.Collections.Generic;
 using System.Linq;
 
@@ -17,15 +16,10 @@ namespace LogicPOS.UI.Components.Modals
 
         private AddArticleFamilyCommand CreateAddCommand()
         {
-            var button = new Button { 
-                ButtonLabel = _txtButtonName.Text,
-                ButtonImage = _imagePicker.FileChooserButton.Filename
-            };
-
             return new AddArticleFamilyCommand
             {
                 Designation = _txtDesignation.Text,
-                Button = button,
+                Button = GetButton(),
                 CommissionGroupId = _comboCommissionGroups.SelectedEntity?.Id,
                 PrinterId = _comboPrinters.SelectedEntity?.Id,
                 Notes = _txtNotes.Value.Text
@@ -34,12 +28,6 @@ namespace LogicPOS.UI.Components.Modals
 
         private UpdateArticleFamilyCommand CreateUpdateCommand()
         {
-            var button = new Button
-            {
-                ButtonLabel = _txtButtonName.Text,
-                ButtonImage = _imagePicker.FileChooserButton.Filename
-            };
-
             return new UpdateArticleFamilyCommand
             {
                 Id = _entity.Id,
@@ -48,7 +36,7 @@ namespace LogicPOS.UI.Components.Modals
                 NewCommissionGroupId = _comboCommissionGroups.SelectedEntity?.Id,
                 NewPrinterId = _comboPrinters.SelectedEntity?.Id,
                 NewDesignation = _txtDesignation.Text,
-                NewButton = button,
+                NewButton = GetButton(),
                 NewNotes = _txtNotes.Value.Text,
                 IsDeleted = _checkDisabled.Active
             };
@@ -62,7 +50,7 @@ namespace LogicPOS.UI.Components.Modals
             _txtCode.Text = _entity.Code;
             _txtDesignation.Text = _entity.Designation;
             _txtButtonName.Text = _entity.Button?.ButtonLabel;
-            _imagePicker.FileChooserButton.SetFilename(_entity.Button?.ButtonImage);
+            _imagePicker.SetImage(_entity.Button?.ButtonImage);
             _checkDisabled.Active = _entity.IsDeleted;
             _txtNotes.Value.Text = _entity.Notes;
         }

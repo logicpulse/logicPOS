@@ -30,6 +30,15 @@ namespace LogicPOS.UI.Components.Modals
             InitializeCommissionGroupsComboBox();
         }
 
+        private Api.ValueObjects.Button GetButton()
+        {
+            return new Api.ValueObjects.Button
+            {
+                ButtonLabel = _txtButtonName.Text,
+                ButtonImage = _imagePicker.FileChooserButton.Filename
+            };
+        }
+
         private void InitializePrintersComboBox()
         {
             var printers = GetPrinters();
