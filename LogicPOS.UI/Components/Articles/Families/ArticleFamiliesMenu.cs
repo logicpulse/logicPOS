@@ -15,7 +15,6 @@ namespace LogicPOS.UI.Components.Menus
     public class ArticleFamiliesMenu : Gtk.Table
     {
         private readonly ISender _mediator = DependencyInjection.Services.GetRequiredService<IMediator>();
-        public int ScrollerHeight { get; set; } = 0;
         public int ButtonFontSize = Convert.ToInt16(AppSettings.Instance.fontPosBaseButtonSize);
         public int MaxCharsPerButtonLabel { get; set; } = AppSettings.Instance.posBaseButtonMaxCharsPerLabel;
         public string ButtonOverlay { get; set; } = PathsSettings.ImagesFolderLocation + @"Buttons\Pos\button_overlay.png";
@@ -33,11 +32,9 @@ namespace LogicPOS.UI.Components.Menus
         public uint Rows { get; set; } = 6;
         public uint Columns { get; set; } = 1;
         public Size ButtonSize { get; set; } = new Size(176, 120);
-
         public Window SourceWindow { get; set; }
         public ArticleFamily SelectedFamily { get; set; }
         public CustomButton SelectedButton { get; set; }
-        public string Order { get; set; }
 
         public event Action<ArticleFamily> FamilySelected;
 
