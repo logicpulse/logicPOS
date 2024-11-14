@@ -48,5 +48,19 @@ namespace LogicPOS.UI.Components.Pages
             AddUpdatedAtSorting(2);
         }
 
+        #region Singleton
+        private static InputReadersPage _instance;
+        public static InputReadersPage Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    _instance = new InputReadersPage(null);
+                }
+                return _instance;
+            }
+        }
+        #endregion
     }
 }

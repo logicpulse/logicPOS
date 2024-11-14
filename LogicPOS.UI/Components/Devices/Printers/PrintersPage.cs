@@ -2,6 +2,7 @@
 using Gtk;
 using LogicPOS.Api.Entities;
 using LogicPOS.Api.Features.Printers.GetAllPrinters;
+using LogicPOS.UI.Components.BackOffice.Windows;
 using LogicPOS.UI.Components.Modals;
 using LogicPOS.UI.Components.Pages.GridViews;
 using LogicPOS.Utility;
@@ -78,5 +79,20 @@ namespace LogicPOS.UI.Components.Pages
                 return leftPrinter.Type.Designation.CompareTo(rightPrinter.Type.Designation);
             });
         }
+
+        #region Signleton
+        private static PrintersPage _instance;
+        public static PrintersPage Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    _instance = new PrintersPage(BackOfficeWindow.Instance);
+                }
+                return _instance;
+            }
+        }
+        #endregion
     }
 }

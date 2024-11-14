@@ -2,6 +2,7 @@
 using Gtk;
 using LogicPOS.Api.Entities;
 using LogicPOS.Api.Features.DocumentTypes.GetAllDocumentTypes;
+using LogicPOS.UI.Components.BackOffice.Windows;
 using LogicPOS.UI.Components.Modals;
 using LogicPOS.UI.Components.Pages.GridViews;
 using LogicPOS.Utility;
@@ -82,6 +83,22 @@ namespace LogicPOS.UI.Components.Pages
                 return leftType.Acronym.CompareTo(rightType.Acronym);
             });
         }
+
+        #region Singleton
+        private static DocumentTypesPage _instance;
+        public static DocumentTypesPage Instance
+        {
+            get
+            {
+                if (_instance == null)
+                {
+                    _instance = new DocumentTypesPage(BackOfficeWindow.Instance);
+                }
+
+                return _instance;
+            }
+        }
+        #endregion
     }
 
 }
