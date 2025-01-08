@@ -1,7 +1,7 @@
 ﻿using ErrorOr;
 using MediatR;
 
-namespace LogicPOS.Api.Features.Database.DatabaseBackup
+namespace LogicPOS.Api.Features.Database
 {
     public class BackupDatabaseCommand : IRequest<ErrorOr<Unit>>
     {
