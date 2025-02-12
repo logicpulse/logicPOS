@@ -61,12 +61,14 @@ namespace LogicPOS.UI.Components.Modals
         private void InitializeTxtDocumnetNumber()
         {
             TxtDocumnetNumber = new TextBox(WindowSettings.Source,
-                                                GeneralUtils.GetResourceByName("global_document_number"),
-                                                isRequired: false,
-                                                isValidatable: false,
-                                                includeSelectButton: false,
-                                                includeKeyBoardButton: false,
-                                                style: TextBoxStyle.Lite);
+                                            GeneralUtils.GetResourceByName("global_document_number"),
+                                            isRequired: false,
+                                            isValidatable: false,
+                                            includeSelectButton: true,
+                                            includeKeyBoardButton: false,
+                                            style: TextBoxStyle.Lite);
+
+            TxtDocumnetNumber.SelectEntityClicked += BtnSelectDocumentNumber_Clicked;
         }
 
         private void InitializeTxtDate()
