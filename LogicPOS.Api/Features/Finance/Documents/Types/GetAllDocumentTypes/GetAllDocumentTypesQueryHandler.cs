@@ -1,7 +1,6 @@
 ﻿using ErrorOr;
-using LogicPOS.Api.Entities;
-using LogicPOS.Api.Features.Common.Caching;
 using LogicPOS.Api.Features.Common.Requests;
+using LogicPOS.Api.Features.Finance.Documents.Types.Common;
 using Microsoft.Extensions.Caching.Memory;
 using System.Collections.Generic;
 using System.Net.Http;
