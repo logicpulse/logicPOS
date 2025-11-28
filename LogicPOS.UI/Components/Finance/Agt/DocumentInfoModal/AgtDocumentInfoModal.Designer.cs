@@ -1,4 +1,4 @@
-﻿using Gtk;
+using Gtk;
 using LogicPOS.UI.Buttons;
 using LogicPOS.UI.Components.InputFields;
 using LogicPOS.UI.Components.Modals.Common;
@@ -7,7 +7,7 @@ using System.Drawing;
 
 namespace LogicPOS.UI.Components.Finance.Agt
 {
-    public  partial class AgtDocumentInfoModal : Modal
+    public  partial class AgtDocumentInfoModal 
     {
         protected override ActionAreaButtons CreateActionAreaButtons()
         {
