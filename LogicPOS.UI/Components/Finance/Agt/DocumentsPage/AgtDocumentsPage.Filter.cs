@@ -1,7 +1,5 @@
 ﻿using Gtk;
-using LogicPOS.Api.Features.Common.Pagination;
 using LogicPOS.Api.Features.Finance.Agt.ListOnlineDocuments;
-using LogicPOS.Api.Features.Finance.Documents.Documents.Common;
 using LogicPOS.UI.Components.Modals;
 using System;
 
@@ -11,7 +9,6 @@ namespace LogicPOS.UI.Components.Pages
     {
         private AgtDocumentsFilterModal _filterModal = null;
         public event EventHandler PageChanged;
-        public PaginatedResult<DocumentViewModel> Documents { get; private set; }
 
         private static ListOnlineDocumentsQuery GetDefaultQuery()
         {
