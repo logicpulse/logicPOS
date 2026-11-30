@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -959,7 +959,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
                 ("Emissão Recibos", "Menu/menu_dashboard_emissao_recibos.svg", false),
                 ("Recibos", "Menu/menu_dashboard_recibos.svg", false),
                 ("Conta corrente", "Menu/menu_dashboard_conta_corrente.svg", false),
-                ("Sessões de Trabalho", (string?)null, false)
+                ("Sessões de Trabalho", "Menu/menu_sessoes_de_trabalho.svg", false)
             }),
             ("Relatórios", "Menu/menu_relatorios_relatorios.svg", new[]
             {
@@ -971,7 +971,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
                 ("Subfamílias", "Menu/menu_artigos_subfamilias.svg", false),
                 ("Artigos", "Menu/menu_artigos_artigos.svg", false),
                 ("Tipo de artigos", "Menu/menu_artigos_tipos_artigo.svg", false),
-                ("Classe do artigo", (string?)null, false),
+                ("Classe do artigo", "Menu/menu_classe_do_artigo.svg", false),
                 ("Tipo de Preço", "Menu/menu_artigos_tipos_preco.svg", false),
                 ("Gestão de Stocks", "Menu/menu_artigos_gestao_stocks.svg", false),
                 ("Importar Artigos", "Menu/menu_importacao_importar_artigos.svg", false),
@@ -1471,7 +1471,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
             items.Add(("Restaurar de ficheiro", "Menu/menu_sistema_restauro.svg", false));
         }
 
-        items.Add(("Atualizar", null, false));
+        items.Add(("Atualizar", "Menu/menu_atualizar.svg", false));
         items.Add(("Sair da Sessão", "Menu/menu_sistema_logout.svg", true));
         return items.ToArray();
     }
