@@ -18,4 +18,10 @@ public sealed class AtcudFormatShouldPrintTests
     [Fact]
     public void ShouldPrint_returns_true_for_valid_atcud()
         => Assert.True(AtcudFormat.ShouldPrint("ABC1234X-1"));
+
+    [Fact]
+    public void ForPrint_reads_qr_field_h_when_stored_atcud_is_a_placeholder()
+        => Assert.Equal(
+            "ATCOD10-5",
+            AtcudFormat.ForPrint("-5", "A:210803177*H:ATCOD10-5*R:2543"));
 }

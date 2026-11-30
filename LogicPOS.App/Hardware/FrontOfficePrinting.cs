@@ -233,6 +233,7 @@ internal static class FrontOfficePrinting
                     true);
             }
 
+            var alreadyPrinted = await source.WasPrintedAsync(documentId);
             if (PosDocumentRules.IsCreditNote(job.Document.Type))
             {
                 await ThermalPrinterOutput.SendAsync(job.Printer, job.Document.Number, ThermalInvoiceRenderer.Render(job));
@@ -243,7 +244,10 @@ internal static class FrontOfficePrinting
             }
             else
             {
-                await ThermalPrinterOutput.SendAsync(job.Printer, job.Document.Number, ThermalInvoiceRenderer.Render(job));
+                await ThermalPrinterOutput.SendAsync(
+                    job.Printer,
+                    job.Document.Number,
+                    ThermalInvoiceRenderer.Render(job, isSecondCopy: alreadyPrinted));
             }
 
             if (job.OpenDrawer)
@@ -260,7 +264,14 @@ internal static class FrontOfficePrinting
 
             try
             {
-                await source.RegisterPrintAsync(documentId);
+                if (alreadyPrinted && PosDocumentRules.IsCreditNote(job.Document.Type) == false)
+                {
+                    await source.RegisterReprintAsync(documentId, 1, "Segunda via", secondPrint: true);
+                }
+                else
+                {
+                    await source.RegisterPrintAsync(documentId);
+                }
             }
             catch
             {

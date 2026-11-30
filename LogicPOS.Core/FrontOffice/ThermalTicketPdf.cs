@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using LogicPOS.Application.Features.Finance.Documents.PdfGeneration;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -112,7 +112,7 @@ public static class ThermalTicketPdf
             var document = _data.Document!;
             column.Item().AlignCenter().Text(document.TypeName).Bold().FontSize(11);
             column.Item().AlignCenter().Text(document.Number).Bold().FontSize(10);
-            column.Item().AlignCenter().Text(_isSecondCopy ? "2ª Via" : "Original").FontSize(9);
+            column.Item().AlignCenter().Text(_isSecondCopy ? "2.ª Via" : "Original").FontSize(9);
             column.Item().AlignCenter()
                 .Text(document.CreatedAt.ToString("d", CultureInfo.CurrentCulture))
                 .FontSize(8);
@@ -263,9 +263,10 @@ public static class ThermalTicketPdf
         private void ComposeFiscal(ColumnDescriptor column)
         {
             var document = _data.Document!;
-            if (AtcudFormat.ShouldPrint(document.Atcud))
+            var atcud = AtcudFormat.ForPrint(document.Atcud, document.AtQRCode);
+            if (atcud is not null)
             {
-                column.Item().AlignCenter().Text($"ATCUD: {document.Atcud}").FontSize(7);
+                column.Item().AlignCenter().Text($"ATCUD: {atcud}").FontSize(8);
             }
 
             if (string.IsNullOrWhiteSpace(document.FiscalCodeLine) == false)
@@ -313,7 +314,7 @@ public static class ThermalTicketPdf
                 .FontSize(6);
             if (_isSecondCopy && PosDocumentRules.IsCreditNote(_data.Document!.Type) == false)
             {
-                column.Item().PaddingTop(2).AlignCenter().Text("2ª Via — conteúdo idêntico ao original").Bold().FontSize(7);
+                column.Item().PaddingTop(2).AlignCenter().Text("2.ª Via - conteúdo idêntico ao original").Bold().FontSize(7);
             }
         }
 
