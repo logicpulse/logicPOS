@@ -1,4 +1,4 @@
-namespace LogicPOS.App.Views;
+﻿namespace LogicPOS.App.Views;
 
 /// <summary>Maps BackOffice page titles to the same menu SVG used in the sidebar.</summary>
 internal static class BackOfficePageIcons
@@ -12,13 +12,14 @@ internal static class BackOfficePageIcons
         ["Emissão Recibos"] = "Menu/menu_dashboard_emissao_recibos.svg",
         ["Recibos"] = "Menu/menu_dashboard_recibos.svg",
         ["Conta corrente"] = "Menu/menu_dashboard_conta_corrente.svg",
-        ["Sessões de Trabalho"] = "Menu/menu_dashboard_documentos_b.svg",
+        ["Sessões de Trabalho"] = "Menu/menu_sessoes_de_trabalho.svg",
+        ["Primeiros passos"] = "Menu/menu_primeiros_passos.svg",
         ["Relatórios"] = "Menu/menu_relatorios_relatorios.svg",
         ["Artigos"] = "Menu/menu_artigos_artigos.svg",
         ["Famílias"] = "Menu/menu_artigos_familas.svg",
         ["Subfamílias"] = "Menu/menu_artigos_subfamilias.svg",
         ["Tipo de artigos"] = "Menu/menu_artigos_tipos_artigo.svg",
-        ["Classe do artigo"] = "Menu/menu_artigos_artigos.svg",
+        ["Classe do artigo"] = "Menu/menu_classe_do_artigo.svg",
         ["Tipo de Preço"] = "Menu/menu_artigos_tipos_preco.svg",
         ["Gestão de Stocks"] = "Menu/menu_artigos_gestao_stocks.svg",
         ["Importar Artigos"] = "Menu/menu_importacao_importar_artigos.svg",
@@ -76,7 +77,7 @@ internal static class BackOfficePageIcons
         ["Backup DB"] = "Menu/menu_sistema_backup.svg",
         ["Restaurar DB"] = "Menu/menu_sistema_restauro.svg",
         ["Restaurar de ficheiro"] = "Menu/menu_sistema_restauro.svg",
-        ["Atualizar"] = "Menu/menu_sistema.svg",
+        ["Atualizar"] = "Menu/menu_atualizar.svg",
         ["Sair da Sessão"] = "Menu/menu_sistema_logout.svg",
         ["Motivos"] = "Menu/menu_informacoes_fiscais_movimentos_isencao_iva.svg"
     };
