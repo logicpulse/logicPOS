@@ -454,18 +454,18 @@ public partial class PdfDocumentView : UserControl
                 Busy.Show("A imprimir...");
                 try
                 {
-                    var (handled, printError) = await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
-                    if (handled && printError is null)
+                    var attempt = await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
+                    if (attempt.Handled && attempt.Error is null)
                     {
                         SetStatus(string.Empty);
                         PrintUi.Success(this, "Documento enviado para a impressora.");
                         return;
                     }
 
-                    if (FrontOfficePrinting.YieldsToPdfPrint(handled, printError) == false)
+                    if (FrontOfficePrinting.YieldsToPdfPrint(attempt) == false)
                     {
                         SetStatus(string.Empty);
-                        PrintUi.Error(this, printError!);
+                        PrintUi.Error(this, attempt.Error!);
                         return;
                     }
                 }

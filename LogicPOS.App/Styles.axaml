@@ -1956,6 +1956,14 @@
         <Setter Property="MaxHeight" Value="40" />
     </Style>
 
+    <Style Selector="TextBlock.pos_menu_price">
+        <Setter Property="TextAlignment" Value="Center" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="Margin" Value="3,0,3,2" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
     <Style Selector="Image.pos_menu_image">
         <Setter Property="Stretch" Value="Uniform" />
         <Setter Property="HorizontalAlignment" Value="Center" />

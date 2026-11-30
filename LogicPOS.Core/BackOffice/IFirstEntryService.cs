@@ -1,4 +1,4 @@
-namespace LogicPOS.Core.BackOffice;
+﻿namespace LogicPOS.Core.BackOffice;
 
 /// <summary>Outcome of <see cref="IFirstEntryService.ConfirmAsync"/>.</summary>
 public enum FirstEntryConfirmationResult
@@ -16,7 +16,10 @@ public enum FirstEntryConfirmationResult
     AlreadyConfirmed,
 
     /// <summary>The accepted demo sample did not finish loading. Nothing was kept.</summary>
-    DemoFailed
+    DemoFailed,
+
+    /// <summary>Company data was saved. Demo was not loaded because articles already exist.</summary>
+    DemoArticlesExist
 }
 
 /// <summary>What the first entry would show: the three steps and their starting values.</summary>

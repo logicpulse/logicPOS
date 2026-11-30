@@ -1,4 +1,4 @@
-using LogicPOS.Application.Features.System;
+﻿using LogicPOS.Application.Features.System;
 using LogicPOS.Persistence.DataFixes;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
@@ -44,6 +44,14 @@ public class DatabaseMigrationsService : IDatabaseMigrationsService
             _logger.LogInformation(
                 "Cleared {ClearedCount} legacy AT production preference parameter value(s).",
                 cleared);
+        }
+
+        var priced = DemoArticleSeedPrices.Apply(_database);
+        if (priced > 0)
+        {
+            _logger.LogInformation(
+                "Assigned a net price to {PricedCount} demo article(s) that were still at zero.",
+                priced);
         }
 
         return pendingMigrations.Length;

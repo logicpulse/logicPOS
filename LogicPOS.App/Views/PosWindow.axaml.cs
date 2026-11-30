@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
@@ -1350,7 +1350,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 article.Text,
                 true,
                 false,
-                () => AddArticle(article));
+                () => AddArticle(article),
+                priceText: MoneyFormat.Format(article.CatalogPrice));
             PlaceMenu(
                 button,
                 layout.ArticleX + (column * layout.ButtonWidth),
@@ -1390,7 +1391,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 article.Text,
                 true,
                 false,
-                () => AddArticle(article));
+                () => AddArticle(article),
+                priceText: MoneyFormat.Format(article.CatalogPrice));
             PlaceMenu(
                 button,
                 layout.ArticleX + (column * layout.ButtonWidth),
@@ -1468,6 +1470,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                     continue;
                 }
 
+                var price = ExtractMenuPrice(request.Button);
                 var imageClass = request.Fill ? "pos_menu_image_fill" : "pos_menu_image";
                 var image = new Image
                 {
@@ -1478,7 +1481,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 var portraitArticle = request.Fill && _layout.IsPortrait;
                 request.Button.Content = request.Button.Classes.Contains("pos_menu_subfamily")
                     ? BuildSubfamilyTileContent(label, image)
-                    : BuildMenuTileContent(label, image, portraitArticle);
+                    : BuildMenuTileContent(label, image, portraitArticle, price);
 
                 if ((index + 1) % chunk == 0)
                 {
@@ -1711,7 +1714,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
         string? assetImageUri = null,
         bool subfamily = false,
         bool photoTile = false,
-        bool favorites = false)
+        bool favorites = false,
+        string? priceText = null)
     {
         // Em portrait os artigos seguem a referência: fundo verde (não cinzento landscape).
         var colorClass = favorites
@@ -1745,9 +1749,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
         }
         else if (image is not null || (article && _layout.IsPortrait))
         {
-            button.Content = BuildMenuTileContent(text, image, article && _layout.IsPortrait);
+            button.Content = BuildMenuTileContent(text, image, article && _layout.IsPortrait, priceText);
         }
-        else
+        else if (string.IsNullOrEmpty(priceText))
         {
             button.Content = new TextBlock
             {
@@ -1755,6 +1759,18 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 Text = text,
                 VerticalAlignment = VerticalAlignment.Center
             };
+        }
+        else
+        {
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(new TextBlock
+            {
+                Classes = { "pos_menu_caption" },
+                Text = text,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            stack.Children.Add(MenuPrice(priceText));
+            button.Content = stack;
         }
 
         if (selected)
@@ -1775,14 +1791,14 @@ public partial class PosWindow : UserControl, IOfficeSurface
         return button;
     }
 
-    private static Control BuildMenuTileContent(string text, Image? image, bool portraitArticle)
+    private static Control BuildMenuTileContent(string text, Image? image, bool portraitArticle, string? priceText = null)
     {
         var caption = new TextBlock
         {
             Classes = { portraitArticle ? "pos_fo_article_caption" : "pos_menu_caption" },
             Text = text
         };
-        var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
+        var content = new Grid { RowDefinitions = new RowDefinitions(string.IsNullOrEmpty(priceText) ? "*,Auto" : "*,Auto,Auto") };
         if (image is not null)
         {
             // Clip frame + Center alignment so UniformToFill crops symmetrically (not bottom-biased).
@@ -1793,6 +1809,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         Grid.SetRow(caption, 1);
         content.Children.Add(caption);
+        if (string.IsNullOrEmpty(priceText) == false)
+        {
+            var price = MenuPrice(priceText);
+            Grid.SetRow(price, 2);
+            content.Children.Add(price);
+        }
 
         if (portraitArticle == false)
         {
@@ -1851,13 +1873,46 @@ public partial class PosWindow : UserControl, IOfficeSurface
             Border { Child: Panel tile } => tile.Children.OfType<Border>()
                 .Where(item => item.Classes.Contains("pos_menu_subfamily_check") == false)
                 .Select(item => item.Child).OfType<TextBlock>().LastOrDefault()?.Text ?? string.Empty,
-            Grid grid => grid.Children.OfType<TextBlock>().LastOrDefault()?.Text ?? string.Empty,
-            Panel panel => panel.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBlock>())
-                .LastOrDefault()?.Text
-                ?? panel.Children.OfType<TextBlock>().LastOrDefault()?.Text
-                ?? string.Empty,
+            Grid grid => LastCaption(grid.Children.OfType<TextBlock>()),
+            Panel panel => LastCaption(panel.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBlock>()))
+                is { Length: > 0 } nested
+                ? nested
+                : LastCaption(panel.Children.OfType<TextBlock>()),
             _ => string.Empty
         };
+    }
+
+    private static string LastCaption(IEnumerable<TextBlock> blocks) =>
+        blocks.Where(item => item.Classes.Contains("pos_menu_price") == false).LastOrDefault()?.Text ?? string.Empty;
+
+    private static TextBlock MenuPrice(string price) => new()
+    {
+        Classes = { "pos_menu_price" },
+        Text = price
+    };
+
+    private static string? ExtractMenuPrice(object? content)
+    {
+        switch (content)
+        {
+            case TextBlock text when text.Classes.Contains("pos_menu_price"):
+                return text.Text;
+            case Panel panel:
+                foreach (var child in panel.Children)
+                {
+                    var found = ExtractMenuPrice(child);
+                    if (found is not null)
+                    {
+                        return found;
+                    }
+                }
+
+                break;
+            case Decorator decorator:
+                return ExtractMenuPrice(decorator.Child);
+        }
+
+        return null;
     }
 
     private Image? TryLoadMenuImage(string? imageBase64, string? assetImageUri, bool fill)

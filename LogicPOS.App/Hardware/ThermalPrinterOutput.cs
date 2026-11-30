@@ -1,9 +1,17 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using LogicPOS.Core.FrontOffice;
 
 namespace LogicPOS.App.Hardware;
+
+/// <summary>Windows spooler has no printer with the configured name. Not a translated UI string.</summary>
+internal sealed class ThermalPrinterNotFoundException : InvalidOperationException
+{
+    public ThermalPrinterNotFoundException(string message) : base(message)
+    {
+    }
+}
 
 /// <summary>
 /// Sends ESC/POS bytes to a raw TCP endpoint (NetworkName, port 9100) or to the Windows spooler (RAW datatype).
@@ -120,7 +128,7 @@ internal static class ThermalPrinterOutput
 
         if (OpenPrinter(printerName, out var handle, IntPtr.Zero) == false)
         {
-            throw new InvalidOperationException($"Impressora \"{printerName}\" não encontrada: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
+            throw new ThermalPrinterNotFoundException($"Impressora \"{printerName}\" não encontrada: {new Win32Exception(Marshal.GetLastWin32Error()).Message}");
         }
 
         try

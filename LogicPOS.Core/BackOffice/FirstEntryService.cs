@@ -188,6 +188,7 @@ public sealed class FirstEntryService : IFirstEntryService
         var previousModule = _configuration["DatabaseSettings:Module"];
         _configuration["DatabaseSettings:Module"] = mode;
         var committed = false;
+        var demoArticlesExist = false;
         FirstEntryConfirmationResult? stopped = null;
         try
         {
@@ -198,6 +199,7 @@ public sealed class FirstEntryService : IFirstEntryService
             await strategy.ExecuteAsync(async () =>
             {
                 stopped = null;
+                demoArticlesExist = false;
                 database.ChangeTracker.Clear();
                 await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
 
@@ -238,21 +240,28 @@ public sealed class FirstEntryService : IFirstEntryService
 
                 if (request.DemoAccepted)
                 {
-                    var loaded = false;
-                    try
+                    if (await database.Articles.AnyAsync(cancellationToken))
                     {
-                        loaded = await _loadDemoSample(scope.ServiceProvider, cancellationToken);
+                        demoArticlesExist = true;
                     }
-                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    else
                     {
-                        AppLogging.Error(exception, "First entry: demo sample failed to load; confirmation rolled back.");
-                    }
+                        var loaded = false;
+                        try
+                        {
+                            loaded = await _loadDemoSample(scope.ServiceProvider, cancellationToken);
+                        }
+                        catch (Exception exception) when (exception is not OperationCanceledException)
+                        {
+                            AppLogging.Error(exception, "First entry: demo sample failed to load; confirmation rolled back.");
+                        }
 
-                    if (loaded == false)
-                    {
-                        await transaction.RollbackAsync(cancellationToken);
-                        stopped = FirstEntryConfirmationResult.DemoFailed;
-                        return;
+                        if (loaded == false)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            stopped = FirstEntryConfirmationResult.DemoFailed;
+                            return;
+                        }
                     }
                 }
 
@@ -299,7 +308,9 @@ public sealed class FirstEntryService : IFirstEntryService
             }
         }
 
-        return FirstEntryConfirmationResult.Confirmed;
+        return demoArticlesExist
+            ? FirstEntryConfirmationResult.DemoArticlesExist
+            : FirstEntryConfirmationResult.Confirmed;
     }
 
     public async Task<string?> GetResolvedOperationModeAsync(CancellationToken cancellationToken = default)

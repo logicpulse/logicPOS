@@ -1373,17 +1373,17 @@ public partial class DocumentsListing : UserControl
                     && (string.IsNullOrWhiteSpace(printer) || chosenIsThermal);
                 if (rowUsesThermal)
                 {
-                    var (handled, error) = await PrintThermalDocumentAsync(row.Id);
-                    if (FrontOfficePrinting.YieldsToPdfPrint(handled, error) == false)
+                    var attempt = await PrintThermalDocumentAsync(row.Id);
+                    if (FrontOfficePrinting.YieldsToPdfPrint(attempt) == false)
                     {
-                        if (error is null)
+                        if (attempt.Error is null)
                         {
                             sent++;
                             thermal++;
                         }
                         else
                         {
-                            printError ??= error;
+                            printError ??= attempt.Error;
                         }
 
                         continue;
@@ -1457,12 +1457,15 @@ public partial class DocumentsListing : UserControl
         }
     }
 
-    private static async Task<(bool Handled, string? Error)> PrintThermalDocumentAsync(Guid documentId)
+    private static async Task<FrontOfficePrinting.ThermalPrintAttempt> PrintThermalDocumentAsync(Guid documentId)
     {
         if (await NeedsReprintDialogAsync(documentId))
         {
             // Already printed: caller must open the reprint dialog (copies + motive).
-            return (true, "Documento já impresso. Use Imprimir e indique o motivo da segunda via.");
+            return new FrontOfficePrinting.ThermalPrintAttempt(
+                true,
+                "Documento já impresso. Use Imprimir e indique o motivo da segunda via.",
+                false);
         }
 
         return await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
