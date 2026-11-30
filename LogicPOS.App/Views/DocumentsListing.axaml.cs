@@ -1837,6 +1837,9 @@ public partial class DocumentsListing : UserControl
         }
 
         var search = SearchBox.Text?.Trim();
+        var selectedId = background && DocumentGrid.SelectedItem is CheckedDocument selected
+            ? selected.Id
+            : (Guid?)null;
         try
         {
             var page = await services.GetRequiredService<IPosDocumentService>().ListByPeriodAsync(
@@ -1858,6 +1861,8 @@ public partial class DocumentsListing : UserControl
             _totalPages = Math.Max(1, page.TotalPages);
             _loadedSearch = search ?? string.Empty;
             _picked.RemoveWhere(id => _rows.Exists(row => row.Id == id) == false);
+            if (selectedId is Guid keepId)
+                _picked.Add(keepId);
             _loadFailed = false;
             EmptyLabel.Text = DocumentsListingText.EmptyPeriod();
         }
@@ -1886,6 +1891,13 @@ public partial class DocumentsListing : UserControl
         }
 
         ShowPage();
+        if (selectedId is Guid restoreId
+            && DocumentGrid.ItemsSource is IEnumerable<CheckedDocument> visible)
+        {
+            var match = visible.FirstOrDefault(row => row.Id == restoreId);
+            if (match is not null)
+                DocumentGrid.SelectedItem = match;
+        }
     }
 
     private void GoToPage(int page)
@@ -2170,6 +2182,8 @@ public partial class DocumentsListing : UserControl
         }
 
         public PosDocumentRow Source { get; }
+
+        public Guid Id => Source.Id;
 
         public bool IsSelected
         {

@@ -59,6 +59,21 @@ public static class AccessPinRules
         if (value.Length == 0)
             return null;
 
+        return ValidateNonEmpty(value);
+    }
+
+    /// <summary>Null when valid. Rejects empty PIN (create user).</summary>
+    public static string? ValidateRequired(string? pin)
+    {
+        var value = (pin ?? string.Empty).Trim();
+        if (value.Length == 0)
+            return "O PIN de acesso é obrigatório.";
+
+        return ValidateNonEmpty(value);
+    }
+
+    private static string? ValidateNonEmpty(string value)
+    {
         if (value.Length < MinimumLength || value.Any(character => char.IsDigit(character) == false))
             return "O PIN deve ter pelo menos 4 dígitos.";
 
