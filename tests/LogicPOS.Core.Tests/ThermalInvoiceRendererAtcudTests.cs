@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core.FrontOffice;
 
@@ -22,10 +22,43 @@ public sealed class ThermalInvoiceRendererAtcudTests
         Assert.Contains("ATCUD: ABC1234X-1", text, StringComparison.Ordinal);
     }
 
-    private static ThermalInvoiceJob BuildJob(string? atcud, string? atDocCodeId)
+    [Fact]
+    public void EscPos_prints_atcud_from_qr_when_stored_value_is_a_placeholder()
+    {
+        var job = BuildJob(atcud: "-5", atDocCodeId: null, qr: "A:210803177*H:ATCOD10-5*R:2543");
+        var text = Decode(ThermalInvoiceRenderer.Render(job));
+        Assert.Contains("ATCUD: ATCOD10-5", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EscPos_second_copy_says_segunda_via()
+    {
+        var text = Decode(ThermalInvoiceRenderer.Render(BuildJob(atcud: "-1", atDocCodeId: null), isSecondCopy: true));
+        Assert.Contains("2.ª Via", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Original", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EscPos_narrow_totals_stay_within_32_columns()
+    {
+        var job = BuildJob(
+            atcud: "-1",
+            atDocCodeId: null,
+            printer: new ThermalPrinterSettings { ColumnsNormal = 36, ColumnsBold = 33, ColumnsSmall = 48 });
+        var text = Decode(ThermalInvoiceRenderer.Render(job));
+        var total = text.Split('\n').First(line => line.Contains("Total Final", StringComparison.Ordinal));
+        Assert.True(total.TrimEnd('\r').Length <= 32);
+        Assert.Contains(1.23m.ToString("F2", System.Globalization.CultureInfo.CurrentCulture), total, StringComparison.Ordinal);
+    }
+
+    private static ThermalInvoiceJob BuildJob(
+        string? atcud,
+        string? atDocCodeId,
+        string? qr = null,
+        ThermalPrinterSettings? printer = null)
         => new()
         {
-            Printer = new ThermalPrinterSettings(),
+            Printer = printer ?? new ThermalPrinterSettings(),
             PrintQrCode = false,
             Company = new ThermalCompany
             {
@@ -57,13 +90,13 @@ public sealed class ThermalInvoiceRendererAtcudTests
                 TotalTax = 0.23m,
                 TotalFinal = 1.23m,
                 Atcud = atcud,
-                AtDocCodeId = atDocCodeId
+                AtDocCodeId = atDocCodeId,
+                AtQrCode = qr
             }
         };
 
     private static string Decode(byte[] payload)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        return Encoding.GetEncoding(860).GetString(payload);
+        return Encoding.UTF8.GetString(payload);
     }
 }

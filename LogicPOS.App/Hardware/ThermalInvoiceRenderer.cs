@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using LogicPOS.Core.FrontOffice;
 
@@ -25,8 +25,7 @@ internal sealed class ThermalInvoiceRenderer
 
     private ThermalInvoiceRenderer(ThermalInvoiceJob job, bool isSecondCopy)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        _encoding = Encoding.GetEncoding(860, new EncoderReplacementFallback("?"), new DecoderReplacementFallback("?"));
+        _encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         _job = job;
         _isSecondCopy = isSecondCopy || job.IsSecondCopy;
         _columns = job.Printer.ColumnsNormal > 0 ? job.Printer.ColumnsNormal : ThermalPrinterSettings.DefaultColumnsNormal;
@@ -51,7 +50,8 @@ internal sealed class ThermalInvoiceRenderer
     private void Print()
     {
         Raw(0x1B, 0x40);
-        Raw(0x1B, 0x74, 0x03);
+        Raw(0x1C, 0x2E);
+        Raw(0x1B, 0x74, 0xFF);
         PrintCompanyHeader();
         PrintExtendedHeader();
         PrintDocumentMaster();
@@ -125,9 +125,7 @@ internal sealed class ThermalInvoiceRenderer
         Center();
         Bold(document.Number);
         Center();
-        Line(_isSecondCopy
-            ? L("global_print_copy_title2", "2ª Via")
-            : L("global_print_copy_title1", "Original"));
+        Line(_isSecondCopy ? "2.ª Via" : L("global_print_copy_title1", "Original"));
         if (_isSecondCopy)
         {
             Center();
@@ -276,7 +274,9 @@ internal sealed class ThermalInvoiceRenderer
         })
         {
             var text = value.ToString("F2", CultureInfo.CurrentCulture);
-            var labelWidth = Math.Max(1, _columns - text.Length);
+            // 60 mm rolls wrap a 36-column bold line and drop the amount.
+            var width = _narrow ? Math.Min(_columns, 32) : _columns;
+            var labelWidth = Math.Max(1, width - text.Length);
             Bold((label.Length > labelWidth ? label[..labelWidth] : label).PadRight(labelWidth) + text);
         }
 
@@ -368,20 +368,19 @@ internal sealed class ThermalInvoiceRenderer
     {
         var document = _job.Document;
 
-        // GTK prints ATCUD before QR when the document ATCUD has a real validation prefix.
-        if (AtcudFormat.ShouldPrint(document.Atcud))
-        {
-            Center();
-            Small();
-            Line($"ATCUD: {document.Atcud}");
-            Normal();
-            Feed();
-        }
-
         if (string.IsNullOrWhiteSpace(document.FiscalCodeLine) == false)
         {
             Center();
             Line(document.FiscalCodeLine);
+            Feed();
+        }
+
+        // Normal font, immediately above the QR. Font B (Small) is dropped by some 60 mm printers.
+        var atcud = AtcudFormat.ForPrint(document.Atcud, document.AtQrCode);
+        if (atcud is not null)
+        {
+            Center();
+            Line($"ATCUD: {atcud}");
             Feed();
         }
 
@@ -473,7 +472,7 @@ internal sealed class ThermalInvoiceRenderer
         Line("LogicPOS");
         if (_isSecondCopy && PosDocumentRules.IsCreditNote(_job.Document.Type) == false)
         {
-            Bold("2ª Via — conteúdo idêntico ao original");
+            Bold("2.ª Via - conteúdo idêntico ao original");
         }
 
         Normal();
