@@ -39,7 +39,7 @@ public sealed class FiscalMarksPrintTests
                 var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
                 var document = await database.Documents.AsNoTracking()
                     .FirstAsync(item => item.Id == issued.DocumentId);
-                Assert.StartsWith("QR ", document.ATQRCode, StringComparison.Ordinal);
+                Assert.StartsWith("A:", document.ATQRCode, StringComparison.Ordinal);
                 Assert.NotEqual(document.Number, document.ATQRCode);
             }
 
@@ -48,7 +48,7 @@ public sealed class FiscalMarksPrintTests
             Assert.NotNull(pdfPath);
             var pdf = ReadPdfText(pdfPath);
             Assert.Contains("ATCUD: TESTE005-", pdf, StringComparison.Ordinal);
-            Assert.Contains("MARK ", pdf, StringComparison.Ordinal);
+            Assert.Contains("/AT", pdf, StringComparison.Ordinal);
         }
         finally
         {
@@ -112,7 +112,7 @@ public sealed class FiscalMarksPrintTests
             Assert.NotNull(pdfPath);
             var pdf = ReadPdfText(pdfPath);
             Assert.Contains("ATCUD: TESTE005-", pdf, StringComparison.Ordinal);
-            Assert.Contains("MARK ", pdf, StringComparison.Ordinal);
+            Assert.Contains("/AT", pdf, StringComparison.Ordinal);
         }
         finally
         {
