@@ -277,6 +277,7 @@ internal class DocumentCreator : EntityCreator<Document>
         }
 
         document.CalculateTotals();
+        SnapSinglePaymentCent(document);
         if (document.PaymentMethods is not null && document.PaymentMethods.Count == 1)
         {
             document.PaymentMethods.First().Amount = document.TotalFinal.Round();
@@ -286,6 +287,30 @@ internal class DocumentCreator : EntityCreator<Document>
         AssignAtcud();
 
         return document;
+    }
+
+    /// <summary>
+    /// A single payment sent by the UI (split share, with or without customer discount) can be one cent
+    /// off the sum of recalculated lines. Keep the stored total on the amount that was shown.
+    /// </summary>
+    private static void SnapSinglePaymentCent(Document document)
+    {
+        if (document.PaymentMethods is not { Count: 1 })
+            return;
+        if (document.Details is not { Count: > 0 } details)
+            return;
+
+        var requested = document.PaymentMethods[0].Amount.Round();
+        var computed = document.TotalFinal.Round();
+        var delta = requested - computed;
+        if (delta == 0m || Math.Abs(delta) != 0.01m)
+            return;
+
+        var line = details[details.Count - 1];
+        line.TotalTax = (line.TotalTax + delta).ToStoredPrecision();
+        line.TotalFinal = (line.TotalNet + line.TotalTax).ToStoredPrecision();
+        document.TotalTax = (document.TotalTax + delta).ToStoredPrecision();
+        document.CalculateTotals();
     }
 
     /// <summary>GTK ProcessFinanceDocument: ATCUD = ATDocCodeValidacaoSerie + "-" + sequential number.</summary>
