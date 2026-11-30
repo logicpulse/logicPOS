@@ -1425,9 +1425,7 @@ public partial class DocumentsListing : UserControl
                 }
             }
 
-            var batchIsThermal = backOfficeOnly == false
-                && rows.All(row => PosDocumentRules.UsesThermalPrinter(row.ResolvedType));
-            if (string.IsNullOrWhiteSpace(printer) == false && (batchIsThermal == false || chosenIsThermal == false))
+            if (string.IsNullOrWhiteSpace(printer) == false && chosenIsThermal == false)
             {
                 PdfPrinterMemory.RememberA4(printer);
             }
