@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -79,6 +79,8 @@ public partial class NewDocumentWindow : UserControl
     private NewDocumentLine? _editing;
     private LineSnapshot? _editSnapshot;
     private CancellationTokenSource? _editImageLoad;
+    private readonly Dictionary<Guid, Bitmap?> _articleBitmaps = new();
+    private readonly Dictionary<Guid, Task<Bitmap?>> _articleBitmapLoads = new();
 
     public string? CreatedPdfPath { get; private set; }
 
@@ -2132,7 +2134,9 @@ public partial class NewDocumentWindow : UserControl
         var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 4 };
         details.Children.Add(new TextBlock { Text = choice.Code, FontSize = 11, Foreground = Brush.Parse("#52636E") });
         details.Children.Add(new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeight.SemiBold,
-            TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis });
+            TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis });
+        details.Children.Add(new TextBlock { Text = Money(choice.Article.CatalogPrice), FontSize = 12, FontWeight = FontWeight.SemiBold,
+            Foreground = Brush.Parse("#1E1E1E") });
         Grid.SetColumn(details, 1);
         grid.Children.Add(details);
         var button = new Button { Classes = { "doc_catalog_tile" }, Content = grid, Width = 220, Height = 90,
@@ -2149,13 +2153,13 @@ public partial class NewDocumentWindow : UserControl
             {
                 try
                 {
-                    var data = await service.GetButtonImageAsync(ButtonImageKind.Article, choice.Article.Id, tokenSource.Token);
-                    if (string.IsNullOrWhiteSpace(data) || tokenSource.IsCancellationRequested) return;
-                    var bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data));
-                    if (bitmap is null) return;
-                    if (tokenSource.IsCancellationRequested) { bitmap.Dispose(); return; }
+                    var bitmap = await ArticleBitmapAsync(service, choice.Article.Id, tokenSource.Token);
+                    if (bitmap is null || tokenSource.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     preview.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform };
-                    button.DetachedFromVisualTree += (_, _) => bitmap.Dispose();
                 }
                 catch (Exception) { /* The article remains selectable with its initials. */ }
             }
@@ -2426,11 +2430,6 @@ public partial class NewDocumentWindow : UserControl
     private void CloseEditor()
     {
         _editImageLoad?.Cancel();
-        if (EditArticleImage.Source is IDisposable previous)
-        {
-            previous.Dispose();
-        }
-
         EditArticleImage.Source = null;
         EditQuantity.IsReadOnly = false;
         LineEditor.IsVisible = false;
@@ -2687,16 +2686,9 @@ public partial class NewDocumentWindow : UserControl
         {
             try
             {
-                var data = await service.GetButtonImageAsync(ButtonImageKind.Article, articleId, tokenSource.Token);
-                if (string.IsNullOrWhiteSpace(data) || tokenSource.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                var bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data), tokenSource.Token);
+                var bitmap = await ArticleBitmapAsync(service, articleId, tokenSource.Token);
                 if (bitmap is null || tokenSource.IsCancellationRequested)
                 {
-                    bitmap?.Dispose();
                     return;
                 }
 
@@ -2704,18 +2696,53 @@ public partial class NewDocumentWindow : UserControl
                 {
                     if (tokenSource.IsCancellationRequested)
                     {
-                        bitmap.Dispose();
                         return;
                     }
 
                     image.Source = bitmap;
-                    frame.DetachedFromVisualTree += (_, _) => bitmap.Dispose();
                 });
             }
             catch (Exception)
             {
                 // Keep the empty thumb when the article has no image.
             }
+        }
+    }
+
+    private Task<Bitmap?> ArticleBitmapAsync(IPosCatalogService service, Guid articleId, CancellationToken token)
+    {
+        if (_articleBitmaps.TryGetValue(articleId, out var cached))
+        {
+            return Task.FromResult(cached);
+        }
+
+        if (_articleBitmapLoads.TryGetValue(articleId, out var pending))
+        {
+            return pending.WaitAsync(token);
+        }
+
+        var load = LoadArticleBitmapAsync(service, articleId);
+        _articleBitmapLoads[articleId] = load;
+        return load.WaitAsync(token);
+    }
+
+    private async Task<Bitmap?> LoadArticleBitmapAsync(IPosCatalogService service, Guid articleId)
+    {
+        try
+        {
+            var data = await service.GetButtonImageAsync(ButtonImageKind.Article, articleId, CancellationToken.None);
+            Bitmap? bitmap = null;
+            if (string.IsNullOrWhiteSpace(data) == false)
+            {
+                bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data));
+            }
+
+            _articleBitmaps[articleId] = bitmap;
+            return bitmap;
+        }
+        finally
+        {
+            _articleBitmapLoads.Remove(articleId);
         }
     }
 
@@ -2743,16 +2770,9 @@ public partial class NewDocumentWindow : UserControl
         {
             try
             {
-                var data = await service.GetButtonImageAsync(ButtonImageKind.Article, articleId, token);
-                if (string.IsNullOrWhiteSpace(data) || token.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                var bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data), token);
+                var bitmap = await ArticleBitmapAsync(service, articleId, token);
                 if (bitmap is null || token.IsCancellationRequested)
                 {
-                    bitmap?.Dispose();
                     return;
                 }
 
@@ -2760,13 +2780,7 @@ public partial class NewDocumentWindow : UserControl
                 {
                     if (token.IsCancellationRequested)
                     {
-                        bitmap.Dispose();
                         return;
-                    }
-
-                    if (EditArticleImage.Source is IDisposable previous)
-                    {
-                        previous.Dispose();
                     }
 
                     EditArticleImage.Source = bitmap;

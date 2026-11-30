@@ -294,6 +294,11 @@ public partial class FirstEntryWindow : Window
                     Completed = result == FirstEntryConfirmationResult.Confirmed;
                     Close();
                     break;
+                case FirstEntryConfirmationResult.DemoArticlesExist:
+                    Completed = true;
+                    LblStatus.Text = "Já existem artigos. Os dados de demonstração não foram duplicados.";
+                    Close();
+                    break;
                 case FirstEntryConfirmationResult.InvalidFiscalNumber:
                     LblStatus.Text = GtkFormRules.InvalidFiscalNumberUserMessage;
                     break;

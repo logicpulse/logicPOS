@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using LogicPOS.Application.Features.System;
 using LogicPOS.Core;
 using LogicPOS.Core.Fiscal;
@@ -112,8 +112,8 @@ internal static class FrontOfficePrinting
 
     public static async Task<string?> PrintInvoiceAsync(Guid documentId)
     {
-        var (_, error) = await TryPrintInvoiceAsync(documentId);
-        return error;
+        var attempt = await TryPrintInvoiceAsync(documentId);
+        return attempt.Error;
     }
 
     /// <summary>
@@ -184,53 +184,42 @@ internal static class FrontOfficePrinting
         return installed.FirstOrDefault(item => string.Equals(item, name.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>Thermal attempt. <see cref="Unavailable"/> is the PDF fallback flag, independent of the message language.</summary>
+    internal readonly record struct ThermalPrintAttempt(bool Handled, string? Error, bool Unavailable);
+
     /// <summary>
     /// The PDF preview prints A4 when thermal did not take the job, or when the terminal has no usable thermal printer.
     /// </summary>
-    public static bool YieldsToPdfPrint(bool handled, string? error)
-    {
-        if (handled == false)
-        {
-            return true;
-        }
-
-        if (string.IsNullOrWhiteSpace(error))
-        {
-            return false;
-        }
-
-        return error.Contains("não configurada", StringComparison.OrdinalIgnoreCase)
-            || error.Contains("Não há impressora térmica", StringComparison.OrdinalIgnoreCase)
-            || error.Contains("não encontrada", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool YieldsToPdfPrint(ThermalPrintAttempt attempt)
+        => attempt.Handled == false || attempt.Unavailable;
 
     /// <summary>
     /// Same as <see cref="PrintInvoiceAsync"/>, but also tells whether a thermal printer handled the document.
     /// </summary>
-    public static async Task<(bool Handled, string? Error)> TryPrintInvoiceAsync(Guid documentId)
+    public static async Task<ThermalPrintAttempt> TryPrintInvoiceAsync(Guid documentId)
     {
         var blocked = PrintBlockedMessage();
         if (blocked is not null)
         {
-            return (false, blocked);
+            return new ThermalPrintAttempt(false, blocked, false);
         }
 
         var circulation = await TryTransportCirculationBlockAsync(documentId);
         if (circulation is not null)
         {
-            return (true, circulation);
+            return new ThermalPrintAttempt(true, circulation, false);
         }
 
         if (await IsBackOfficeOnlyAsync())
         {
             // BackOffice mode always prints A4 via the Windows spooler — never thermal.
-            return (false, null);
+            return new ThermalPrintAttempt(false, null, false);
         }
 
         var source = AppComposition.Services?.GetService<IThermalPrintSource>();
         if (source is null || documentId == Guid.Empty)
         {
-            return (false, null);
+            return new ThermalPrintAttempt(false, null, false);
         }
 
         try
@@ -238,7 +227,10 @@ internal static class FrontOfficePrinting
             var job = await source.GetInvoiceJobAsync(documentId);
             if (job is null)
             {
-                return (true, "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.");
+                return new ThermalPrintAttempt(
+                    true,
+                    "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.",
+                    true);
             }
 
             if (PosDocumentRules.IsCreditNote(job.Document.Type))
@@ -275,11 +267,15 @@ internal static class FrontOfficePrinting
                 // The ticket is already on paper; a failed print record must not report a print error
             }
 
-            return (true, null);
+            return new ThermalPrintAttempt(true, null, false);
+        }
+        catch (ThermalPrinterNotFoundException exception)
+        {
+            return new ThermalPrintAttempt(true, exception.Message, true);
         }
         catch (Exception exception)
         {
-            return (true, exception.Message);
+            return new ThermalPrintAttempt(true, exception.Message, false);
         }
     }
 
