@@ -1,10 +1,13 @@
-﻿using LogicPOS.Core.BackOffice;
+﻿using LogicPOS.Application.Features.Finance.Documents;
+using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
+using LogicPOS.Core.Tests.FiscalPlugin;
 using LogicPOS.Persistence.Database;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using UglyToad.PdfPig;
 
 namespace LogicPOS.Core.Tests.Fiscal;
 
@@ -12,9 +15,11 @@ namespace LogicPOS.Core.Tests.Fiscal;
 public sealed class LocalIssueAtQrCodePersistenceTests
 {
     [Fact]
-    public async Task Local_issue_with_fiscal_plugin_persists_ATQRCode_from_DescribePrint()
+    public async Task Local_issue_persists_at_qr_payload_for_fs_ft_and_nc()
     {
         var root = Directory.CreateTempSubdirectory("logicpos-atqr-persist-");
+        string? ftPdf = null;
+        string? ncPdf = null;
         try
         {
             var services = await ConfigureReadyToIssueAsync(root);
@@ -25,41 +30,104 @@ public sealed class LocalIssueAtQrCodePersistenceTests
                 var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
                 var series = await database.DocumentSeries
                     .Include(item => item.DocumentType)
-                    .FirstAsync(item => item.IsDeleted == false && item.DocumentType!.Acronym == "FS");
-                series.ATDocCodeValidationSeries = "ABC1234X";
+                    .Where(item => item.IsDeleted == false
+                        && item.DocumentType!.Acronym != null
+                        && (item.DocumentType.Acronym == "FS"
+                            || item.DocumentType.Acronym == "FT"
+                            || item.DocumentType.Acronym == "NC"))
+                    .ToListAsync();
+                foreach (var item in series)
+                {
+                    item.ATDocCodeValidationSeries = "ABC1234X";
+                }
+
                 await database.SaveChangesAsync();
             }
 
-            var issued = await IssueSimplifiedAsync(services);
-            Assert.Null(issued.Error);
+            var fs = await IssueAsync(services, "FS", null);
+            Assert.Null(fs.Error);
+            await AssertAtPayloadAsync(services, fs.DocumentId);
 
-            await using (var scope = services.CreateAsyncScope())
-            {
-                var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-                var document = await database.Documents.AsNoTracking()
-                    .FirstAsync(item => item.Id == issued.DocumentId);
-                Assert.False(string.IsNullOrWhiteSpace(document.ATQRCode));
-                Assert.StartsWith("QR ", document.ATQRCode, StringComparison.Ordinal);
-                Assert.Contains(document.Number, document.ATQRCode, StringComparison.Ordinal);
-            }
+            var ft = await IssueAsync(services, "FT", null);
+            Assert.Null(ft.Error);
+            await AssertAtPayloadAsync(services, ft.DocumentId);
+
+            var nc = await IssueAsync(services, "NC", ft.DocumentId);
+            Assert.Null(nc.Error);
+            await AssertAtPayloadAsync(services, nc.DocumentId);
+
+            var documents = services.GetRequiredService<IPosDocumentService>();
+            ftPdf = await documents.CreateA4FileAsync(ft.DocumentId, CancellationToken.None);
+            ncPdf = await documents.CreateA4FileAsync(nc.DocumentId, CancellationToken.None);
+            AssertPortugalPrint(ftPdf);
+            AssertPortugalPrint(ncPdf);
         }
         finally
         {
             Cleanup(root);
+            TryDelete(ftPdf);
+            TryDelete(ncPdf);
         }
     }
 
-    private static async Task<PosDocumentResult> IssueSimplifiedAsync(IServiceProvider services)
+    private static async Task AssertAtPayloadAsync(IServiceProvider services, Guid documentId)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var document = await database.Documents.AsNoTracking().FirstAsync(item => item.Id == documentId);
+        Assert.True((document.Hash?.Length ?? 0) >= 31, document.Hash ?? "<null>");
+        Assert.False(string.IsNullOrWhiteSpace(document.ATQRCode));
+        Assert.StartsWith("A:", document.ATQRCode, StringComparison.Ordinal);
+        Assert.NotEqual(document.Number, document.ATQRCode.Trim());
+        Assert.Contains($"G:{document.Number}", document.ATQRCode, StringComparison.Ordinal);
+    }
+
+    private static void AssertPortugalPrint(string? path)
+    {
+        Assert.False(string.IsNullOrWhiteSpace(path));
+        using var pdf = PdfDocument.Open(path!);
+        var text = string.Join('\n', pdf.GetPages().Select(page => page.Text));
+        var hash4 = DocumentCertificationText.ExtractHash4Chars(SampleDocumentHasher.Hash);
+        Assert.Contains("ATCUD:", text, StringComparison.Ordinal);
+        Assert.Contains("/AT", text, StringComparison.Ordinal);
+        Assert.Contains(hash4, text, StringComparison.Ordinal);
+    }
+
+    private static void TryDelete(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || File.Exists(path) == false)
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static async Task<PosDocumentResult> IssueAsync(
+        IServiceProvider services,
+        string documentType,
+        Guid? parentDocumentId)
     {
         var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
         Assert.NotNull(customer);
         var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
         var article = catalog.Articles.First();
+        PosDocumentHeader? header = documentType is "FS" or "FR"
+            ? new PosDocumentHeader { PaymentToken = "MONEY" }
+            : parentDocumentId is Guid parent
+                ? new PosDocumentHeader { ParentDocumentId = parent }
+                : null;
         return await services.GetRequiredService<IPosDocumentService>().IssueDocumentAsync(
-            "FS",
+            documentType,
             customer.Id,
             [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
-            new PosDocumentHeader { PaymentToken = "MONEY" },
+            header,
             cancellationToken: CancellationToken.None);
     }
 

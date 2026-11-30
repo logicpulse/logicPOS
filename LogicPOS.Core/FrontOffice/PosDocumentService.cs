@@ -1346,21 +1346,43 @@ public sealed class PosDocumentService : IPosDocumentService
             issuerFiscalNumber = company.FiscalNumber;
         }
 
+        if (string.IsNullOrWhiteSpace(issuerFiscalNumber))
+        {
+            var preferences = services.GetRequiredService<LogicPOSDbContext>();
+            issuerFiscalNumber = await preferences.PreferenceParameters.AsNoTracking()
+                .Where(item => item.Token == "COMPANY_FISCALNUMBER")
+                .Select(item => item.Value)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var currency = document.Currency?.Acronym;
+        if (currency is null && document.ExchangeRate > 0m && document.ExchangeRate != 1m)
+        {
+            currency = await services.GetRequiredService<ICurrencyRepository>()
+                .GetAcronymAsync(document.CurrencyId, cancellationToken);
+        }
+
+        var fiscalDocument = ToFiscalDocument(document, issuerFiscalNumber, currency);
+        var module = services.GetService<IFiscalModule>();
         if (string.IsNullOrWhiteSpace(document.ATQRCode))
         {
-            var currency = document.Currency?.Acronym;
-            if (currency is null && document.ExchangeRate > 0m && document.ExchangeRate != 1m)
-            {
-                currency = await services.GetRequiredService<ICurrencyRepository>()
-                    .GetAcronymAsync(document.CurrencyId, cancellationToken);
-            }
-            var mark = FiscalMarks.Read(
-                services.GetService<IFiscalModule>(),
-                ToFiscalDocument(document, issuerFiscalNumber, currency));
+            var mark = FiscalMarks.Read(module, fiscalDocument);
             if (string.IsNullOrWhiteSpace(mark.QrPayload) == false)
             {
                 document.ATQRCode = mark.QrPayload;
             }
+        }
+
+        var system = services.GetService<ISystemInformationService>();
+        if (ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(module, system?.IsPortugal() == true) == false)
+        {
+            return;
+        }
+
+        var atPayload = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, document.ATQRCode);
+        if (PortugalAtFiscalMarks.IsAtPayload(atPayload))
+        {
+            document.ATQRCode = atPayload;
         }
     }
 
@@ -2755,31 +2777,46 @@ public sealed class PosDocumentService : IPosDocumentService
             SoftwareVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"
         };
         var storedAtQr = document.AtQRCode;
+        var fiscalModule = scope.ServiceProvider.GetService<IFiscalModule>();
+        var fiscalDocument = new FiscalDocument
+        {
+            Type = document.Type,
+            Number = document.Number,
+            Hash = document.Hash,
+            QrPayload = storedAtQr,
+            WithholdingTaxAmount = fiscalWithholding,
+            CurrencyAcronym = document.Currency,
+            ExchangeRate = document.ExchangeRate,
+            Status = document.Status,
+            Atcud = document.Atcud,
+            TotalNet = document.TotalNet,
+            TotalTax = document.TotalTax,
+            TotalFinal = document.TotalFinal,
+            Date = document.CreatedAt,
+            CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
+            CustomerCountry = document.Customer?.Country,
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(data.Company.FiscalNumber),
+            CountryCode = data.Company.CountryCode2
+        };
         FiscalQrOnPrint.ResolveForPrint(
             storedAtQr,
-            scope.ServiceProvider.GetService<IFiscalModule>(),
-            new FiscalDocument
-            {
-                Type = document.Type,
-                Number = document.Number,
-                Hash = document.Hash,
-                QrPayload = storedAtQr,
-                WithholdingTaxAmount = fiscalWithholding,
-                CurrencyAcronym = document.Currency,
-                ExchangeRate = document.ExchangeRate,
-                Status = document.Status,
-                Atcud = document.Atcud,
-                TotalNet = document.TotalNet,
-                TotalTax = document.TotalTax,
-                TotalFinal = document.TotalFinal,
-                Date = document.CreatedAt,
-                CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
-                CustomerCountry = document.Customer?.Country,
-                IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(data.Company.FiscalNumber),
-                CountryCode = data.Company.CountryCode2
-            },
+            fiscalModule,
+            fiscalDocument,
             out var fiscalCodeLine,
             out var atQrForPrint);
+        var portugalCertified = ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(
+            fiscalModule,
+            _systemInformation.IsPortugal());
+        fiscalCodeLine = PortugalAtFiscalMarks.CertificationLine(fiscalCodeLine, document.Hash, portugalCertified);
+        if (portugalCertified && PortugalAtFiscalMarks.IsAtPayload(atQrForPrint) == false)
+        {
+            var rebuilt = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, atQrForPrint);
+            if (PortugalAtFiscalMarks.IsAtPayload(rebuilt))
+            {
+                atQrForPrint = rebuilt;
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(fiscalCodeLine) == false)
         {
             document.FiscalCodeLine = fiscalCodeLine;

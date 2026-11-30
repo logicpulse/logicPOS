@@ -1,4 +1,4 @@
-using LogicPOS.Application.Features.System;
+﻿using LogicPOS.Application.Features.System;
 using LogicPOS.Core.Authentication;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Domain.Entities;
@@ -165,31 +165,47 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             .FirstOrDefaultAsync(cancellationToken);
 
         var storedAtQr = document.AtQrCode;
+        var fiscalModule = scope.ServiceProvider.GetService<IFiscalModule>();
+        var fiscalDocument = new FiscalDocument
+        {
+            Type = document.Type,
+            Number = document.Number,
+            Hash = document.Hash,
+            Status = document.Status,
+            Atcud = document.Atcud,
+            QrPayload = storedAtQr,
+            WithholdingTaxAmount = document.WithholdingTaxAmount,
+            CurrencyAcronym = document.CurrencyAcronym,
+            ExchangeRate = document.ExchangeRate,
+            TotalNet = document.TotalNet,
+            TotalTax = document.TotalTax,
+            TotalFinal = document.TotalFinal,
+            Date = document.Date,
+            CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(storedCustomerFiscal),
+            CustomerCountry = document.CustomerCountry,
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(Value("COMPANY_FISCALNUMBER")),
+            CountryCode = document.CustomerCountry
+        };
         FiscalQrOnPrint.ResolveForPrint(
             storedAtQr,
-            scope.ServiceProvider.GetService<IFiscalModule>(),
-            new FiscalDocument
-            {
-                Type = document.Type,
-                Number = document.Number,
-                Hash = document.Hash,
-                Status = document.Status,
-                Atcud = document.Atcud,
-                QrPayload = storedAtQr,
-                WithholdingTaxAmount = document.WithholdingTaxAmount,
-                CurrencyAcronym = document.CurrencyAcronym,
-                ExchangeRate = document.ExchangeRate,
-                TotalNet = document.TotalNet,
-                TotalTax = document.TotalTax,
-                TotalFinal = document.TotalFinal,
-                Date = document.Date,
-                CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(storedCustomerFiscal),
-                CustomerCountry = document.CustomerCountry,
-                IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(Value("COMPANY_FISCALNUMBER")),
-                CountryCode = document.CustomerCountry
-            },
+            fiscalModule,
+            fiscalDocument,
             out var fiscalCodeLine,
             out var atQrForPrint);
+        var system = scope.ServiceProvider.GetRequiredService<ISystemInformationService>();
+        var portugalCertified = ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(
+            fiscalModule,
+            system.IsPortugal());
+        fiscalCodeLine = PortugalAtFiscalMarks.CertificationLine(fiscalCodeLine, document.Hash, portugalCertified);
+        if (portugalCertified && PortugalAtFiscalMarks.IsAtPayload(atQrForPrint) == false)
+        {
+            var rebuilt = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, atQrForPrint);
+            if (PortugalAtFiscalMarks.IsAtPayload(rebuilt))
+            {
+                atQrForPrint = rebuilt;
+            }
+        }
+
         if (string.IsNullOrWhiteSpace(fiscalCodeLine) == false)
         {
             document.FiscalCodeLine = fiscalCodeLine;
@@ -206,11 +222,6 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
                 .AnyAsync(item => item.IsDeleted == false && item.Acronym == document.Type && item.PrintOpenDrawer, cancellationToken);
 
         var qrMethod = int.TryParse(Value("QRCODE_METHOD"), out var parsedMethod) ? parsedMethod : 1;
-        var system = scope.ServiceProvider.GetRequiredService<ISystemInformationService>();
-        var fiscalModule = scope.ServiceProvider.GetService<IFiscalModule>();
-        var portugalCertified = ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(
-            fiscalModule,
-            system.IsPortugal());
 
         return new ThermalInvoiceJob
         {
