@@ -16,6 +16,9 @@ public interface ILoginService
 
     Task<LoginAttemptResult> SignInAsync(Guid userId, string pin, CancellationToken cancellationToken = default);
 
+    /// <summary>Checks the PIN of an already signed-in user. Does not change the session.</summary>
+    Task<LoginAttemptResult> VerifyPinAsync(Guid userId, string pin, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Best-effort release of cloud licence seats (no-op in the local edition).
     /// </summary>
