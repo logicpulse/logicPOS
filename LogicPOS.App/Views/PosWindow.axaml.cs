@@ -106,7 +106,10 @@ public partial class PosWindow : UserControl, IOfficeSurface
     private const double TablesPlaceColumnWidth = 128;
     private Guid? _pendingUserId;
     private string _pendingUserName = string.Empty;
+    private const string VoltaRefundPreferenceToken = "POS_VOLTA_REFUND_ENABLED";
+
     private FrontOfficeAccess _access = FrontOfficeAccess.All;
+    private bool _voltaRefundEnabled = true;
     private string? _sessionAction;
     private bool _dayOpen;
     private bool _terminalOpen;
@@ -2219,6 +2222,34 @@ public partial class PosWindow : UserControl, IOfficeSurface
         {
             _access = FrontOfficeAccess.All;
         }
+
+        await LoadVoltaRefundPreferenceAsync(services);
+    }
+
+    private async Task LoadVoltaRefundPreferenceAsync(IServiceProvider services)
+    {
+        try
+        {
+            var listing = services.GetService<IBackOfficeListingService>();
+            if (listing is null)
+            {
+                return;
+            }
+
+            var value = await listing.GetPreferenceValueAsync(VoltaRefundPreferenceToken);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _voltaRefundEnabled = true;
+                return;
+            }
+
+            _voltaRefundEnabled = value.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("1", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            _voltaRefundEnabled = true;
+        }
     }
 
     /// <summary>
@@ -2262,7 +2293,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
         SetNamedButton(_padButtons, "Alternar lista", selling);
         SetNamedButton(_padButtons, "Cartão", selling);
         SetNamedButton(_padButtons, "Código de barras/Artigo", selling);
-        SetNamedButton(_padButtons, "Reembolso de depósito", selling && hasLines == false);
+        if (_padButtons.TryGetValue("Reembolso de depósito", out var voltaRefund))
+        {
+            voltaRefund.IsVisible = _voltaRefundEnabled && FiscalFeatures.ShowsAtCommunication(FiscalFeatures.Current);
+        }
+
+        SetNamedButton(_padButtons, "Reembolso de depósito", selling && hasLines == false && _voltaRefundEnabled);
 
         var toolbarEnabled = hasLines == false;
         SetNamedButton(_toolbarButtons, "BackOffice", toolbarEnabled && _access.AllowsBackOffice);

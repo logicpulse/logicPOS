@@ -1,4 +1,4 @@
-using LogicPOS.Application.Features.System;
+﻿using LogicPOS.Application.Features.System;
 using LogicPOS.Domain.ValueObjects;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -29,6 +29,11 @@ public static class FiscalFeatures
         }
 
         if (key.StartsWith("SERVICE_AT_", StringComparison.OrdinalIgnoreCase))
+        {
+            return ShowsAtCommunication(country);
+        }
+
+        if (key.Equals("POS_VOLTA_REFUND_ENABLED", StringComparison.OrdinalIgnoreCase))
         {
             return ShowsAtCommunication(country);
         }
