@@ -87,6 +87,9 @@ public class Article : Entity.WithCode.AndOrder.AndDesignation
     public bool Favorite { get; set; }
     public bool UseWeighingBalance { get; set; }
     public bool IsComposed { get; set; }
+
+    /// <summary>Inactive row. Distinct from logical delete (IsDeleted).</summary>
+    public bool Disabled { get; set; }
     public bool UniqueArticles { get; set; }
     public string? BarcodeLabelPrintModel { get; set; }
     public bool IsSdrPackaging { get; set; }

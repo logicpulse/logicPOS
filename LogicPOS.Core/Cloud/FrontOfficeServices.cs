@@ -140,6 +140,9 @@ public interface IPosDocumentService
 
     Task<string?> CreateA4FileAsync(Guid documentId, CancellationToken cancellationToken = default);
 
+    /// <summary>Same paper decision as <see cref="PosDocumentRules.ChoosePrintPaper"/> for a stored document.</summary>
+    Task<bool> UsesTicketPaperAsync(Guid documentId, CancellationToken cancellationToken = default);
+
     Task<string?> CreateReceiptFileAsync(Guid receiptId, CancellationToken cancellationToken = default);
 
     /// <summary>Volta a comunicar uma guia já emitida à AT. Devolve o código ou o erro da AT.</summary>

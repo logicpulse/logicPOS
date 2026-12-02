@@ -510,7 +510,7 @@ public sealed class PublicEditionStartupTests
     /// <summary>
     /// Company setup + fiscal-year wizard from the public-edition first-run paths.
     /// </summary>
-    private static async Task<IServiceProvider> ConfigurePublicEditionReadyToIssueAsync(DirectoryInfo root)
+    internal static async Task<IServiceProvider> ConfigurePublicEditionReadyToIssueAsync(DirectoryInfo root)
     {
         var databasePath = Path.Combine(root.FullName, "logicpos.db");
         File.WriteAllText(
@@ -561,7 +561,7 @@ public sealed class PublicEditionStartupTests
         return services;
     }
 
-    private static void CleanupPublicEdition(DirectoryInfo root, string? pdfPath)
+    internal static void CleanupPublicEdition(DirectoryInfo root, string? pdfPath)
     {
         if (pdfPath is not null && File.Exists(pdfPath))
         {

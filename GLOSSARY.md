@@ -1,4 +1,4 @@
-# LogicPOS
+﻿# LogicPOS
 
 O produto de ponto de venda e back-office. A edição pública é o que o GitHub publica. A edição LogicPulse vive fora desse repositório.
 
@@ -277,7 +277,7 @@ Método de pagamento. Escolhe-se e a venda liquida, sozinho ou num pagamento mis
 _Avoid_: referência multibanco, transferência, confirmação no telemóvel
 
 **Nota de crédito**:
-Documento fiscal que reduz ou anula uma venda já emitida, sempre a partir do documento de origem e com motivo. Usa o cliente dessa fatura, incluindo o consumidor final. Na liquidação entra como crédito e baixa a dívida da fatura. Na grelha de documentos não é dívida do cliente. A sigla de tipo é NC; o nome visível é nota de crédito. Se a origem foi talão, imprime-se em talão: o cliente leva o original e o estabelecimento fica com a segunda via, que tem a linha de assinatura. Os valores no papel são positivos. Não leva a menção de documento que não serve de fatura.
+Documento fiscal que reduz ou anula uma venda já emitida, sempre a partir do documento de origem e com motivo. Usa o cliente dessa fatura, incluindo o consumidor final. Na liquidação entra como crédito e baixa a dívida da fatura. Na grelha de documentos não é dívida do cliente. A sigla de tipo é NC; o nome visível é nota de crédito. Imprime-se no mesmo papel da origem: talão se a origem saiu em talão (original para o cliente e segunda via, com assinatura, para o estabelecimento); A4 se a origem saiu em A4. Os valores no papel são positivos. Não leva a menção de documento que não serve de fatura.
 _Avoid_: NC como único nome, valor em dívida na linha da nota, valores negativos no papel, exigir NIF ao consumidor final, fatura, recibo
 
 **Recibo**:

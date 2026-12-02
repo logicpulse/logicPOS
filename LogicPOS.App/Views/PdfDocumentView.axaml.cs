@@ -157,7 +157,7 @@ public partial class PdfDocumentView : UserControl
             return ResolvePreferredPrinter();
         }
 
-        var thermalDocument = PosDocumentRules.UsesThermalPrinter(_documentTitle);
+        var thermalDocument = await UsesTicketPrinterAsync();
         return await FrontOfficePrinting.DefaultWindowsPrinterAsync(thermalDocument) ?? _preferredPrinter;
     }
 
@@ -433,7 +433,7 @@ public partial class PdfDocumentView : UserControl
         }
 
         var printer = SelectedPrinter();
-        var thermalDocument = PosDocumentRules.UsesThermalPrinter(_documentTitle);
+        var thermalDocument = await UsesTicketPrinterAsync();
         var selectedIsThermal = await FrontOfficePrinting.NamesTerminalThermalPrinterAsync(printer);
         var backOfficeOnly = await IsBackOfficeOnlyAsync();
         if (_documentId is Guid documentId && documentId != Guid.Empty)
@@ -512,6 +512,25 @@ public partial class PdfDocumentView : UserControl
 
             SetStatus(string.Empty);
         });
+    }
+
+    private async Task<bool> UsesTicketPrinterAsync()
+    {
+        if (_barcodeMode)
+        {
+            return false;
+        }
+
+        if (_documentId is Guid documentId && documentId != Guid.Empty)
+        {
+            var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+            if (documents is not null)
+            {
+                return await documents.UsesTicketPaperAsync(documentId);
+            }
+        }
+
+        return await FrontOfficePrinting.ShouldUseA4PrintAsync(_documentTitle) == false;
     }
 
     private static async Task<bool> IsBackOfficeOnlyAsync()
@@ -657,7 +676,9 @@ public partial class PdfDocumentView : UserControl
         Busy.Show("A imprimir...");
         try
         {
-            var useA4 = await FrontOfficePrinting.ShouldUseA4PrintAsync(_documentTitle);
+            var useA4 = _documentId is Guid reprintId && reprintId != Guid.Empty
+                ? await FrontOfficePrinting.ShouldUseA4PrintAsync(reprintId)
+                : await FrontOfficePrinting.ShouldUseA4PrintAsync(_documentTitle);
             string? reprintError;
             if (useA4)
             {

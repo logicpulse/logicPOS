@@ -1399,8 +1399,14 @@ public partial class NewDocumentWindow : UserControl
 
         if (PosDocumentRules.RequiresNamedCustomer(type.Acronym) && ShowsFinalConsumer())
         {
+            var invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(
+                type.Acronym,
+                _customerIsFinal ? PosDocumentRules.FinalConsumerName : CustomerName.Text,
+                CustomerFiscal.Text);
             ClearCustomer();
-            ShowDocumentError("Escolha um cliente para este documento.");
+            ShowDocumentError(invoiceRefusal is null
+                ? "Escolha um cliente para este documento."
+                : FinalConsumerInvoiceMessage());
             return;
         }
 
@@ -2855,8 +2861,13 @@ public partial class NewDocumentWindow : UserControl
     private bool ShowsFinalConsumer()
     {
         return _customerIsFinal
-            || string.Equals(CustomerName.Text?.Trim(), "Consumidor Final", StringComparison.OrdinalIgnoreCase);
+            || PosDocumentRules.IsFinalConsumerBuyer(CustomerName.Text, CustomerFiscal.Text);
     }
+
+    private static string FinalConsumerInvoiceMessage()
+        => PreferenceLabels.Text(
+            "dialog_message_cant_create_cc_document_with_default_entity",
+            PosDocumentRules.FinalConsumerInvoiceRefusal);
 
     private void ClearCustomer()
     {
@@ -3566,6 +3577,21 @@ public partial class NewDocumentWindow : UserControl
             }
         }
 
+        var invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(type.Acronym, CustomerName.Text, CustomerFiscal.Text);
+        if (invoiceRefusal is null && _customerIsFinal && _customerId is not null)
+        {
+            invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(
+                type.Acronym,
+                PosDocumentRules.FinalConsumerName,
+                CustomerFiscal.Text);
+        }
+
+        if (invoiceRefusal is not null)
+        {
+            ShowDocumentError(FinalConsumerInvoiceMessage());
+            return;
+        }
+
         if (_customerId is not Guid customerId)
         {
             ShowDocumentError("Escolha ou crie um cliente.");
@@ -3576,7 +3602,7 @@ public partial class NewDocumentWindow : UserControl
             && PosDocumentRules.RequiresNamedCustomer(type.Acronym)
             && (_customerIsFinal || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(CustomerFiscal.Text)))
         {
-            ShowDocumentError("Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF. Use um cliente válido e tente novamente.");
+            ShowDocumentError(FinalConsumerInvoiceMessage());
             return;
         }
 

@@ -169,6 +169,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
         _scanner = ScannerInputReader.FromConfiguration(configuration);
         _scanner.Captured += OnScannerCaptured;
         InitializeComponent();
+        // The startup scrim sits above the toolbar. A click on BackOffice must still reach it.
+        StartupOverlay.AddHandler(
+            InputElement.PointerPressedEvent,
+            OnStartupOverlayPointerPressed,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         EnglishUi.Apply(this);
         // FO dialog titlebars already show the page name; hide inner BO page titles in code.
         FoDialogChrome.ApplyHosted(DocumentsHost);
@@ -1780,7 +1786,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         if (article)
         {
-            button.IsEnabled = _terminalOpen;
+            button.IsEnabled = ArticleButtonEnabled();
         }
 
         if (click is not null)
@@ -2215,6 +2221,13 @@ public partial class PosWindow : UserControl, IOfficeSurface
         }
     }
 
+    /// <summary>
+    /// Day closed: the article stays clickable so the closed-day notice can show.
+    /// Day open: the terminal session still gates the button.
+    /// </summary>
+    private bool ArticleButtonEnabled()
+        => ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen;
+
     private void ApplyFrontOfficeRules()
     {
         var selling = _terminalOpen;
@@ -2228,7 +2241,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 && (button.Classes.Contains("pos_menu_button_grey")
                     || button.Classes.Contains("pos_fo_article")))
             {
-                button.IsEnabled = selling;
+                button.IsEnabled = ArticleButtonEnabled();
             }
         }
 
@@ -2546,6 +2559,36 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         open.IsVisible = false;
         return true;
+    }
+
+    private void OnStartupOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (StartupOverlay.IsVisible == false
+            || ClosedDayCommandGate.Allows(ClosedDayCommand.BackOffice, _dayOpen) == false
+            || e.Source is not Control source
+            || ReferenceEquals(source, StartupOverlay) == false)
+        {
+            return;
+        }
+
+        if (_toolbarButtons.TryGetValue("BackOffice", out var button) == false
+            || button.IsEffectivelyEnabled == false
+            || button.IsVisible == false)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(button);
+        var width = button.Bounds.Width;
+        var height = button.Bounds.Height;
+        if (width <= 0 || height <= 0 || point.X < 0 || point.Y < 0 || point.X > width || point.Y > height)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        StartupOverlay.IsVisible = false;
+        ShowBackOffice();
     }
 
     private void ShowBackOffice() => ShowBackOffice(null);
@@ -2909,7 +2952,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         switch (e.Device)
         {
             case ScannerDevice.BarCodeReader:
-                if (_terminalOpen == false)
+                if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
                 {
                     ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
                     break;
@@ -2951,7 +2994,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void AddArticle(PosArticle article)
     {
-        if (_terminalOpen == false)
+        if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
         {
             ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
             return;

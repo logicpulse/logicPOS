@@ -86,8 +86,7 @@
                                         Classes="bo_listing_disabled_toggle"
                                         DockPanel.Dock="Left"
                                         IsVisible="False"
-                                        Click="OnShowDisabledClick"
-                                        ToolTip.Tip="Incluir registos desactivados na lista">
+                                        Click="OnShowDisabledClick">
                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                         <Path x:Name="ShowDisabledIcon"
                                               Width="16"

@@ -413,6 +413,44 @@ public static class PosDocumentRules
         return token is "FS" or "FR";
     }
 
+    public const string FinalConsumerName = "Consumidor Final";
+
+    /// <summary>
+    /// Mesma identificação do portal: nome «Consumidor Final» ou NIF 999999990.
+    /// </summary>
+    public static bool IsFinalConsumerBuyer(string? name, string? fiscalNumber)
+    {
+        if (string.Equals(name?.Trim(), FinalConsumerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(fiscalNumber))
+        {
+            return false;
+        }
+
+        var digits = new string(fiscalNumber.Where(char.IsDigit).ToArray());
+        return digits == FinalConsumerFiscalNumber;
+    }
+
+    /// <summary>Texto pt-PT de <c>dialog_message_cant_create_cc_document_with_default_entity</c>.</summary>
+    public const string FinalConsumerInvoiceRefusal =
+        "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.";
+
+    /// <summary>
+    /// Recusa só FT. FS e FR continuam a poder usar consumidor final. Null: o documento pode ser gravado.
+    /// </summary>
+    public static string? RefuseFinalConsumerInvoice(string? documentType, string? customerName, string? fiscalNumber)
+    {
+        if (NormalizeAcronym(documentType) != "FT")
+        {
+            return null;
+        }
+
+        return IsFinalConsumerBuyer(customerName, fiscalNumber) ? FinalConsumerInvoiceRefusal : null;
+    }
+
     public const decimal ServiceSimplifiedInvoiceCap = 100m;
 
     public const decimal RetailSimplifiedInvoiceCap = 1000m;
@@ -647,6 +685,62 @@ public static class PosDocumentRules
 
     /// <summary>FS and FR are front-office tickets. A credit note of either follows that paper.</summary>
     public static bool CreditNoteUsesTicket(string? sourceType) => UsesThermalPrinter(sourceType);
+
+    /// <summary>
+    /// Paper for one print. FS and FR stay on the ticket, including a reprint.
+    /// FT stays on A4. A credit note follows the source: ticket when that FS or FR was issued on the ticket,
+    /// A4 when the source was issued on A4. <paramref name="sourceIssuedOnTicket"/> is the source
+    /// <c>DocumentPrint.IsThermalPrint</c> (null when the source has no print yet — then the source type decides).
+    /// <see cref="DocumentPrintPaper.SecondCopy"/> is the 2.ª via mark and does not change the paper.
+    /// </summary>
+    public static DocumentPrintPaper ChoosePrintPaper(
+        string? documentType,
+        string? sourceType,
+        bool? sourceIssuedOnTicket,
+        bool alreadyPrinted,
+        bool backOfficeOnly)
+    {
+        var ticket = backOfficeOnly == false && UsesTicketPaper(documentType, sourceType, sourceIssuedOnTicket);
+        return new DocumentPrintPaper(ticket, alreadyPrinted);
+    }
+
+    private static bool UsesTicketPaper(string? documentType, string? sourceType, bool? sourceIssuedOnTicket)
+    {
+        if (IsCreditNote(documentType) == false)
+        {
+            return UsesThermalPrinter(documentType);
+        }
+
+        if (CreditNoteUsesTicket(sourceType) == false)
+        {
+            return false;
+        }
+
+        return sourceIssuedOnTicket != false;
+    }
+
+    /// <summary>
+    /// The sale payment prints an FT on A4, and a credit note on A4 when the source was not a ticket.
+    /// FS, FR and other tickets stay on the thermal printer. <paramref name="ticketPaper"/> is the
+    /// result of <see cref="ChoosePrintPaper"/>.
+    /// </summary>
+    public static bool IssuedDocumentUsesA4(string? documentType, bool ticketPaper)
+    {
+        if (ticketPaper)
+        {
+            return false;
+        }
+
+        var token = FirstToken(documentType);
+        return string.Equals(token, "FT", StringComparison.OrdinalIgnoreCase)
+            || IsCreditNote(token);
+    }
+
+    /// <summary>Null when the source has no print yet. True when any stored print used the ticket.</summary>
+    public static bool? SourceIssuedOnTicket(bool hasPrint, bool anyThermal)
+        => hasPrint ? anyThermal : null;
+
+    public readonly record struct DocumentPrintPaper(bool Ticket, bool SecondCopy);
 
     private static string? FirstToken(string? value)
     {
@@ -1123,6 +1217,13 @@ public sealed class PosDocumentService : IPosDocumentService
 
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var finalConsumerRefusal = await RefuseFinalConsumerInvoiceAsync(
+            database, documentType, customerId, cancellationToken);
+        if (finalConsumerRefusal is not null)
+        {
+            return PosDocumentResult.Fail(finalConsumerRefusal);
+        }
+
         var useMixedPayments = paymentMethods is { Count: > 1 };
         if (useMixedPayments == false && string.IsNullOrWhiteSpace(paymentToken))
         {
@@ -1314,6 +1415,33 @@ public sealed class PosDocumentService : IPosDocumentService
         await database.SaveChangesAsync(cancellationToken);
         InvalidateCustomerSearchIfCreated(dto);
         return PosDocumentResult.Ok(document.Id, document.Number);
+    }
+
+    private static async Task<string?> RefuseFinalConsumerInvoiceAsync(
+        LogicPOSDbContext database,
+        string documentType,
+        Guid customerId,
+        CancellationToken cancellationToken)
+    {
+        if (customerId == CustomerWellKnownIds.FinalConsumer)
+        {
+            var byId = PosDocumentRules.RefuseFinalConsumerInvoice(
+                documentType,
+                PosDocumentRules.FinalConsumerName,
+                PosDocumentRules.FinalConsumerFiscalNumber);
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        var buyer = await database.Customers.AsNoTracking()
+            .Where(item => item.Id == customerId && item.IsDeleted == false)
+            .Select(item => new { item.Name, item.FiscalNumber })
+            .FirstOrDefaultAsync(cancellationToken);
+        return buyer is null
+            ? null
+            : PosDocumentRules.RefuseFinalConsumerInvoice(documentType, buyer.Name, buyer.FiscalNumber);
     }
 
     private static void InvalidateCustomerSearchIfCreated(CreateDocumentDto dto)
@@ -2514,6 +2642,12 @@ public sealed class PosDocumentService : IPosDocumentService
 
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var finalConsumerRefusal = await RefuseFinalConsumerInvoiceAsync(
+            database, documentType, customerId, cancellationToken);
+        if (finalConsumerRefusal is not null)
+        {
+            return PosDocumentResult.Fail(finalConsumerRefusal);
+        }
 
         var seriesResult = await EnsureSeriesAsync(
             scope.ServiceProvider,
@@ -2689,6 +2823,47 @@ public sealed class PosDocumentService : IPosDocumentService
         return Task.FromResult(PosAtSendResult.Fail("A comunicação à AT só está disponível com o posto em modo cloud."));
     }
 
+    public async Task<bool> UsesTicketPaperAsync(Guid documentId, CancellationToken cancellationToken = default)
+    {
+        if (documentId == Guid.Empty)
+        {
+            return false;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var header = await database.Documents
+            .AsNoTracking()
+            .Where(item => item.Id == documentId)
+            .Select(item => new { item.Type, item.ParentId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (header is null)
+        {
+            return false;
+        }
+
+        string? sourceType = null;
+        bool? sourceIssuedOnTicket = null;
+        if (PosDocumentRules.IsCreditNote(header.Type) && header.ParentId is Guid parentId && parentId != Guid.Empty)
+        {
+            sourceType = await database.Documents
+                .AsNoTracking()
+                .Where(item => item.Id == parentId)
+                .Select(item => item.Type)
+                .FirstOrDefaultAsync(cancellationToken);
+            sourceIssuedOnTicket = await SourceIssuedOnTicketAsync(database, parentId, cancellationToken);
+        }
+
+        var backOfficeOnly = scope.ServiceProvider.GetService<IOperationMode>() is { } mode
+            && await mode.IsBackOfficeOnlyAsync(cancellationToken);
+        return PosDocumentRules.ChoosePrintPaper(
+            header.Type,
+            sourceType,
+            sourceIssuedOnTicket,
+            alreadyPrinted: false,
+            backOfficeOnly).Ticket;
+    }
+
     public async Task<string?> CreateA4FileAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
@@ -2831,29 +3006,33 @@ public sealed class PosDocumentService : IPosDocumentService
 
         var wasPrinted = await database.DocumentPrints.AsNoTracking()
             .AnyAsync(item => item.IsDeleted == false && item.DocumentId == documentId, cancellationToken);
-        var thermalPrinted = await database.DocumentPrints.AsNoTracking()
-            .AnyAsync(item => item.IsDeleted == false && item.DocumentId == documentId && item.IsThermalPrint, cancellationToken);
         var backOfficeOnly = scope.ServiceProvider.GetService<IOperationMode>() is { } mode
             && await mode.IsBackOfficeOnlyAsync(cancellationToken);
-        // BackOffice mode is always A4. FO talões (FS/FR) always. A credit note follows the origin paper.
-        var creditOnTicket = PosDocumentRules.IsCreditNote(document.Type)
-            && parent is { } origin
-            && PosDocumentRules.CreditNoteUsesTicket(origin.Type);
-        var useTicketLayout = backOfficeOnly == false && (document.Type is "FS" or "FR" || creditOnTicket || thermalPrinted);
+        bool? sourceIssuedOnTicket = null;
+        if (PosDocumentRules.IsCreditNote(document.Type) && parent is { } origin)
+        {
+            sourceIssuedOnTicket = await SourceIssuedOnTicketAsync(database, origin.Id, cancellationToken);
+        }
+
+        var paper = PosDocumentRules.ChoosePrintPaper(
+            document.Type,
+            parent?.Type,
+            sourceIssuedOnTicket,
+            wasPrinted,
+            backOfficeOnly);
         // Portuguese rules: after the original was delivered, further copies are 2ª via.
-        var isSecondCopy = wasPrinted;
         var creditPair = PosDocumentRules.IsCreditNote(document.Type) && wasPrinted == false;
 
         var safeNumber = string.Concat(document.Number.Select(character => Path.GetInvalidFileNameChars().Contains(character) ? '_' : character));
         var path = Path.Combine(Path.GetTempPath(), $"logicpos-{safeNumber}.pdf");
-        var bytes = useTicketLayout
-            ? (creditPair ? ThermalTicketPdf.RenderWithHouseCopy(data) : ThermalTicketPdf.Render(data, isSecondCopy))
-            : (creditPair ? A4DocumentPdf.RenderWithHouseCopy(data) : A4DocumentPdf.Render(data, isSecondCopy));
+        var bytes = paper.Ticket
+            ? (creditPair ? ThermalTicketPdf.RenderWithHouseCopy(data) : ThermalTicketPdf.Render(data, paper.SecondCopy))
+            : (creditPair ? A4DocumentPdf.RenderWithHouseCopy(data) : A4DocumentPdf.Render(data, paper.SecondCopy));
         await File.WriteAllBytesAsync(path, bytes, cancellationToken);
         return path;
     }
 
-    private static async Task<(string Type, string Number)?> ReadParentDocumentAsync(
+    private static async Task<(Guid Id, string Type, string Number)?> ReadParentDocumentAsync(
         LogicPOSDbContext database,
         Guid documentId,
         CancellationToken cancellationToken)
@@ -2871,9 +3050,28 @@ public sealed class PosDocumentService : IPosDocumentService
         var parent = await database.Documents
             .AsNoTracking()
             .Where(item => item.Id == id)
-            .Select(item => new { item.Type, item.Number })
+            .Select(item => new { item.Id, item.Type, item.Number })
             .FirstOrDefaultAsync(cancellationToken);
-        return parent is null ? null : (parent.Type, parent.Number);
+        return parent is null ? null : (parent.Id, parent.Type, parent.Number);
+    }
+
+    /// <summary>Null when the source has no print. True when any source print was the ticket.</summary>
+    private static async Task<bool?> SourceIssuedOnTicketAsync(
+        LogicPOSDbContext database,
+        Guid parentId,
+        CancellationToken cancellationToken)
+    {
+        var flags = await database.DocumentPrints
+            .AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.DocumentId == parentId)
+            .Select(item => item.IsThermalPrint)
+            .ToListAsync(cancellationToken);
+        if (flags.Count == 0)
+        {
+            return null;
+        }
+
+        return flags.Any(flag => flag);
     }
 
     private static void UseCreditNotePaperAmounts(PdfDocument document)
