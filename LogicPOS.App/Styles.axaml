@@ -5782,12 +5782,40 @@
         <Setter Property="Padding" Value="0" />
     </Style>
 
+    <!-- Fluent CalendarItem grid is MinWidth 294 (7×40). A 220px cap clips the month title. -->
     <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar">
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="Width" Value="220" />
-        <Setter Property="MinWidth" Value="220" />
-        <Setter Property="MaxWidth" Value="220" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Width" Value="300" />
+        <Setter Property="MinWidth" Value="300" />
+        <Setter Property="MaxWidth" Value="300" />
+    </Style>
+
+    <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Width" Value="300" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MaxWidth" Value="300" />
+    </Style>
+
+    <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarItem /template/ Grid">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+    </Style>
+
+    <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarItem /template/ Grid#PART_ElementWeekNumberLabels">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="Width" Value="0" />
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+
+    <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarItem /template/ Grid#PART_MonthView">
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
 
     <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar TextBlock">
@@ -5796,19 +5824,22 @@
 
     <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarDayButton,
                      CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar CalendarButton">
-        <Setter Property="FontSize" Value="11" />
-        <Setter Property="MinWidth" Value="26" />
-        <Setter Property="MinHeight" Value="24" />
-        <Setter Property="Width" Value="26" />
-        <Setter Property="Height" Value="24" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="36" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Margin" Value="0" />
     </Style>
 
     <Style Selector="CalendarDatePicker.bo_new_doc_date /template/ Calendar#PART_Calendar Button#PART_HeaderButton">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Padding" Value="8,0,0,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="MinWidth" Value="0" />
     </Style>
 
     <Style Selector="Button.bo_ship_action">
