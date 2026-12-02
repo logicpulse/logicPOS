@@ -154,6 +154,34 @@ public sealed class LoginService : ILoginService
         return new LoginAttemptResult(true, user.Name);
     }
 
+    public async Task<LoginAttemptResult> VerifyPinAsync(Guid userId, string pin, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var user = await database.Users
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == userId)
+            .Select(candidate => new { candidate.IsDeleted, candidate.AccessPin })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (user is null)
+        {
+            return new LoginAttemptResult(false, "Utilizador não encontrado");
+        }
+
+        if (user.IsDeleted)
+        {
+            return new LoginAttemptResult(false, "Utilizador desativado");
+        }
+
+        if (_passwordHasher.VerifyPassword(pin ?? string.Empty, user.AccessPin) == false)
+        {
+            return new LoginAttemptResult(false, "PIN inválido");
+        }
+
+        return new LoginAttemptResult(true, string.Empty);
+    }
+
     public async Task<LoginAttemptResult> ReplaceDefaultPinAsync(
         Guid userId,
         string newPin,

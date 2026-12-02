@@ -16,6 +16,7 @@ using LogicPOS.Core.Authentication;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities.Finance.Calculations;
+using LogicPOS.Persistence.Interceptors;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -147,6 +148,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         Barcode,
         Card,
         ChangeUser,
+        OpenDrawer,
         Split,
         Notice
     }
@@ -627,14 +629,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             RenderOptions.SetBitmapInterpolationMode(logoImage, BitmapInterpolationMode.HighQuality);
             var logo = new Border { Classes = { "pos_logo_box" } };
             logo.Child = logoImage;
-            logo.DoubleTapped += async (_, _) =>
-            {
-                var error = await FrontOfficePrinting.OpenDrawerAsync();
-                if (string.IsNullOrWhiteSpace(error) == false)
-                {
-                    ShowQuestion(TicketPrompt.Notice, "Gaveta", error, question: false, confirmText: "Ok", showCancel: false);
-                }
-            };
+            logo.DoubleTapped += (_, _) => OpenCashDrawer();
             Place(logo, layout.LogoX, layout.LogoY, layout.LogoWidth, layout.LogoHeight);
 
             var status = new Border { Classes = { "pos_status_bar_1" } };
@@ -4831,18 +4826,49 @@ public partial class PosWindow : UserControl, IOfficeSurface
         ShowKeypad(TicketPrompt.Discount, "Desconto %", line.Discount);
     }
 
-    private async void OpenCashDrawer()
+    private void OpenCashDrawer()
     {
         if (RequireAccess(_access.AllowsCashDrawer, "Não tem permissão para abrir a gaveta.") == false)
         {
             return;
         }
 
-        var error = await FrontOfficePrinting.OpenDrawerAsync();
-        if (string.IsNullOrWhiteSpace(error) == false)
+        var userId = AppComposition.Services?.GetService<IAuditingInformationService>()?.GetUserId();
+        if (userId is not Guid id || id == Guid.Empty)
         {
-            ShowQuestion(TicketPrompt.Notice, "Gaveta", error, question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Gaveta", "Não há utilizador autenticado.", question: false, confirmText: "Ok", showCancel: false);
+            return;
         }
+
+        _pendingUserId = id;
+        ShowKeypad(TicketPrompt.OpenDrawer, "Gaveta", 0);
+    }
+
+    private async Task<string?> VerifyDrawerPinAsync()
+    {
+        if (_pendingUserId is not Guid userId)
+        {
+            return "Não há utilizador autenticado.";
+        }
+
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return "A aplicação não está pronta.";
+        }
+
+        var result = await services.GetRequiredService<ILoginService>().VerifyPinAsync(userId, _pinEntry?.Text ?? string.Empty);
+        if (result.Succeeded)
+        {
+            return null;
+        }
+
+        if (_pinEntry is not null)
+        {
+            _pinEntry.Text = string.Empty;
+        }
+
+        return string.IsNullOrWhiteSpace(result.Message) ? "PIN inválido" : result.Message;
     }
 
     private void RequestPrice()
@@ -5524,9 +5550,14 @@ public partial class PosWindow : UserControl, IOfficeSurface
         PricePad.IsVisible = false;
         TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketKeypad.IsVisible = true;
-        if (prompt == TicketPrompt.ChangeUser)
+        if (prompt is TicketPrompt.ChangeUser or TicketPrompt.OpenDrawer)
         {
             ShowPinPad();
+            if (prompt == TicketPrompt.OpenDrawer)
+            {
+                TicketDialogConfirmText.Text = "Ok";
+            }
+
             FitHostedOverlays();
             return;
         }
@@ -6031,6 +6062,22 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 if (userMessage is not null)
                 {
                     ShowQuestion(TicketPrompt.Notice, "Aviso", userMessage, question: false, confirmText: "Ok", showCancel: false);
+                }
+
+                return;
+            case TicketPrompt.OpenDrawer:
+                var pinError = await VerifyDrawerPinAsync();
+                if (pinError is not null)
+                {
+                    ShowQuestion(TicketPrompt.Notice, "Gaveta", pinError, question: false, confirmText: "Ok", showCancel: false);
+                    return;
+                }
+
+                CloseTicketDialog();
+                var drawerError = await FrontOfficePrinting.OpenDrawerAsync();
+                if (string.IsNullOrWhiteSpace(drawerError) == false)
+                {
+                    ShowQuestion(TicketPrompt.Notice, "Gaveta", drawerError, question: false, confirmText: "Ok", showCancel: false);
                 }
 
                 return;
