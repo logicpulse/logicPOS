@@ -19,7 +19,7 @@ public sealed class PosDocumentRow
 
     public DateTime DocumentDate { get; init; }
 
-    public string DocumentDateText => DocumentDate.ToString("dd/MM/yyyy HH:mm:ss");
+    public string DocumentDateText => LogicPOS.Core.UiDateTimeFormat.FormatShortDateTime(DocumentDate, seconds: true);
 
     public string Number { get; init; } = string.Empty;
 

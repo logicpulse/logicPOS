@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace LogicPOS.Core;
 
@@ -10,6 +10,10 @@ public static class UiCaption
 {
     private const string NextStepPt = "Próximo passo recomendado: ";
     private const string NextStepEn = "Recommended next step: ";
+    private const string BackupFailedPt = "Não foi possível criar a cópia de segurança (.bak): ";
+    private const string BackupFailedEn = "Could not create the backup (.bak): ";
+    private const string BackupCreatedPt = "Backup criado em ";
+    private const string BackupCreatedEn = "Backup created at ";
 
     private static readonly Regex RequiredStepsPt = new(
         @"^(?<done>\d+) de (?<total>\d+) passos obrigatórios concluídos$",
@@ -66,6 +70,16 @@ public static class UiCaption
             return english;
         }
 
+        if (text.StartsWith(BackupFailedPt, StringComparison.Ordinal))
+        {
+            return BackupFailedEn + text[BackupFailedPt.Length..];
+        }
+
+        if (text.StartsWith(BackupCreatedPt, StringComparison.Ordinal))
+        {
+            return BackupCreatedEn + text[BackupCreatedPt.Length..];
+        }
+
         if (text.StartsWith(NextStepPt, StringComparison.Ordinal))
         {
             return NextStepEn + Display(text[NextStepPt.Length..]);
@@ -97,6 +111,16 @@ public static class UiCaption
         if (ToPortuguese.TryGetValue(text, out var portuguese))
         {
             return portuguese;
+        }
+
+        if (text.StartsWith(BackupFailedEn, StringComparison.Ordinal))
+        {
+            return BackupFailedPt + text[BackupFailedEn.Length..];
+        }
+
+        if (text.StartsWith(BackupCreatedEn, StringComparison.Ordinal))
+        {
+            return BackupCreatedPt + text[BackupCreatedEn.Length..];
         }
 
         if (text.StartsWith(NextStepEn, StringComparison.Ordinal))
@@ -838,5 +862,27 @@ public static class UiCaption
         ("Tudo o que o Community tem, mais ferramentas para crescer.", "Everything Community has, plus tools to grow."),
         ("Confirme os dados e carregue em Concluir para criar o utilizador.", "Confirm the details and press Finish to create the user."),
         ("Vai alterar 0 artigo(s) selecionado(s). Só os campos marcados com «Alterar» são gravados.", "This will change 0 selected article(s). Only fields ticked with “Change” are saved."),
+        ("Parâmetros gravados com sucesso.", "Settings saved successfully."),
+        ("Não foi possível gravar.", "Could not save."),
+        ("Registo gravado.", "Record saved."),
+        ("Registo gravado com sucesso.", "Record saved successfully."),
+        ("Dados da empresa gravados.", "Company details saved."),
+        ("Criar backup", "Create backup"),
+        ("Cópia automática", "Automatic backup"),
+        ("Sessão aberta.", "Session opened."),
+        ("Sessão fechada.", "Session closed."),
+        ("Abrir sessão", "Open session"),
+        ("Fechar sessão", "Close session"),
+        ("Abra o dia antes de abrir a sessão.", "Open the day before opening the session."),
+        ("Já existe uma sessão aberta.", "A session is already open."),
+        ("Não existe uma sessão aberta.", "There is no open session."),
+        ("Feche a sessão do terminal antes de fechar o dia.", "Close the terminal session before closing the day."),
+        ("Abra uma sessão antes de movimentar a caixa.", "Open a session before moving cash."),
+        ("Entrada caixa", "Cash drawer in"),
+        ("Saída caixa", "Cash drawer out"),
+        ("Entrada de caixa", "Cash drawer entry"),
+        ("Saída de caixa", "Cash drawer exit"),
+        ("Entrada registada.", "Cash in recorded."),
+        ("Saída registada.", "Cash out recorded."),
     ];
 }

@@ -1,7 +1,7 @@
-﻿using System.Globalization;
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 
 namespace LogicPOS.App.Views;
@@ -11,17 +11,6 @@ namespace LogicPOS.App.Views;
 /// </summary>
 public partial class PeriodRangeField : UserControl
 {
-    private static readonly CultureInfo Pt = CultureInfo.GetCultureInfo("pt-PT");
-    private static readonly string[] Formats =
-    [
-        "dd/MM/yyyy HH:mm",
-        "dd/MM/yyyy H:mm",
-        "dd/MM/yyyy",
-        "d/M/yyyy HH:mm",
-        "d/M/yyyy H:mm",
-        "d/M/yyyy"
-    ];
-
     private DateTime _start;
     private DateTime _end;
     private DateTime _draftStart;
@@ -48,6 +37,16 @@ public partial class PeriodRangeField : UserControl
     {
         Caption.Text = DocumentsListingText.Period();
         ToolTip.SetTip(CalendarButton, DocumentsListingText.Tip("choose-calendar"));
+        var placeholder = UiDateTimeFormat.PeriodPlaceholder();
+        StartBox.PlaceholderText = placeholder;
+        EndBox.PlaceholderText = placeholder;
+        DraftStartBox.PlaceholderText = placeholder;
+        DraftEndBox.PlaceholderText = placeholder;
+        RefreshSummary();
+        if (_opened)
+        {
+            RefreshDraftBoxes();
+        }
     }
 
     /// <summary>Raised after a committed range change (Aplicar or typed dates).</summary>
@@ -403,12 +402,7 @@ public partial class PeriodRangeField : UserControl
             return false;
         }
 
-        return DateTime.TryParseExact(
-            text.Trim(),
-            Formats,
-            Pt,
-            DateTimeStyles.AllowWhiteSpaces | DateTimeStyles.AssumeLocal,
-            out value);
+        return UiDateTimeFormat.TryParsePeriod(text, out value);
     }
 
     private static void Normalize(ref DateTime start, ref DateTime end)
@@ -423,5 +417,5 @@ public partial class PeriodRangeField : UserControl
         => date.Date.Add(time);
 
     private static string FormatDateTime(DateTime value)
-        => value.ToString("dd/MM/yyyy HH:mm", Pt);
+        => UiDateTimeFormat.FormatShortDateTime(value);
 }

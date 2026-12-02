@@ -111,6 +111,8 @@ public partial class NewDocumentWindow : UserControl
     public NewDocumentWindow()
     {
         InitializeComponent();
+        CultureDatePicker.Apply(ToDate);
+        CultureDatePicker.Apply(FromDate);
         EnglishUi.Apply(this);
         InstallLineImageColumn();
         CustomerSuggest.PlacementTarget = CustomerName;
@@ -196,7 +198,7 @@ public partial class NewDocumentWindow : UserControl
         CustomerName.Text = string.Empty;
         CustomerFiscal.Text = string.Empty;
         _ = LoadCompanyMarksAsync();
-        DateLabel.Text = DateTime.Now.ToString("dd/MM/yyyy");
+        DateLabel.Text = UiDateTimeFormat.FormatShortDate(DateTime.Now);
         RefreshTotal();
         CreatedPdfPath = null;
         CreatedPdfTitle = null;
@@ -2815,11 +2817,81 @@ public partial class NewDocumentWindow : UserControl
     {
         try
         {
+            if (PosDocumentRules.IsCreditNote(SelectedType()?.Acronym))
+            {
+                await PreviewCreditNoteAsync();
+                return;
+            }
+
             await IssueAsync(draft: true, close: false);
         }
         catch (Exception exception)
         {
             ShowDocumentError(exception.Message);
+        }
+    }
+
+    /// <summary>
+    /// Credit-note preview writes a local PDF and leaves Emit available.
+    /// It must not insert a draft or reserve the source document quantity.
+    /// </summary>
+    private async Task PreviewCreditNoteAsync()
+    {
+        var type = SelectedType();
+        var services = AppComposition.Services;
+        if (type is null || services is null)
+        {
+            return;
+        }
+
+        if (_lines.Count == 0)
+        {
+            ShowDocumentError("Adicione artigos ao documento.");
+            return;
+        }
+
+        if (_customerId is not Guid customerId)
+        {
+            ShowDocumentError("Escolha ou crie um cliente.");
+            return;
+        }
+
+        var documents = services.GetRequiredService<IPosDocumentService>();
+        var transport = RequiresTransport();
+        var saleLines = _lines.Select(line => new PosSaleLine(
+            line.ArticleId,
+            line.Quantity,
+            line.NetUnitPrice,
+            line.Discount,
+            line.VatRateId,
+            line.Notes,
+            line.SerialNumber,
+            line.Price,
+            line.PriceIncludesVat,
+            line.VatExemptionId)).ToList();
+        var header = new PosDocumentHeader
+        {
+            PaymentConditionId = SelectedId(PaymentBox),
+            CurrencyId = SelectedId(CurrencyBox),
+            ParentDocumentId = ListingFilters.SelectedDocumentId(OriginBox),
+            Notes = NotesBox.Text,
+            IsDraft = true,
+            PreviewOnly = true,
+            ShipTo = transport ? ReadDestination() : null,
+            ShipFrom = transport ? ReadOrigin() : null
+        };
+        var preview = await documents.IssueDocumentAsync(type.Acronym, customerId, saleLines, header);
+        if (preview.Succeeded == false)
+        {
+            ShowDocumentError(preview.Error ?? "Não foi possível pré-visualizar a nota de crédito.");
+            return;
+        }
+
+        var path = await WriteLocalPreviewAsync(documents);
+        if (path is not null && PreviewRequested is not null)
+        {
+            ClearDocumentError();
+            await PreviewRequested(path, "Pré-visualização", null);
         }
     }
 

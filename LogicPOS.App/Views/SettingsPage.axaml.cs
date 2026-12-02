@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -300,8 +300,12 @@ public partial class SettingsPage : UserControl
 
     private Control CreateInput(ListingRow row)
     {
-        var value = row["Value"];
         var token = row["Token"];
+        var value = row["Value"];
+        if (token.Equals("CULTURE", StringComparison.OrdinalIgnoreCase))
+        {
+            value = UiCulture.LanguageSetting(value);
+        }
         if (token.Equals("COMPANY_COUNTRY", StringComparison.OrdinalIgnoreCase))
         {
             return CreateCountryField(value);

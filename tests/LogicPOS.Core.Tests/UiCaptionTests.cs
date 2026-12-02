@@ -1,4 +1,4 @@
-using LogicPOS.Core;
+﻿using LogicPOS.Core;
 
 namespace LogicPOS.Core.Tests;
 
@@ -32,6 +32,44 @@ public sealed class UiCaptionTests
         {
             UiCulture.SetCachedForTests("en-GB");
             Assert.Equal("Save", UiCaption.Display("Guardar"));
+        }
+        finally
+        {
+            Restore(previous);
+        }
+    }
+
+    [Fact]
+    public void Save_backup_session_and_cash_texts_follow_culture()
+    {
+        var previous = Capture();
+        try
+        {
+            UiCulture.SetCachedForTests("en-US");
+            Assert.Equal("en-US", UiCulture.LanguageSetting("pt-PT"));
+            Assert.Equal("Settings saved successfully.", UiCaption.Display("Parâmetros gravados com sucesso."));
+            Assert.Equal("Record saved.", UiCaption.Display("Registo gravado."));
+            Assert.Equal("Could not create the backup (.bak): disk full", UiCaption.Display("Não foi possível criar a cópia de segurança (.bak): disk full"));
+            Assert.Equal("Backup created at C:\\bak", UiCaption.Display("Backup criado em C:\\bak"));
+            Assert.Equal("Work sessions", UiCaption.Display("Sessões de Trabalho"));
+            Assert.Equal("Session opened.", UiCaption.Display("Sessão aberta."));
+            Assert.Equal("Close the terminal session before closing the day.", UiCaption.Display("Feche a sessão do terminal antes de fechar o dia."));
+            Assert.Equal("Cash drawer in", UiCaption.Display("Entrada caixa"));
+            Assert.Equal("Cash drawer entry", UiCaption.Display("Entrada de caixa"));
+
+            UiCulture.SetCachedForTests("pt-PT");
+            Assert.Equal("pt-PT", UiCulture.LanguageSetting("en-US"));
+            Assert.Equal("Parâmetros gravados com sucesso.", UiCaption.ForUi("Parâmetros gravados com sucesso."));
+            Assert.Equal("Registo gravado.", UiCaption.ForUi("Registo gravado."));
+            Assert.Equal("Não foi possível criar a cópia de segurança (.bak): disk full", UiCaption.ForUi("Não foi possível criar a cópia de segurança (.bak): disk full"));
+            Assert.Equal("Backup criado em C:\\bak", UiCaption.ForUi("Backup criado em C:\\bak"));
+            Assert.Equal("Sessões de Trabalho", UiCaption.ForUi("Sessões de Trabalho"));
+            Assert.Equal("Sessão aberta.", UiCaption.ForUi("Sessão aberta."));
+            Assert.Equal("Feche a sessão do terminal antes de fechar o dia.", UiCaption.ForUi("Feche a sessão do terminal antes de fechar o dia."));
+            Assert.Equal("Entrada caixa", UiCaption.ForUi("Entrada caixa"));
+            Assert.Equal("Entrada de caixa", UiCaption.ForUi("Entrada de caixa"));
+            Assert.Equal("Parâmetros gravados com sucesso.", UiCaption.Revert("Settings saved successfully."));
+            Assert.Equal("Não foi possível criar a cópia de segurança (.bak): disk full", UiCaption.Revert("Could not create the backup (.bak): disk full"));
         }
         finally
         {

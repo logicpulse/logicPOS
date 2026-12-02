@@ -74,6 +74,10 @@ public static class UiCulture
         }
     }
 
+    /// <summary>Culture code shown in System settings, General, Language. Active UI culture wins over the stored preference.</summary>
+    public static string LanguageSetting(string? stored)
+        => Read(string.IsNullOrWhiteSpace(stored) ? null : stored);
+
     /// <summary>Test helper: set or clear the in-memory culture without touching the file.</summary>
     public static void SetCachedForTests(string? name)
     {

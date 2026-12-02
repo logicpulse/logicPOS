@@ -1,4 +1,4 @@
-using LogicPOS.Application.Features.Finance.PaymentMethods;
+﻿using LogicPOS.Application.Features.Finance.PaymentMethods;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Domain.Enums;
 
@@ -17,6 +17,21 @@ public sealed class DecidedListAndReportFacts
         Assert.Equal(new DateTime(2026, 11, 30, 23, 59, 59), month.End);
         Assert.Equal(new DateTime(2026, 1, 1), year.Start);
         Assert.Equal(new DateTime(2026, 12, 31, 23, 59, 59), year.End);
+    }
+
+    [Fact]
+    public void Default_list_period_includes_a_movement_saved_today()
+    {
+        var saved = new DateTime(2026, 12, 2, 10, 58, 30);
+        var year = DefaultPeriods.Year(saved);
+        var stock = DefaultPeriods.MonthThroughToday(saved);
+
+        Assert.Equal(saved.Date, stock.End.Date);
+        Assert.True(DefaultPeriods.Includes(year.Start, year.End, saved));
+        Assert.True(DefaultPeriods.Includes(stock.Start, stock.End, saved));
+        // Lists send the end as midnight of the end day; that day still includes the saved time.
+        Assert.True(DefaultPeriods.Includes(stock.Start, stock.End.Date, saved));
+        Assert.Equal(DefaultPeriods.ExclusiveEnd(stock.End), saved.Date.AddDays(1));
     }
 
     [Fact]

@@ -123,7 +123,8 @@ internal static class Toast
             return null;
         }
 
-        var host = new StackPanel { Classes = { "app_toast_host" } };
+        // Sits over the page action bar. Clicks must reach those buttons while the toast stays visible.
+        var host = new StackPanel { Classes = { "app_toast_host" }, IsHitTestVisible = false };
         AdornerLayer.SetAdornedElement(host, content);
         layer.Children.Add(host);
         Hosts[topLevel] = host;

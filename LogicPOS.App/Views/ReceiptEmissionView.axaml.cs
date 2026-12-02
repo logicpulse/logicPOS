@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -44,6 +44,7 @@ public partial class ReceiptEmissionView : UserControl
     public ReceiptEmissionView()
     {
         InitializeComponent();
+        CultureDatePicker.Apply(PayDate);
         EnglishUi.Apply(this);
         ListingFilters.EnableCustomerSearch(CustomerBox);
         _load = new ListingLoad(Busy);
@@ -868,7 +869,7 @@ public sealed class ReceiptGridRow : INotifyPropertyChanged
 
     public string RelatedDocuments => Source.RelatedDocuments;
 
-    public string DateText => Source.CreatedAt.ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
+    public string DateText => UiDateTimeFormat.FormatShortDateTime(Source.CreatedAt);
 
     public string TotalFinalText => DocumentMoneyTotal.FormatFixed(Source.TotalFinal, CultureInfo.CurrentCulture);
 

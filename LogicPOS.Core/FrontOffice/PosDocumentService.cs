@@ -135,7 +135,7 @@ public sealed class PosLookupItem
 
         if (createdAt is DateTime when)
         {
-            parts.Add(when.ToString("dd/MM/yyyy"));
+            parts.Add(UiDateTimeFormat.FormatShortDate(when));
         }
 
         return new PosLookupItem(id, label, type, parts.Count == 0 ? null : string.Join(" · ", parts));
@@ -214,6 +214,12 @@ public sealed class PosDocumentHeader
     public decimal DiscountPercent { get; init; }
 
     public bool IsDraft { get; init; }
+
+    /// <summary>
+    /// Credit-note preview only. <see cref="PosDocumentService.IssueDocumentAsync"/> does not insert a draft
+    /// and does not reserve the source document quantity. Ignored for every other document type.
+    /// </summary>
+    public bool PreviewOnly { get; init; }
 
     public PosShipAddress? ShipTo { get; init; }
 
@@ -1835,7 +1841,7 @@ public sealed class PosDocumentService : IPosDocumentService
             .ToListAsync(cancellationToken);
 
         return documents
-            .Select(document => $"{document.Number}    {document.CreatedAt:dd/MM/yyyy HH:mm}    {document.TotalFinal:C}")
+            .Select(document => $"{document.Number}    {UiDateTimeFormat.FormatShortDateTime(document.CreatedAt)}    {document.TotalFinal:C}")
             .ToList();
     }
 
@@ -2638,6 +2644,13 @@ public sealed class PosDocumentService : IPosDocumentService
         if (lines.Count == 0)
         {
             return PosDocumentResult.Fail("O documento não tem artigos.");
+        }
+
+        // Preview of a credit note is a PDF only. Issuing (IsDraft false, PreviewOnly false) still persists
+        // the note, which is what reserves the source document quantity. Other types keep this method.
+        if (header?.PreviewOnly == true && PosDocumentRules.IsCreditNote(documentType))
+        {
+            return PosDocumentResult.Ok(Guid.Empty, "preview");
         }
 
         await using var scope = _scopes.CreateAsyncScope();
