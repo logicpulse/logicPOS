@@ -898,7 +898,7 @@ public partial class SettingsPage : UserControl
             return "Aparência";
         }
 
-        if (key.StartsWith("APP") || key == "CULTURE" || key.StartsWith("USE_") || key.StartsWith("SPLIT_"))
+        if (key.StartsWith("POS_") || key.StartsWith("APP") || key == "CULTURE" || key.StartsWith("USE_") || key.StartsWith("SPLIT_"))
         {
             return "Geral";
         }

@@ -1775,5 +1775,29 @@
     "UpdatedWhere": "00000000-0000-0000-0000-000000000000",
     "IsDeleted": false,
     "DeletedAt": "0001-01-01T00:00:00"
+  },
+  {
+    "Token": "POS_VOLTA_REFUND_ENABLED",
+    "Value": "False",
+    "ValueTip": null,
+    "Required": true,
+    "RegEx": "RegexBoolean",
+    "ResourceString": "prefparam_pos_volta_refund_enabled",
+    "ResourceStringInfo": null,
+    "FormType": 2,
+    "FormPageNo": 1,
+    "InputType": 3,
+    "Order": 606,
+    "Code": "606",
+    "Id": "7c1e9a40-2b6d-4f18-9c55-0a8e3d6b1f24",
+    "Notes": null,
+    "CreatedAt": "2026-12-02T12:00:00+00:00",
+    "CreatedBy": "00000000-0000-0000-0000-000000000000",
+    "CreatedWhere": "00000000-0000-0000-0000-000000000000",
+    "UpdatedAt": "2026-12-02T12:00:00+00:00",
+    "UpdatedBy": "00000000-0000-0000-0000-000000000000",
+    "UpdatedWhere": "00000000-0000-0000-0000-000000000000",
+    "IsDeleted": false,
+    "DeletedAt": "0001-01-01T00:00:00"
   }
 ]

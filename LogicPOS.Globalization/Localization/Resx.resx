@@ -3077,6 +3077,9 @@ To proceed you must change the old password!</value>
   <data name="prefparam_ticket_print_ticket" xml:space="preserve">
     <value>Ticket :: Print Ticket</value>
   </data>
+  <data name="prefparam_pos_volta_refund_enabled" xml:space="preserve">
+    <value>POS :: Packaging deposit refund</value>
+  </data>
   <data name="prefparam_qrcode_method" xml:space="preserve">
     <value>Ticket :: Método de impressão QRCode</value>
   </data>
