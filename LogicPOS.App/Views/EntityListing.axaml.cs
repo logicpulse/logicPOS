@@ -1062,8 +1062,7 @@ public partial class EntityListing : UserControl
                 continue;
             }
 
-            if (DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var date)
-                || DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+            if (UiDateTimeFormat.TryParsePeriod(text, out var date))
             {
                 // Unset audit dates deserialize as year 1 and must not hide a row that was just saved.
                 if (date.Year < 1900)
@@ -1071,7 +1070,7 @@ public partial class EntityListing : UserControl
                     continue;
                 }
 
-                return date >= start && date <= end;
+                return DefaultPeriods.Includes(start, end, date);
             }
         }
 
@@ -2610,6 +2609,14 @@ public partial class EntityListing : UserControl
             return option.Id == Guid.Empty ? string.Empty : option.Id.ToString();
         }
 
+        if (input is ComboBox printerDesignation
+            && printerDesignation.Tag as string == PrinterDesignationRules.InputTag)
+        {
+            return PrinterDesignationRules.Resolve(
+                printerDesignation.Text,
+                printerDesignation.SelectedItem as string);
+        }
+
         if (input is ComboBox choice)
         {
             if (choice.SelectedItem is ListingChoice listed)
@@ -2687,6 +2694,7 @@ public partial class EntityListing : UserControl
             Classes = { "bo_entity_input" },
             ItemsSource = printers,
             IsEditable = true,
+            Tag = PrinterDesignationRules.InputTag,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             PlaceholderText = hint ?? "Selecionar impressora do Windows"
         };

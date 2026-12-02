@@ -693,6 +693,15 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 }
             }
 
+            if (entity is Printer printerRow)
+            {
+                var printerConflict = await FindPrinterDesignationConflictAsync(database, printerRow, cancellationToken);
+                if (printerConflict is not null)
+                {
+                    return ListingSaveResult.Fail(printerConflict);
+                }
+            }
+
             var missing = await FillForeignKeysAsync(database, page.EntityType, entity, cancellationToken);
             if (missing is not null)
             {
@@ -945,7 +954,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 CanDelete = false,
                 Values = new Dictionary<string, string>
                 {
-                    ["Date"] = receipt.CreatedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["Date"] = UiDateTimeFormat.FormatShortDate(receipt.CreatedAt),
                     ["Number"] = string.IsNullOrWhiteSpace(receipt.RefNo) ? receipt.SourceId ?? string.Empty : receipt.RefNo,
                     ["Status"] = ReceiptListFormatting.StatusLabel(receipt.Status),
                     ["CustomerId"] = ReceiptListFormatting.JoinDistinct(related.Select(item => item!.Name)),
@@ -953,7 +962,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                     ["TotalFinal"] = receipt.Amount.ToString("0.00", CultureInfo.CurrentCulture),
                     ["UpdatedAt"] = receipt.UpdatedAt == default
                         ? string.Empty
-                        : receipt.UpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                        : UiDateTimeFormat.FormatShortDateTime(receipt.UpdatedAt),
                     // Not a grid column. Keeps invoice numbers searchable from the same row.
                     ["Documents"] = ReceiptListFormatting.JoinDistinct(documentNumbers)
                 }
@@ -1185,11 +1194,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         var byDay = documents
             .GroupBy(document => document.CreatedAt.Date)
+            .OrderByDescending(group => group.Key)
             .Select(group => Row(Guid.NewGuid(), false,
-                ("Date", group.Key.ToString("yyyy-MM-dd")),
+                ("Date", UiDateTimeFormat.FormatShortDate(group.Key)),
                 ("Documents", group.Count().ToString(CultureInfo.CurrentCulture)),
                 ("TotalFinal", group.Sum(item => item.TotalFinal).ToString("0.00", CultureInfo.CurrentCulture))))
-            .OrderByDescending(row => row["Date"])
             .ToList();
         return Grid("Data", "Date", byDay, ("Documentos", "Documents"), ("Total", "TotalFinal"));
     }
@@ -1232,7 +1241,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             ("Type", document.Type),
             ("Name", document.Customer.Name),
             ("TotalFinal", DocumentMoneyTotal.FormatFixed(document.TotalFinal, CultureInfo.CurrentCulture)),
-            ("Date", document.CreatedAt.ToString("yyyy-MM-dd HH:mm")))).ToList();
+            ("Date", UiDateTimeFormat.FormatShortDateTime(document.CreatedAt)))).ToList();
         return Grid("Número", "Number", rows,
             ("Tipo", "Type"),
             ("Cliente", "Name"),
@@ -1249,7 +1258,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             .OrderByDescending(file => file.LastWriteTime)
             .Select(file => Row(Guid.NewGuid(), false,
                 ("File", file.Name),
-                ("Date", file.LastWriteTime.ToString("yyyy-MM-dd HH:mm")),
+                ("Date", UiDateTimeFormat.FormatShortDateTime(file.LastWriteTime)),
                 ("Size", file.Length.ToString(CultureInfo.CurrentCulture)),
                 ("Path", file.FullName)))
             .ToList();
@@ -1814,7 +1823,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         if (value is DateTime date)
         {
-            return date == default ? string.Empty : date.ToString("yyyy-MM-dd HH:mm");
+            return date == default ? string.Empty : UiDateTimeFormat.FormatShortDateTime(date);
         }
 
         if (value is decimal number)
@@ -2255,6 +2264,22 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Listing Save bypasses <c>PrinterCreator</c>. Mirror designation uniqueness only;
+    /// the Windows printer name (<c>NetworkName</c>) may be shared.
+    /// </summary>
+    private static async Task<string?> FindPrinterDesignationConflictAsync(
+        LogicPOSDbContext database,
+        Printer printer,
+        CancellationToken cancellationToken)
+    {
+        var designations = await database.Printers.AsNoTracking()
+            .Where(item => item.Id != printer.Id)
+            .Select(item => item.Designation)
+            .ToListAsync(cancellationToken);
+        return PrinterDesignationRules.ConflictMessage(printer.Designation, designations);
     }
 
     private async Task<string?> FillForeignKeysAsync(LogicPOSDbContext database, Type type, object entity, CancellationToken cancellationToken)

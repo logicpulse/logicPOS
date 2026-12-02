@@ -1,4 +1,4 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace LogicPOS.Core.BackOffice;
 
@@ -16,7 +16,9 @@ public static class ArticleFormRules
 
     public static string? Validate(IReadOnlyDictionary<string, string> fields, bool vatRequiresExemption, Guid? articleId)
     {
-        var error = Match(fields, "Code", "o código", CodePattern, required: true)
+        // A new article locks Code. Save assigns the next code when the field is blank.
+        // An existing article already has a code; clearing that editable field is still an error.
+        var error = Match(fields, "Code", "o código", CodePattern, required: articleId is not null)
             ?? Match(fields, "CodeDealer", "o código de fornecedor", DealerPattern, required: false)
             ?? Match(fields, "Designation", "a designação", DesignationPattern, required: true)
             ?? Match(fields, "ButtonLabel", "a etiqueta do botão", ButtonPattern, required: false)

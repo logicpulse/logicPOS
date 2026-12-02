@@ -1,9 +1,8 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -80,6 +79,8 @@ public partial class StockManagementView : UserControl
     private bool _moduleChecked;
     private bool _simpleOnly;
     private bool _filtersLoaded;
+    private bool _relayouting;
+    private bool _applyingPeriod;
     private bool _printLabels = true;
     private bool _portrait;
     private UiViewport _viewport;
@@ -116,14 +117,25 @@ public partial class StockManagementView : UserControl
         _load = new ListingLoad(Busy);
         ListingNotice.BindToast(Notice, this, skipProgress: true);
         ListingNotice.BindToast(EditorNotice, this);
-        Period.SetRange(
-            DateTime.Today.AddMonths(-1),
-            DateTime.Today.AddDays(1).AddSeconds(-1));
+        var period = DefaultPeriods.MonthThroughToday(DateTime.Today);
+        Period.SetRange(period.Start, period.End);
         Period.PeriodChanged += (_, _) =>
         {
-            if (Period.IsVisible)
+            // A date refresh can raise this again before the handler returns.
+            // Ignore only that synchronous re-entry; a later edit still reloads.
+            if (Period.IsVisible == false || _applyingPeriod)
+            {
+                return;
+            }
+
+            _applyingPeriod = true;
+            try
             {
                 _ = LoadAsync(resetPage: true);
+            }
+            finally
+            {
+                _applyingPeriod = false;
             }
         };
         ApplyToolbar();
@@ -307,16 +319,7 @@ public partial class StockManagementView : UserControl
         Grid.Columns.Add(new DataGridTextColumn
         {
             Header = headerBlock,
-            Binding = new Binding(binding)
-            {
-                StringFormat = binding is "Quantity" or "Price" or "TotalStock" or "MinimumStock" or "PurchasePrice"
-                    ? "{0:N3}"
-                    : binding is "Date" or "PurchaseDate"
-                        ? "{0:dd/MM/yyyy}"
-                        : binding == "UpdatedAt"
-                            ? "{0:dd/MM/yyyy HH:mm}"
-                            : null
-            },
+            Binding = StockGridColumnBinding.Create(binding),
             MinWidth = Math.Max(minWidth, EstimateHeaderWidth(header)),
             MaxWidth = star ? double.PositiveInfinity : Math.Max(minWidth + 120, 320),
             Width = star
@@ -1130,7 +1133,7 @@ public partial class StockManagementView : UserControl
 
         _supplierBox = SupplierSearch(suppliers, null);
         _supplierBox.PlaceholderText = "Selecione o fornecedor...";
-        _dateBox = new CalendarDatePicker { SelectedDate = DateTime.Today };
+        _dateBox = CultureDatePicker.Create(DateTime.Today);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", string.Empty, out var documentField);
         _documentBox.PlaceholderText = "Número do documento do fornecedor...";
@@ -1257,7 +1260,7 @@ public partial class StockManagementView : UserControl
         DialogTitleIcons.ApplyEdit(EditorTitleIcon);
         ResetEditorShell();
         _supplierBox = SupplierSearch(suppliers, suppliers.FirstOrDefault(item => item.Id == movement.CustomerId));
-        _dateBox = new CalendarDatePicker { SelectedDate = movement.Date };
+        _dateBox = CultureDatePicker.Create(movement.Date);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", movement.DocumentNumber, out var documentField);
         _quantityBox = Field("Quantidade", FormDecimal.Format(movement.Quantity), out var quantityField, FormDecimal.QuantityRule);
@@ -1398,7 +1401,8 @@ public partial class StockManagementView : UserControl
                 PlaceholderText = documents.Count > 0 ? "Selecione o documento de venda…" : "Sem documentos de venda",
                 Classes = { "bo_entity_input" }
             };
-            _saleDateBox = new CalendarDatePicker { SelectedDate = DateTime.Today, Classes = { "bo_doc_date" } };
+            _saleDateBox = CultureDatePicker.Create(DateTime.Today);
+            _saleDateBox.Classes.Add("bo_doc_date");
             // bo_listing_icon_button is 32x32 (icon-only) and truncates labels to "Reg." — use text action.
             var sell = new Button { Content = "Registar saída", Classes = { "bo_doc_action" } };
             ToolTip.SetTip(sell, "Associa este número de série a um documento de venda e marca-o como vendido.");
@@ -1461,7 +1465,7 @@ public partial class StockManagementView : UserControl
         _locationBox.Classes.Add("bo_entity_input");
         _quantityBox = Field("Quantidade", "1", out var quantityField);
         _supplierBox = SupplierSearch(suppliers, null);
-        _dateBox = new CalendarDatePicker { SelectedDate = DateTime.Today };
+        _dateBox = CultureDatePicker.Create(DateTime.Today);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", string.Empty, out var documentField);
         _documentBox.PlaceholderText = "Número do documento do fornecedor";
@@ -2585,7 +2589,25 @@ public partial class StockManagementView : UserControl
 
     // -- Portrait layout --
 
-    private void OnStockLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+    private void OnStockLayoutUpdated(object? sender, EventArgs e)
+    {
+        // LayoutUpdated is raised while a pass is still measuring. Changing chrome
+        // from inside it re-enters until STATUS_STACK_OVERFLOW (0xc00000fd).
+        if (_relayouting)
+        {
+            return;
+        }
+
+        _relayouting = true;
+        try
+        {
+            RelayoutForViewport();
+        }
+        finally
+        {
+            _relayouting = false;
+        }
+    }
 
     private void RelayoutForViewport()
     {

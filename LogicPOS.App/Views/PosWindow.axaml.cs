@@ -2502,11 +2502,29 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
+        CloseNamedOverlay(name);
+    }
+
+    /// <summary>Title-bar X: hides the overlay named by the button Tag.</summary>
+    private void CloseNamedOverlay(string name)
+    {
         if (this.FindControl<Panel>(name) is Panel overlay)
         {
             overlay.IsVisible = false;
         }
     }
+
+    /// <summary>
+    /// Document list is the top listing dialog (PDF, new document, reports, and the other listings stay put).
+    /// </summary>
+    private bool IsDocumentsOverlayTop()
+        => DocumentsOverlay.IsVisible
+           && StockOverlay.IsVisible == false
+           && EntityOverlay.IsVisible == false
+           && ReceiptOverlay.IsVisible == false
+           && PdfOverlay.IsVisible == false
+           && NewDocumentOverlay.IsVisible == false
+           && ReportsOverlay.IsVisible == false;
 
     private void OnTogglePopupSizeClick(object? sender, RoutedEventArgs e)
     {
@@ -2883,6 +2901,15 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 }
             }
 
+            return;
+        }
+
+        // Document list: same close as the title-bar X, including when a filter TextBox has focus.
+        // Other listings keep the TextBox guard below.
+        if (e.Key == Key.Escape && IsDocumentsOverlayTop())
+        {
+            CloseNamedOverlay("DocumentsOverlay");
+            e.Handled = true;
             return;
         }
 

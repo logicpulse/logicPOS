@@ -41,4 +41,30 @@ public sealed class UiDateTimeFormatTests
         Assert.DoesNotContain("tarde", text, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("tt", text, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Short_date_follows_en_us_and_pt_pt()
+    {
+        var day = new DateTime(2026, 12, 2);
+        Assert.Equal("12/2/2026", UiDateTimeFormat.FormatShortDate(day, "en-US"));
+        Assert.Equal("M/d/yyyy", UiDateTimeFormat.ShortDatePattern("en-US"));
+        Assert.Equal("02/12/2026", UiDateTimeFormat.FormatShortDate(day, "pt-PT"));
+        Assert.Equal("dd/MM/yyyy", UiDateTimeFormat.ShortDatePattern("pt-PT"));
+    }
+
+    [Fact]
+    public void Period_text_roundtrips_in_the_active_culture()
+    {
+        var stamp = new DateTime(2026, 12, 2, 15, 4, 0);
+        var en = UiDateTimeFormat.FormatShortDateTime(stamp, "en-US");
+        var pt = UiDateTimeFormat.FormatShortDateTime(stamp, "pt-PT");
+        Assert.Equal("12/2/2026 15:04", en);
+        Assert.Equal("02/12/2026 15:04", pt);
+        Assert.True(UiDateTimeFormat.TryParsePeriod(en, out var enParsed, "en-US"));
+        Assert.True(UiDateTimeFormat.TryParsePeriod(pt, out var ptParsed, "pt-PT"));
+        Assert.Equal(stamp, enParsed);
+        Assert.Equal(stamp, ptParsed);
+        Assert.Equal(12, enParsed.Month);
+        Assert.Equal(12, ptParsed.Month);
+    }
 }

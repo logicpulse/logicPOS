@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using LogicPOS.Core;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities;
@@ -154,7 +154,7 @@ public sealed class LocalStockService : IStockManagementService
 
         if (request.EndDate is DateTime end)
         {
-            var until = end.Date.AddDays(1);
+            var until = DefaultPeriods.ExclusiveEnd(end);
             query = query.Where(item => item.Date < until);
         }
 

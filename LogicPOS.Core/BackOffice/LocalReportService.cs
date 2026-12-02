@@ -1,6 +1,7 @@
 ﻿using LogicPOS.Application.Features.Finance.Customers;
 using LogicPOS.Application.Features.Finance.Documents;
 using LogicPOS.Application.Features.Reports;
+using LogicPOS.Core;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Enums;
 using LogicPOS.Persistence.Database;
@@ -428,7 +429,7 @@ public sealed class LocalReportService : IReportService
             .Take(MaxRows)
             .ToListAsync(cancellationToken);
         return lines.Select(item => Row(
-            ("Data", item.Date.ToString("dd/MM/yyyy HH:mm")),
+            ("Data", UiDateTimeFormat.FormatShortDateTime(item.Date)),
             ("Tipo", item.Type ?? string.Empty),
             ("Descrição", item.Description ?? string.Empty))).ToList();
     }
@@ -499,7 +500,7 @@ public sealed class LocalReportService : IReportService
             .Take(MaxRows)
             .ToListAsync(cancellationToken);
         return lines.Select(item => Row(
-            ("Data", item.DeletedAt.ToString("dd/MM/yyyy HH:mm")),
+            ("Data", UiDateTimeFormat.FormatShortDateTime(item.DeletedAt)),
             ("Mesa", item.Table ?? string.Empty),
             ("Artigo", item.Designation ?? string.Empty),
             ("Quantidade", Qty(item.Quantity)),
@@ -1126,7 +1127,7 @@ public sealed class LocalReportService : IReportService
 
     private static string Qty(decimal value) => value.ToString("0.##");
 
-    private static string DateText(DateTime value) => value.ToString("dd/MM/yyyy");
+    private static string DateText(DateTime value) => UiDateTimeFormat.FormatShortDate(value);
 
     private static Dictionary<string, string> Row(params (string Key, string Value)[] cells)
         => cells.ToDictionary(cell => cell.Key, cell => cell.Value ?? string.Empty);
