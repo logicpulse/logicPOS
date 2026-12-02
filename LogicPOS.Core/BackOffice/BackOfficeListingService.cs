@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Reflection;
 using System.Text;
 using LogicPOS.Application.Features.Finance.Documents;
@@ -1082,17 +1082,13 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             await DemoDataPreferenceSeeder.EnsureAsync(database, cancellationToken);
         }
 
-        // Artigos: Ativo / Inativo / Todos — Disabled maps to soft-delete (IsDeleted).
+        // Artigos: Ativo / Inativo / Todos — Disabled is inactive. Deleted rows stay out of every mode.
         var articleStatus = page.EntityType == typeof(Article) ? (string.IsNullOrWhiteSpace(mode) ? "Ativo" : mode) : null;
-        var includeDeleted = articleStatus is "Inativo" or "Todos";
-        var rows = (await MaterializeCoreAsync(database, page.EntityType!, onlyActive: includeDeleted == false, cancellationToken))
+        var rows = (await MaterializeCoreAsync(database, page.EntityType!, onlyActive: true, cancellationToken))
             .Cast<object>()
-            .Where(row => articleStatus switch
-            {
-                "Inativo" => ReadBool(row, "IsDeleted"),
-                "Todos" => true,
-                _ => ReadBool(row, "IsDeleted") == false
-            })
+            .Where(row => articleStatus is null
+                ? ReadBool(row, "IsDeleted") == false
+                : ArticleListingVisibility.Shows(ReadBool(row, "IsDeleted"), ReadBool(row, "Disabled"), articleStatus))
             .Where(row => MatchesFilter(page, row))
             .OrderByDescending(row => ReadDate(row, "CreatedAt"))
             .Take(RowLimit)
@@ -1285,7 +1281,6 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             values[column.Key] = column.Key switch
             {
                 "ButtonImage" => ReadButtonImage(entity),
-                "Disabled" => ReadBool(entity, "IsDeleted") ? "Sim" : "Não",
                 _ => ReadCell(entity, column.Key, lookups)
             };
         }
@@ -1507,20 +1502,6 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 Kind = "image",
                 Value = button?.Image ?? string.Empty,
                 Group = group
-            });
-        }
-
-        if (page.EntityType == typeof(Article))
-        {
-            // GTK/web DialogArticle: Disabled checkbox soft-deletes (IsDeleted) so the article leaves POS menus.
-            fields.Add(new ListingField
-            {
-                Key = "Disabled",
-                Label = Header("Disabled"),
-                Kind = "bool",
-                Value = ReadBool(entity, "IsDeleted") ? "true" : "false",
-                ReadOnly = page.CanEdit == false,
-                Group = "Detalhes"
             });
         }
 
@@ -1976,7 +1957,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return true;
     }
 
-    /// <summary>Maps the editor Disabled checkbox onto soft-delete (IsDeleted / DeletedAt).</summary>
+    /// <summary>Maps the editor Disabled checkbox onto inactive. Logical delete is left unchanged.</summary>
     private static void ApplyDisabled(object entity, IReadOnlyDictionary<string, string> fields)
     {
         if (fields.TryGetValue("Disabled", out var raw) == false || entity is not Article article)
@@ -1984,12 +1965,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return;
         }
 
-        var disabled = string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "1", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(raw, "sim", StringComparison.OrdinalIgnoreCase);
-        article.IsDeleted = disabled;
-        article.DeletedAt = disabled ? DateTime.Now : default;
-        article.UpdatedAt = DateTime.Now;
+        ArticleListingVisibility.Apply(article, raw);
     }
 
     /// <summary>Writes the POS button label and image stored on the Button complex property.</summary>

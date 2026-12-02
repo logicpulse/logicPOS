@@ -112,8 +112,77 @@ internal static class FrontOfficePrinting
 
     public static async Task<string?> PrintInvoiceAsync(Guid documentId)
     {
+        if (await ShouldUseA4PrintAsync(documentId) && await IssuedSaleUsesA4Async(documentId))
+        {
+            return await PrintA4OriginalAsync(documentId);
+        }
+
         var attempt = await TryPrintInvoiceAsync(documentId);
         return attempt.Error;
+    }
+
+    /// <summary>First copy on the Windows A4 printer. Records the print as not thermal.</summary>
+    public static async Task<string?> PrintA4OriginalAsync(Guid documentId)
+    {
+        var blocked = PrintBlockedMessage();
+        if (blocked is not null)
+        {
+            return blocked;
+        }
+
+        var circulation = await TryTransportCirculationBlockAsync(documentId);
+        if (circulation is not null)
+        {
+            return circulation;
+        }
+
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null || documentId == Guid.Empty)
+        {
+            return "Não foi possível gerar o PDF.";
+        }
+
+        try
+        {
+            var path = await documents.CreateA4FileAsync(documentId);
+            if (path is null)
+            {
+                return "Não foi possível gerar o PDF.";
+            }
+
+            var printer = await DefaultWindowsPrinterAsync(thermalDocument: false);
+            var ok = await Task.Run(() => PdfWindowsPrint.PrintOrOpen(path, printer));
+            if (ok == false)
+            {
+                return "Não foi possível enviar o documento para a impressora.";
+            }
+
+            var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+            var second = source is not null && await source.WasPrintedAsync(documentId);
+            await TryRegisterA4PrintAsync(documentId, secondPrint: second);
+            return null;
+        }
+        catch (PrintCancelledException)
+        {
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    private static async Task<bool> IssuedSaleUsesA4Async(Guid documentId)
+    {
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        var job = source is null ? null : await source.GetInvoiceJobAsync(documentId);
+        var type = job?.Document.Type;
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return false;
+        }
+
+        return PosDocumentRules.IssuedDocumentUsesA4(type, ticketPaper: false);
     }
 
     /// <summary>
@@ -231,6 +300,12 @@ internal static class FrontOfficePrinting
                     true,
                     "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.",
                     true);
+            }
+
+            if (PosDocumentRules.IssuedDocumentUsesA4(job.Document.Type, ticketPaper: false)
+                && await ShouldUseA4PrintAsync(documentId))
+            {
+                return new ThermalPrintAttempt(false, null, false);
             }
 
             var alreadyPrinted = await source.WasPrintedAsync(documentId);
@@ -414,12 +489,20 @@ internal static class FrontOfficePrinting
 
     public static async Task<bool> ShouldUseA4PrintAsync(string? acronymOrNumber)
     {
-        if (await IsBackOfficeOnlyAsync())
+        var backOfficeOnly = await IsBackOfficeOnlyAsync();
+        return PosDocumentRules.ChoosePrintPaper(acronymOrNumber, null, null, false, backOfficeOnly).Ticket == false;
+    }
+
+    /// <summary>Paper of a stored document, including a credit note that follows its source.</summary>
+    public static async Task<bool> ShouldUseA4PrintAsync(Guid documentId)
+    {
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null || documentId == Guid.Empty)
         {
             return true;
         }
 
-        return PosDocumentRules.UsesThermalPrinter(acronymOrNumber) == false;
+        return await documents.UsesTicketPaperAsync(documentId) == false;
     }
 
     /// <summary>

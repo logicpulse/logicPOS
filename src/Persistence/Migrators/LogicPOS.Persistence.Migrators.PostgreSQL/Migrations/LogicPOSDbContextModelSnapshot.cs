@@ -134,6 +134,9 @@ namespace LogicPOS.Persistence.Migrators.PostgreSQL.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("Disabled")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("Discount")
                         .HasColumnType("decimal(18,6)");
 

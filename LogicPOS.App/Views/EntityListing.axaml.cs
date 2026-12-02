@@ -51,6 +51,7 @@ public partial class EntityListing : UserControl
     private string? _notice;
     private string _columnSignature = string.Empty;
     private readonly List<ListingRow> _rows = new();
+    private readonly ListingImageCache<Bitmap> _rowImages = new();
     private DispatcherTimer? _postalSearchTimer;
     private int _postalQuery;
     private int _receiptQuery;
@@ -528,7 +529,7 @@ public partial class EntityListing : UserControl
     private async void OnShowDisabledClick(object? sender, RoutedEventArgs e)
     {
         _showInactive = _showInactive == false;
-        _mode = _showInactive ? "Todos" : "Ativo";
+        _mode = _showInactive ? "Inativo" : "Ativo";
         SyncShowDisabledButton();
         await ReloadAsync();
     }
@@ -536,9 +537,7 @@ public partial class EntityListing : UserControl
     private void SyncShowDisabledButton()
     {
         ShowDisabledLabel.Text = _showInactive ? "Ocultar Desativados" : "Mostrar Desativados";
-        ToolTip.SetTip(
-            ShowDisabledButton,
-            _showInactive ? "Ocultar registos desactivados" : "Incluir registos desactivados na lista");
+        ToolTip.SetTip(ShowDisabledButton, PreferenceLabels.Get("global_record_disabled", null));
     }
 
     private async void OnModeChanged(object? sender, SelectionChangedEventArgs e)
@@ -674,6 +673,7 @@ public partial class EntityListing : UserControl
             _deviceCanDelete = snapshot.CanDelete;
             _notice = snapshot.Notice;
             TitleText.Text = snapshot.Title;
+            _rowImages.Clear();
             _rows.Clear();
             _rows.AddRange(snapshot.Rows);
             BindModes(snapshot.Modes);
@@ -949,22 +949,14 @@ public partial class EntityListing : UserControl
                 {
                     image.Source = null;
                     if (frame.DataContext is not ListingRow row) return;
-                    if (row.Values.TryGetValue("ButtonImage", out var data) == false
-                        || string.IsNullOrWhiteSpace(data))
+                    if (HasInlineImage(row) == false && AppComposition.Services?.GetService<IPosCatalogService>() is null)
                     {
-                        var catalog = AppComposition.Services?.GetService<IPosCatalogService>();
-                        if (catalog is null) return;
-                        var kind = _title switch
-                        {
-                            "Famílias" or "Families" => ButtonImageKind.Family,
-                            "Subfamílias" or "Subfamilies" => ButtonImageKind.Subfamily,
-                            _ => ButtonImageKind.Article
-                        };
-                        try { data = await catalog.GetButtonImageAsync(kind, row.Id); }
-                        catch (Exception) { return; }
-                        if (!ReferenceEquals(frame.DataContext, row)) return;
+                        return;
                     }
-                    image.Source = string.IsNullOrWhiteSpace(data) ? null : DecodeImage(data);
+
+                    var bitmap = await _rowImages.GetOrLoadAsync(row.Id, _ => LoadListingImageAsync(row));
+                    if (!ReferenceEquals(frame.DataContext, row)) return;
+                    image.Source = bitmap;
                 }
 
                 frame.DataContextChanged += (_, _) => Apply();
@@ -1632,7 +1624,7 @@ public partial class EntityListing : UserControl
                 var block = await CreateFieldBlockAsync(service, field, caption: false);
                 if (field.Key == "Disabled" && block is CheckBox disabled)
                 {
-                    disabled.Content = "Desactivado";
+                    disabled.Content = PreferenceLabels.Get("global_record_disabled", null);
                 }
 
                 wrap.Children.Add(block);
@@ -3208,6 +3200,36 @@ public partial class EntityListing : UserControl
         memory.Position = 0;
         show(new Bitmap(memory));
         EditorNotice.Text = string.Empty;
+    }
+
+    private static bool HasInlineImage(ListingRow row)
+        => row.Values.TryGetValue("ButtonImage", out var data) && string.IsNullOrWhiteSpace(data) == false;
+
+    private async Task<Bitmap?> LoadListingImageAsync(ListingRow row)
+    {
+        string? data = null;
+        if (row.Values.TryGetValue("ButtonImage", out var stored) && string.IsNullOrWhiteSpace(stored) == false)
+        {
+            data = stored;
+        }
+        else
+        {
+            var catalog = AppComposition.Services?.GetService<IPosCatalogService>();
+            if (catalog is null)
+            {
+                return null;
+            }
+
+            var kind = _title switch
+            {
+                "Famílias" or "Families" => ButtonImageKind.Family,
+                "Subfamílias" or "Subfamilies" => ButtonImageKind.Subfamily,
+                _ => ButtonImageKind.Article
+            };
+            data = await catalog.GetButtonImageAsync(kind, row.Id);
+        }
+
+        return string.IsNullOrWhiteSpace(data) ? null : DecodeImage(data);
     }
 
     private static Bitmap? DecodeImage(string value)

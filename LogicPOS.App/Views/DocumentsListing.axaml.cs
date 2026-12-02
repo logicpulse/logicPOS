@@ -960,8 +960,7 @@ public partial class DocumentsListing : UserControl
             Busy.Show("A imprimir...");
             try
             {
-                var printRow = _rows.FirstOrDefault(item => item.Id == documentId);
-                var useA4 = await FrontOfficePrinting.ShouldUseA4PrintAsync(printRow?.ResolvedType);
+                var useA4 = await FrontOfficePrinting.ShouldUseA4PrintAsync(documentId);
                 string? reprintError;
                 if (useA4)
                 {
@@ -1330,7 +1329,15 @@ public partial class DocumentsListing : UserControl
         _pendingPrintIds.Clear();
         _pendingPrintIds.AddRange(rows.Select(row => row.Id));
         PrinterBox.ItemsSource = printers;
-        var thermalDocument = rows.All(row => PosDocumentRules.UsesThermalPrinter(row.ResolvedType));
+        var thermalDocument = true;
+        foreach (var row in rows)
+        {
+            if (await RowUsesTicketAsync(row) == false)
+            {
+                thermalDocument = false;
+                break;
+            }
+        }
         var preferred = await FrontOfficePrinting.DefaultWindowsPrinterAsync(thermalDocument);
         var match = string.IsNullOrWhiteSpace(preferred)
             ? -1
@@ -1348,7 +1355,6 @@ public partial class DocumentsListing : UserControl
         string? printError = null;
         try
         {
-            var backOfficeOnly = await IsBackOfficeOnlyAsync();
             var chosenIsThermal = string.IsNullOrWhiteSpace(printer) == false
                 && await FrontOfficePrinting.NamesTerminalThermalPrinterAsync(printer);
             var scopes = AppComposition.Services?.GetService<IServiceScopeFactory>();
@@ -1368,8 +1374,7 @@ public partial class DocumentsListing : UserControl
                     }
                 }
 
-                var rowUsesThermal = backOfficeOnly == false
-                    && PosDocumentRules.UsesThermalPrinter(row.ResolvedType)
+                var rowUsesThermal = await RowUsesTicketAsync(row)
                     && (string.IsNullOrWhiteSpace(printer) || chosenIsThermal);
                 if (rowUsesThermal)
                 {
@@ -1477,10 +1482,15 @@ public partial class DocumentsListing : UserControl
         return source is not null && await source.WasPrintedAsync(documentId);
     }
 
-    private static async Task<bool> IsBackOfficeOnlyAsync()
+    private static async Task<bool> RowUsesTicketAsync(PosDocumentRow row)
     {
-        var mode = AppComposition.Services?.GetService<IOperationMode>();
-        return mode is not null && await mode.IsBackOfficeOnlyAsync();
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is not null)
+        {
+            return await documents.UsesTicketPaperAsync(row.Id);
+        }
+
+        return await FrontOfficePrinting.ShouldUseA4PrintAsync(row.ResolvedType) == false;
     }
 
     private string? SelectedPromptPrinter()

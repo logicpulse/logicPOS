@@ -55,7 +55,7 @@ public sealed class PosCatalogService : IPosCatalogService
 
         var articles = await database.Articles
             .AsNoTracking()
-            .Where(article => article.IsDeleted == false)
+            .Where(article => article.IsDeleted == false && article.Disabled == false)
             .OrderBy(article => article.Order)
             .ThenBy(article => article.Designation)
             .Select(article => new

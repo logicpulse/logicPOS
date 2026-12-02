@@ -134,6 +134,9 @@ namespace LogicPOS.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<bool>("Disabled")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<decimal>("Discount")
                         .HasColumnType("decimal(18,6)");
 
