@@ -139,15 +139,16 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
 
     /// <summary>
     /// On each back-office open, ask once when a published release is newer.
-    /// A failed lookup is retried the next time the office is shown.
+    /// A failed lookup is not repeated on the next open. The prompt does not cover a dialog that is already visible.
     /// </summary>
     private async Task PromptForUpdateIfNewerAsync()
     {
-        if (_autoUpdateChecked || UpdateOverlay.IsVisible)
+        if (_autoUpdateChecked || UpdateOverlay.IsVisible || AnotherDialogIsOpen())
         {
             return;
         }
 
+        _autoUpdateChecked = true;
         string? published;
         try
         {
@@ -164,15 +165,35 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
             return;
         }
 
-        _autoUpdateChecked = true;
         var decision = UpdatePromptDecision.For(published, ApplicationUpdater.ReadInstalledVersion());
-        if (decision.Ask == false || UpdateOverlay.IsVisible)
+        if (decision.Ask == false)
         {
             return;
         }
 
-        await Dispatcher.UIThread.InvokeAsync(() => PresentUpdatePrompt(decision));
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (UpdateOverlay.IsVisible)
+            {
+                return;
+            }
+
+            if (AnotherDialogIsOpen())
+            {
+                _autoUpdateChecked = false;
+                return;
+            }
+
+            PresentUpdatePrompt(decision);
+        });
     }
+
+    private bool AnotherDialogIsOpen()
+        => this.GetVisualDescendants()
+            .OfType<Control>()
+            .Any(control => control != UpdateOverlay
+                && control.IsEffectivelyVisible
+                && control.Classes.Contains("login_alert_overlay"));
 
     public bool TryRequestClose()
     {
