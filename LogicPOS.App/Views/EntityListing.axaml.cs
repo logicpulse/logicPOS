@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using Avalonia;
@@ -63,6 +63,8 @@ public partial class EntityListing : UserControl
     private UiViewport _viewport;
     private readonly List<string> _cardKeys = new();
     private Panel? _dateFiltersHome;
+    private Panel? _modeFieldHome;
+    private int _modeFieldIndex = -1;
     private readonly List<(Button Header, Control Page, string? ShowWhen)> _articleTabs = new();
     private readonly List<(Control Block, string ShowWhen)> _articleFieldBlocks = new();
     private ContentControl? _articlePages;
@@ -4196,6 +4198,15 @@ public partial class EntityListing : UserControl
     private void OnMobileFilterClick(object? sender, RoutedEventArgs e)
     {
         _dateFiltersHome ??= DateFilters.Parent as Panel;
+        var modeOnSheet = false;
+        if (ModeBox.IsVisible && ArticleStatusFilterField.Parent != FilterSheetHost)
+        {
+            _modeFieldHome = ArticleStatusFilterField.Parent as Panel;
+            _modeFieldIndex = _modeFieldHome?.Children.IndexOf(ArticleStatusFilterField) ?? -1;
+            _modeFieldHome?.Children.Remove(ArticleStatusFilterField);
+            modeOnSheet = true;
+        }
+
         if (DateFilters.Parent is Panel dateParent)
         {
             dateParent.Children.Remove(DateFilters);
@@ -4204,10 +4215,20 @@ public partial class EntityListing : UserControl
         DateFilters.IsVisible = UsesDateFilter(_title)
             || CustomerFilterField.IsVisible
             || ArticleFamilyFilterField.IsVisible
-            || ArticleStatusFilterField.IsVisible;
+            || (modeOnSheet == false && ArticleStatusFilterField.Parent == DateFilters && ArticleStatusFilterField.IsVisible);
         if (FilterSheetHost.Children.Contains(DateFilters) == false)
         {
             FilterSheetHost.Children.Add(DateFilters);
+        }
+
+        if (modeOnSheet || ArticleStatusFilterField.Parent == FilterSheetHost)
+        {
+            if (FilterSheetHost.Children.Contains(ArticleStatusFilterField))
+            {
+                FilterSheetHost.Children.Remove(ArticleStatusFilterField);
+            }
+
+            FilterSheetHost.Children.Add(ArticleStatusFilterField);
         }
 
         FilterSheet.IsVisible = true;
@@ -4228,13 +4249,24 @@ public partial class EntityListing : UserControl
 
     private void RestoreFilterControls()
     {
+        if (ArticleStatusFilterField.Parent == FilterSheetHost)
+        {
+            FilterSheetHost.Children.Remove(ArticleStatusFilterField);
+            if (_modeFieldHome is Panel home)
+            {
+                var index = _modeFieldIndex < 0
+                    ? home.Children.Count
+                    : Math.Min(_modeFieldIndex, home.Children.Count);
+                home.Children.Insert(index, ArticleStatusFilterField);
+            }
+        }
+
         if (DateFilters.Parent == FilterSheetHost)
         {
             FilterSheetHost.Children.Remove(DateFilters);
             _dateFiltersHome?.Children.Insert(0, DateFilters);
             DockPanel.SetDock(DateFilters, Dock.Left);
         }
-
     }
 
     private void OnMobileMoreClick(object? sender, RoutedEventArgs e)
