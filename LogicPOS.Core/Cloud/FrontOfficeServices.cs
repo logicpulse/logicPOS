@@ -148,6 +148,11 @@ public interface IPosDocumentService
     /// <summary>Volta a comunicar uma guia já emitida à AT. Devolve o código ou o erro da AT.</summary>
     Task<PosAtSendResult> SendTransportDocumentToAtAsync(Guid documentId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Portugal waybill circulation gate for hosts without local EF (cloud). Null = may print/circulate.
+    /// </summary>
+    Task<string?> TryGetTransportCirculationRefusalAsync(Guid documentId, CancellationToken cancellationToken = default);
+
     /// <summary>GTK PosDocumentFinancePrintDialog options for an already-printed document.</summary>
     Task<DocumentPrintDialogOptions?> GetPrintDialogOptionsAsync(Guid documentId, CancellationToken cancellationToken = default);
 }

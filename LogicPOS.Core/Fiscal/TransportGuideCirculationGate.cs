@@ -1,7 +1,9 @@
 using LogicPOS.Application.Features.System;
+using LogicPOS.Core.FrontOffice;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using AppServices = LogicPOS.Core.AppComposition;
 
 namespace LogicPOS.Core.Fiscal;
 
@@ -22,8 +24,22 @@ public static class TransportGuideCirculationGate
         }
 
         await using var scope = scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        return await GetCirculationRefusalAsync(database, documentId, DatabaseStartup.UsesCloud(), cancellationToken);
+        // Local host registers EF; cloud/UseExternal host uses ApiClient only — no LogicPOSDbContext.
+        var database = scope.ServiceProvider.GetService<LogicPOSDbContext>();
+        if (database is not null)
+        {
+            return await GetCirculationRefusalAsync(database, documentId, DatabaseStartup.UsesCloud(), cancellationToken);
+        }
+
+        // Singletons (e.g. CloudDocumentService) resolve from the root provider.
+        var documents = scope.ServiceProvider.GetService<IPosDocumentService>()
+            ?? AppServices.Services?.GetService<IPosDocumentService>();
+        if (documents is null)
+        {
+            return null;
+        }
+
+        return await documents.TryGetTransportCirculationRefusalAsync(documentId, cancellationToken);
     }
 
     public static async Task<string?> GetCirculationRefusalAsync(

@@ -2836,6 +2836,24 @@ public sealed class PosDocumentService : IPosDocumentService
         return Task.FromResult(PosAtSendResult.Fail("A comunicação à AT só está disponível com o posto em modo cloud."));
     }
 
+    public async Task<string?> TryGetTransportCirculationRefusalAsync(
+        Guid documentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (documentId == Guid.Empty || _systemInformation.IsPortugal() == false)
+        {
+            return null;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        return await TransportGuideCirculationGate.GetCirculationRefusalAsync(
+            database,
+            documentId,
+            DatabaseStartup.UsesCloud(),
+            cancellationToken);
+    }
+
     public async Task<bool> UsesTicketPaperAsync(Guid documentId, CancellationToken cancellationToken = default)
     {
         if (documentId == Guid.Empty)
