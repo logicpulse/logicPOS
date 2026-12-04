@@ -1803,7 +1803,8 @@ public partial class NewDocumentWindow : UserControl
     private void AddChoice(CatalogChoice choice)
     {
         var article = choice.Article;
-        var existing = _lines.FirstOrDefault(line => line.ArticleId == article.Id && string.IsNullOrWhiteSpace(line.SerialNumber));
+        var existing = _lines.FirstOrDefault(line =>
+            CanAccumulateInto(line.ArticleId, line.SerialNumber, line.Notes, article.Id));
         if (existing is not null)
         {
             existing.IncreaseQuantity(article.QuantityStep);
@@ -1819,6 +1820,15 @@ public partial class NewDocumentWindow : UserControl
         RefreshLines();
         FocusArticleSearch();
     }
+
+    /// <summary>
+    /// Um artigo acrescentado acumula quantidade numa linha do mesmo artigo sem número de série e sem notas:
+    /// o mesmo artigo pode repetir-se em linhas com notas diferentes.
+    /// </summary>
+    internal static bool CanAccumulateInto(Guid lineArticleId, string? lineSerialNumber, string? lineNotes, Guid incomingArticleId) =>
+        lineArticleId == incomingArticleId
+        && string.IsNullOrWhiteSpace(lineSerialNumber)
+        && string.IsNullOrWhiteSpace(lineNotes);
 
     private async void OnNewArticleClick(object? sender, RoutedEventArgs e)
     {
