@@ -15,3 +15,7 @@ pnpm-lock.yaml
 **/Migrations/*.Designer.cs
 graphify-out/
 *.log
+.agents-tmp/
+.scratch/
+.worktrees/
+artifacts/

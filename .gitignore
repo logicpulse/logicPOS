@@ -402,16 +402,19 @@ FodyWeavers.xsd
 #GTKRuntime
 !libs/GtkRuntime/bin/
 
-# Local-only Matt Pocock engineering skills (do not commit)
-docs/agents/
+# AI agents: rules live in AGENTS.md, docs/agents/ and .claude/skills/ (versioned).
+# Local-only below: agent scratch, graph, personal settings, worktrees, env files.
+.agents-tmp/
 .scratch/
-.cursor/rules/matt-pocock-local.mdc
+.plan/
 .agents/
 skills-lock.json
-
-# Local planning / agent docs (do not publish)
-.plan/
-docs/superpowers/
+graphify-out/
+.claude/settings.local.json
+.worktrees/
+.env
+.env.*
+*.env
 bin/
 obj/
 packages/
