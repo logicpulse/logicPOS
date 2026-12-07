@@ -63,13 +63,12 @@ dotnet run --project LogicPOS.Desktop -c Debug
 - **Plugin vs sem plugin**: cada ponto fiscal novo tem comportamento com `NullFiscalModule` (testes `PublicEditionStartupTests`, `FiscalFeaturesTests`, `FiscalMarksPrintTests`).
 - **Dois `appsettings.json`** (`LogicPOS.Desktop` e `LogicPOS.App`) com as mesmas chaves (`Country`, `Culture`, `DatabaseSettings:*`, `LogicPOS:Scanner:*`); o usado é o do Desktop. Não os alterar.
 - **Versão duplicada** em `LogicPOS.Desktop.csproj` e `LogicPOS.App/logicpos.csproj`: mudar as duas.
-- Países: AGT só Angola; comunicação AT só Portugal (`FiscalFeatures.cs`).
 
 ## Regras
 
 - Ver `AGENTS.md` (diffs mínimos, appsettings, ícones, nada de fluxos fixos, UTF-8 com BOM).
 - **Não fazer glob de `Themes` em `AvaloniaResource`** (`logicpos.csproj`): duplicar `GlassButton.axaml` rebenta o `Main`. `AvaloniaResource` só para `Assets/**`.
-- A comunicação com a AT (webservice, certificados, séries) não pertence a este repo (`LogicPOS.Core.csproj`).
+- Integrações fiscais externas não pertencem a este repo: aqui só existe o contrato `IFiscalModule` e o `NullFiscalModule`.
 - `FiscalCountry` não serve para moradas; validar NIF nos caminhos de gravação, não ao materializar.
 - O atualizador nunca substitui definições locais nem ficheiros de base de dados (`ApplicationUpdater.cs`).
 - PDF imprime 1:1 a partir do DPI de render; documentos impressos não mostram valores negativos (Despacho 8632/2014).

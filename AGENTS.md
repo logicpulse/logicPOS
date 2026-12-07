@@ -11,12 +11,13 @@
 - SDK, PDF e binários de fornecedores ficam em `../tools`, fora do git.
 - Solução: `LogicPOS.sln`, na raiz.
 - Dados de laboratório, IPs, credenciais e preferências pessoais ficam no perfil de cada pessoa (`~/.claude`), nunca aqui.
+- Repositório público e open source: nunca acrescentar conteúdo de certificação fiscal, comunicação com autoridades tributárias, certificados, segredos nem specs de produtos fechados.
 
 ## O que é
 
 - **LogicPOS.App** / **LogicPOS.Core**: desktop Avalonia (**net10.0**). Arranque em `LogicPOS.Core/AppComposition.cs`.
 - **LogicPOS.Desktop**: o executável (assembly `logicpos`). `LogicPOS.App` é uma biblioteca.
-- Plugin de certificação: `plugins\*Plugin.dll` ao lado da app, carregado por `LogicPOS.Core/Fiscal/FiscalModuleLoader.cs`. Sem plugin, o arranque usa a base de dados diretamente e não imprime marcas de certificação.
+- Plugin fiscal opcional: `plugins\*Plugin.dll` ao lado da app, carregado por `LogicPOS.Core/Fiscal/FiscalModuleLoader.cs` através do contrato `IFiscalModule`. Sem plugin, a app usa `NullFiscalModule` e não imprime marcas fiscais.
 - **LogicPOS.Globalization**: textos em **RESX**; manter as culturas alinhadas quando se muda um texto.
 - Modelo de dados e persistência: `src/` (Domain, Application, Persistence, Migrators por provider).
 - Configuração: `appsettings.json` de `LogicPOS.Desktop` (há uma cópia com as mesmas chaves em `LogicPOS.App`), só base de dados direta.
@@ -44,7 +45,7 @@ dotnet run --project LogicPOS.Desktop -c Debug
 | Tarefa | Local |
 |---|---|
 | Arranque Avalonia | `LogicPOS.Core/AppComposition.cs` |
-| Plugin de certificação | `LogicPOS.Core/Fiscal/FiscalModuleLoader.cs` |
+| Plugin fiscal (contrato e carregamento) | `LogicPOS.Core/Fiscal/` |
 | PDF | `LogicPOS.Core/FrontOffice/Pdf/DocumentModel.cs` |
 | Janelas | `LogicPOS.App` |
 | Modelo de dados | `src/` |
