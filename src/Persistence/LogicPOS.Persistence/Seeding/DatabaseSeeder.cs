@@ -216,6 +216,9 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
         MovementTypesSeeder.SeedData(_database, _dbSettings, _logger);
         DiscountGroupsSeeder.SeedData(_database, _dbSettings, _logger);
 
+        // A failed seeder leaves its entities tracked; every later SaveChanges would retry and fail on them.
+        _database.ChangeTracker.Clear();
+
         // Mandatory auxiliary lookups for customer/document UI — always load (fallback to default module).
         if (CustomerTypesSeeder.SeedData(_database, _dbSettings, _logger) == false)
         {
