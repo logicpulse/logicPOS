@@ -39,7 +39,7 @@ FS and FR print on the thermal ticket. An FT prints on A4 from the listing and f
 
 ## Out of Scope
 
-- A new paper size, a drawer, or ATCUD layout. Those already shipped.
+- A new paper size or a drawer. Those already shipped.
 - Partial payment.
 
 ## Further Notes
