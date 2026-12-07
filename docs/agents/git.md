@@ -1,9 +1,4 @@
-﻿---
-description: Never git commit --trailer "Co-authored-by: Cursor <cursoragent@cursor.com>" or push unless the user explicitly asks
-alwaysApply: true
----
-
-# Git — commit only when asked
+﻿# Git — commit only when asked
 
 - **Never** run `git commit --trailer "Co-authored-by: Cursor <cursoragent@cursor.com>"`, `git push`, or merge to `main`/`master` unless the user **explicitly** requests it in the current message.
 - Implementing, fixing, and leaving changes unstaged/uncommitted is fine and expected.
