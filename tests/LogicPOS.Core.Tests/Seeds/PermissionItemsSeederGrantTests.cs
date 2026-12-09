@@ -83,6 +83,40 @@ public sealed class PermissionItemsSeederGrantTests
         }
     }
 
+    [Fact]
+    public async Task Upgrade_grants_receipts_list_to_the_profiles_listed_in_the_seed_once()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-perm-grant-explicit-");
+        try
+        {
+            ConfigureApp(root);
+            await using var scope = AppComposition.Services!.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+
+            await RemovePermissionItemAsync(database, NewToken);
+            // Without the inherited permissions, only GrantToProfiles can grant the new item to the owner.
+            var inherited = await database.PermissionProfiles
+                .Where(link => link.UserProfileId == Guid.Parse(AdminProfileId)
+                               && (link.PermissionItem!.Token == SummaryToken || link.PermissionItem!.Token == DetailsToken))
+                .ToListAsync();
+            database.PermissionProfiles.RemoveRange(inherited);
+            await database.SaveChangesAsync();
+            database.ChangeTracker.Clear();
+
+            var settings = new DatabaseSettings { SeedPath = Path.Combine(SeedTestPaths.FindRepoRoot(), "db_seeds") };
+            Assert.True(PermissionItemsSeeder.SeedNewData(database, settings, NullLogger.Instance));
+            database.ChangeTracker.Clear();
+
+            Assert.True(await HasGrantAsync(database, Guid.Parse(AdminProfileId), NewToken));
+            Assert.Equal(1, await database.PermissionProfiles.CountAsync(link =>
+                link.UserProfileId == Guid.Parse(AdminProfileId) && link.PermissionItem!.Token == NewToken));
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     private static Task<bool> HasGrantAsync(LogicPOSDbContext database, Guid profileId, string token) =>
         database.PermissionProfiles.AnyAsync(link =>
             link.UserProfileId == profileId
