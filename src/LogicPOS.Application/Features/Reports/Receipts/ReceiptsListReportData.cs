@@ -18,13 +18,17 @@ public record ReceiptsListReportData : ReportData
 
     public IReadOnlyList<ReceiptsListRow> Rows { get; set; } = [];
 
-    /// <summary>Grand total of the listed receipts, cancelled receipts excluded.</summary>
+    /// <summary>Sum of the listed amounts (each rounded to 2 decimals as printed), cancelled rows excluded.</summary>
     public decimal TotalAmount { get; set; }
 }
 
 public record ReceiptsListRow
 {
     public DateOnly Date { get; set; }
+
+    /// <summary>Document type of the row: RC (receipt), FS (simplified invoice) or FR (invoice-receipt).</summary>
+    public string Type { get; set; } = string.Empty;
+
     public string Number { get; set; } = string.Empty;
 
     /// <summary>Customer of the first settled document of the receipt.</summary>
