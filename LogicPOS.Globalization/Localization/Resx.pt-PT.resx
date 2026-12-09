@@ -4044,4 +4044,8 @@ Tem a certeza que deseja continuar e fechar ano fiscal ativo e criar um novo?
   <data name="enum_StockMode_In" xml:space="preserve">
     <value>Entrada</value>
   </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Lista de recibos</value>
+    <comment>Receipts list report</comment>
+  </data>
 </root>

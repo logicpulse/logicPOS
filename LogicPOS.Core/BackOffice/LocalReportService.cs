@@ -84,7 +84,7 @@ public sealed class LocalReportService : IReportService
                     cancellationToken);
             }
 
-            if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" && brandedBytes is null)
+            if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" or "receipts-list" && brandedBytes is null)
             {
                 return ListingSaveResult.Fail(NoRecordsError);
             }

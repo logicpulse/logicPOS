@@ -729,6 +729,7 @@ public static class UiCaption
         ("Inserir", "Insert"),
         ("Percebi", "Got it"),
         ("Recibos", "Receipts"),
+        ("Lista de recibos", "Receipts list"),
         ("Reduzir", "Reduce"),
         ("Remover", "Remove"),
         ("Sem IVA", "Ex. VAT"),
