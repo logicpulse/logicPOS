@@ -50,7 +50,8 @@ public static class PermissionItemsSeeder
 
         try
         {
-            List<PermissionItem>? seedPermissionItems = JsonSerializer.Deserialize<List<PermissionItem>>(File.ReadAllText(seedFilePath));
+            var seedFileContent = File.ReadAllText(seedFilePath);
+            List<PermissionItem>? seedPermissionItems = JsonSerializer.Deserialize<List<PermissionItem>>(seedFileContent);
             if (seedPermissionItems is null)
             {
                 logger.LogError("Permission items seed file is empty.");
@@ -73,7 +74,7 @@ public static class PermissionItemsSeeder
             database.PermissionItems.AddRange(newPermissionItems);
 
             var newTokens = newPermissionItems.Select(x => x.Token).ToHashSet(StringComparer.Ordinal);
-            var inheritance = JsonSerializer.Deserialize<List<PermissionItemSeedGrant>>(File.ReadAllText(seedFilePath))?
+            var inheritance = JsonSerializer.Deserialize<List<PermissionItemSeedGrant>>(seedFileContent)?
                 .Where(x => newTokens.Contains(x.Token) && x.InheritGrantFrom is { Length: > 0 })
                 .ToList() ?? [];
             GrantInheritedPermissions(database, newPermissionItems, inheritance, logger);
