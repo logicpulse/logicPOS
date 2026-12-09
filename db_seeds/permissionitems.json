@@ -3407,6 +3407,9 @@
       "REPORT_CUSTOMER_BALANCE_SUMMARY",
       "REPORT_CUSTOMER_BALANCE_DETAILS"
     ],
+    "GrantToProfiles": [
+      "1626e21f-75e6-429e-b0ac-edb755e733c2"
+    ],
     "PermissionGroup": null,
     "PermissionGroupId": "4c047b35-8fe5-4a4b-ac6e-59c87e0f760a",
     "Designation": "Relatório :: Lista de Recibos",

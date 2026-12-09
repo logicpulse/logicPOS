@@ -35,6 +35,15 @@ public class DatabaseMigrationsService : IDatabaseMigrationsService
             _database.Database.Migrate();
 
             _logger.LogInformation("Pending migrations applied successfully.");
+
+            // One-off: runs only when its marker migration was pending in this run, so later revokes stay.
+            if (pendingMigrations.Contains(GrantOwnerAllReportPermissions.MigrationId))
+            {
+                var granted = GrantOwnerAllReportPermissions.Apply(_database);
+                _logger.LogInformation(
+                    "Granted {GrantedCount} report permission(s) to the owner profile.",
+                    granted);
+            }
         }
 
         // Idempotent C# data fix (SHA-256 gated). Same path for all providers; safe when already clear.
