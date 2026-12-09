@@ -37,10 +37,14 @@ public sealed class ReportDefinition
 
     public bool ShowCustomer =>
         FilterProfile is ReportFilterProfile.DateRangeCustomerOptional
+            or ReportFilterProfile.DateRangeCustomerReceiptOptions
             or ReportFilterProfile.DateRangeCustomerRequired
             or ReportFilterProfile.StockSupplier
             or ReportFilterProfile.StockMovements
             or ReportFilterProfile.StockArticleGain;
+
+    /// <summary>Shows the «include invoice-receipts» and «include cancelled» check boxes.</summary>
+    public bool ShowReceiptOptions => FilterProfile is ReportFilterProfile.DateRangeCustomerReceiptOptions;
 
     public bool NeedsCustomer => FilterProfile is ReportFilterProfile.DateRangeCustomerRequired;
 
@@ -72,6 +76,7 @@ public sealed class ReportDefinition
         || ShowTerminal
         || ShowVat
         || ShowCustomer
+        || ShowReceiptOptions
         || ShowArticle
         || ShowWarehouse
         || ShowFamily
