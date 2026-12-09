@@ -1,0 +1,34 @@
+﻿using LogicPOS.Application.Features.Reports.Common;
+
+namespace LogicPOS.Application.Features.Reports.Receipts;
+
+public record ReceiptsListReportData : ReportData
+{
+    public DateOnly StartDate { get; set; }
+    public DateOnly EndDate { get; set; }
+
+    /// <summary>Name of the customer the report was filtered by; null means all customers.</summary>
+    public string? CustomerName { get; set; }
+
+    public IReadOnlyList<ReceiptsListRow> Rows { get; set; } = [];
+
+    /// <summary>Grand total of the listed receipts, cancelled receipts excluded.</summary>
+    public decimal TotalAmount { get; set; }
+}
+
+public record ReceiptsListRow
+{
+    public DateOnly Date { get; set; }
+    public string Number { get; set; } = string.Empty;
+
+    /// <summary>Customer of the first settled document of the receipt.</summary>
+    public string CustomerName { get; set; } = string.Empty;
+    public string FiscalNumber { get; set; } = string.Empty;
+
+    /// <summary>Numbers of the documents settled by the receipt, listed once each.</summary>
+    public IReadOnlyList<string> SettledDocuments { get; set; } = [];
+
+    public string PaymentMethod { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public bool IsCancelled { get; set; }
+}
