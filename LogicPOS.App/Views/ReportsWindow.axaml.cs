@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
@@ -84,7 +85,8 @@ public partial class ReportsWindow : UserControl
             _selected = null;
             _catalog.Clear();
             var service = AppComposition.Services?.GetService<IReportService>();
-            _catalog.AddRange(service?.Catalog ?? ReportCatalog.All);
+            var access = await LoadAccessAsync();
+            _catalog.AddRange(ReportAccess.Visible(service?.Catalog ?? ReportCatalog.All, access.Allows));
             var groups = _catalog.Select(item => item.Group).Distinct().ToList();
             _group = groups.FirstOrDefault() ?? string.Empty;
             BuildTabs(groups);
@@ -98,6 +100,25 @@ public partial class ReportsWindow : UserControl
             FiltersOverlay.IsVisible = false;
             EmptyDataOverlay.IsVisible = false;
             Closed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static async Task<FrontOfficeAccess> LoadAccessAsync()
+    {
+        // Same fallback as the POS window: without services or on a read error the menu stays unrestricted.
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return FrontOfficeAccess.All;
+        }
+
+        try
+        {
+            return await FrontOfficeAccess.LoadAsync(services);
+        }
+        catch
+        {
+            return FrontOfficeAccess.All;
         }
     }
 
