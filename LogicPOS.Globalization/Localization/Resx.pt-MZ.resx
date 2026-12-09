@@ -4025,4 +4025,8 @@ Por favor, insira outro número e tente novamente.</value>
   <data name="enum_StockMode_In" xml:space="preserve">
     <value>Entrada</value>
   </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Lista de recibos</value>
+    <comment>Receipts list report</comment>
+  </data>
 </root>
