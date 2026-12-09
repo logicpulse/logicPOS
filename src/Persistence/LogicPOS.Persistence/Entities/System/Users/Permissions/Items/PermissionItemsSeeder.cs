@@ -71,6 +71,13 @@ public static class PermissionItemsSeeder
                 newPermissionItems.Count, newPermissionItems.Select(x => x.Token).ToArray());
             
             database.PermissionItems.AddRange(newPermissionItems);
+
+            var newTokens = newPermissionItems.Select(x => x.Token).ToHashSet(StringComparer.Ordinal);
+            var inheritance = JsonSerializer.Deserialize<List<PermissionItemSeedGrant>>(File.ReadAllText(seedFilePath))?
+                .Where(x => newTokens.Contains(x.Token) && x.InheritGrantFrom is { Length: > 0 })
+                .ToList() ?? [];
+            GrantInheritedPermissions(database, newPermissionItems, inheritance, logger);
+
             database.SaveChanges();
         }
         catch (Exception e)
@@ -81,5 +88,63 @@ public static class PermissionItemsSeeder
 
         logger.LogInformation("New permission items seeded successfully");
         return true;
+    }
+
+    /// <summary>
+    /// A new item declaring <c>InheritGrantFrom</c> in the seed is granted to every profile that already
+    /// holds one of those permissions, so existing profiles keep access after an upgrade.
+    /// Runs only when the item is first inserted, so a later revoke is never undone.
+    /// </summary>
+    private static void GrantInheritedPermissions(
+        LogicPOSDbContext database,
+        IReadOnlyList<PermissionItem> newPermissionItems,
+        IReadOnlyList<PermissionItemSeedGrant> inheritance,
+        ILogger logger)
+    {
+        foreach (var rule in inheritance)
+        {
+            var item = newPermissionItems.First(x => x.Token == rule.Token);
+            var sourceTokens = rule.InheritGrantFrom!;
+            var profileIds = database.PermissionProfiles
+                .Where(link => link.Granted
+                    && link.IsDeleted == false
+                    && link.PermissionItem != null
+                    && link.PermissionItem.IsDeleted == false
+                    && sourceTokens.Contains(link.PermissionItem.Token))
+                .Select(link => link.UserProfileId)
+                .Distinct()
+                .ToList();
+            var alreadyLinked = database.PermissionProfiles
+                .Where(link => link.PermissionItemId == item.Id)
+                .Select(link => link.UserProfileId)
+                .ToHashSet();
+
+            var grants = profileIds
+                .Where(profileId => alreadyLinked.Contains(profileId) == false)
+                .Select(profileId => new PermissionProfile
+                {
+                    Id = Guid.NewGuid(),
+                    Granted = true,
+                    UserProfileId = profileId,
+                    PermissionItemId = item.Id
+                })
+                .ToList();
+
+            if (grants.Count == 0)
+            {
+                continue;
+            }
+
+            database.PermissionProfiles.AddRange(grants);
+            logger.LogInformation("Granted new permission item {Token} to {ProfilesCount} profiles holding {SourceTokens}",
+                rule.Token, grants.Count, sourceTokens);
+        }
+    }
+
+    private sealed class PermissionItemSeedGrant
+    {
+        public string Token { get; set; } = null!;
+
+        public string[]? InheritGrantFrom { get; set; }
     }
 }

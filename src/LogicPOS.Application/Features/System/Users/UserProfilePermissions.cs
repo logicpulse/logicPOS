@@ -368,6 +368,7 @@ namespace LogicPOS.Application.Features.System.Users
             public const string REPORT_LIST_STOCK_SUPPLIER = "REPORT_LIST_STOCK_SUPPLIER";
             public const string REPORT_LIST_STOCK_WAREHOUSE = "REPORT_LIST_STOCK_WAREHOUSE";
             public const string REPORT_LIST_USER_COMMISSION = "REPORT_LIST_USER_COMMISSION";
+            public const string REPORT_RECEIPTS_LIST = "REPORT_RECEIPTS_LIST";
             public const string REPORT_SALES_DETAIL_GROUP_PER_VAT = "REPORT_SALES_DETAIL_GROUP_PER_VAT";
             public const string REPORT_SALES_DETAIL_PER_COUNTRY = "REPORT_SALES_DETAIL_PER_COUNTRY";
             public const string REPORT_SALES_DETAIL_PER_CURRENCY = "REPORT_SALES_DETAIL_PER_CURRENCY";
