@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -4027,5 +4027,17 @@ Por favor, ingrese otro número e intente nuevamente.</value>
   </data>
   <data name="enum_StockMode_In" xml:space="preserve">
     <value>In</value>
+  </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Lista de recibos</value>
+    <comment>Receipts list report</comment>
+  </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Incluir FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Incluir anulados</value>
+    <comment>Receipts list report option</comment>
   </data>
 </root>

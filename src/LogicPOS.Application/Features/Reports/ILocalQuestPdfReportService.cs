@@ -27,6 +27,12 @@ public sealed record LocalReportPdfRequest
     public string? SerialNumber { get; init; }
 
     public string? DocumentNumber { get; init; }
+
+    /// <summary>Receipts list: also list simplified invoices and invoice-receipts.</summary>
+    public bool IncludeInvoiceReceipts { get; init; }
+
+    /// <summary>Receipts list: also list cancelled documents (marked, never added to the total).</summary>
+    public bool IncludeCancelled { get; init; }
 }
 
 public interface ILocalQuestPdfReportService
