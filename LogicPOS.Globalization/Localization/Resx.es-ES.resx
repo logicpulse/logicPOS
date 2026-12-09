@@ -4032,4 +4032,12 @@ Por favor, ingrese otro número e intente nuevamente.</value>
     <value>Lista de recibos</value>
     <comment>Receipts list report</comment>
   </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Incluir FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Incluir anulados</value>
+    <comment>Receipts list report option</comment>
+  </data>
 </root>

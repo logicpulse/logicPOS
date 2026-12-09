@@ -8,6 +8,7 @@ public enum ReportFilterProfile
     DateRangeDocTerminal,
     DateRangeVat,
     DateRangeCustomerOptional,
+    DateRangeCustomerReceiptOptions,
     DateRangeCustomerRequired,
     DateRangeCommissions,
     DateRangeAudit,
@@ -47,4 +48,10 @@ public sealed class ReportFilterRequest
     public string SerialNumber { get; init; } = string.Empty;
 
     public string DocumentNumber { get; init; } = string.Empty;
+
+    /// <summary>Receipts list option: also list simplified invoices and invoice-receipts.</summary>
+    public bool IncludeInvoiceReceipts { get; init; }
+
+    /// <summary>Receipts list option: also list cancelled documents.</summary>
+    public bool IncludeCancelled { get; init; }
 }
