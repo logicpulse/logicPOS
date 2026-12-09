@@ -10,6 +10,12 @@ public record ReceiptsListReportData : ReportData
     /// <summary>Name of the customer the report was filtered by; null means all customers.</summary>
     public string? CustomerName { get; set; }
 
+    /// <summary>True when simplified invoices and invoice-receipts were included in the listing.</summary>
+    public bool IncludeInvoiceReceipts { get; set; }
+
+    /// <summary>True when cancelled documents were included in the listing (never added to the total).</summary>
+    public bool IncludeCancelled { get; set; }
+
     public IReadOnlyList<ReceiptsListRow> Rows { get; set; } = [];
 
     /// <summary>Grand total of the listed receipts, cancelled receipts excluded.</summary>
