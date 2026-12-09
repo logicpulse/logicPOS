@@ -4028,4 +4028,12 @@ Veuillez entrer un autre numéro et réessayer.</value>
     <value>Liste des reçus</value>
     <comment>Receipts list report</comment>
   </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Inclure FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Inclure les annulés</value>
+    <comment>Receipts list report option</comment>
+  </data>
 </root>

@@ -4030,4 +4030,12 @@ Por favor, insira outro número e tente novamente.</value>
     <value>Lista de recibos</value>
     <comment>Receipts list report</comment>
   </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Incluir FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Incluir cancelados</value>
+    <comment>Receipts list report option</comment>
+  </data>
 </root>

@@ -989,6 +989,8 @@
         public const string REPORT_LIST_USER_COMMISSION = "report_list_user_commission";
         public const string REPORT_LIST_WORKSESSION = "report_list_worksession";
         public const string REPORT_OCCUPATION_AVERAGE = "report_occupation_average";
+        public const string REPORT_RECEIPTS_INCLUDE_CANCELLED = "report_receipts_include_cancelled";
+        public const string REPORT_RECEIPTS_INCLUDE_INVOICE_RECEIPTS = "report_receipts_include_invoice_receipts";
         public const string REPORT_RECEIPTS_LIST = "report_receipts_list";
         public const string REPORT_RECORD_PEAK_HOUR = "report_record_peak_hour";
         public const string REPORT_SALES_DETAIL_GROUP_POSTFIX = "report_sales_detail_group_postfix";

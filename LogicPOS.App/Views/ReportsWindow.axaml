@@ -159,6 +159,11 @@
                                     <TextBlock Classes="bo_reports_filter_caption" Text="N.º documento" />
                                     <TextBox x:Name="DocumentNumberBox" Classes="bo_new_doc_text bo_reports_filter_input" />
                                 </StackPanel>
+                                <StackPanel x:Name="ReceiptOptionsPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Opções" />
+                                    <CheckBox x:Name="IncludeInvoiceReceiptsBox" Classes="bo_entity_input" Content="Incluir FS/FR" />
+                                    <CheckBox x:Name="IncludeCancelledBox" Classes="bo_entity_input" Content="Incluir anulados" />
+                                </StackPanel>
                             </StackPanel>
                         </StackPanel>
                     </Border>
