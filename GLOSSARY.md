@@ -284,6 +284,10 @@ _Avoid_: NC como único nome, valor em dívida na linha da nota, valores negativ
 O documento que liquida uma fatura (FT). Não é fatura: traz a menção de que não serve de fatura. Não anula a fatura nem a substitui. O número é a sigla da série e o sequencial. O método de pagamento por omissão é Numerário.
 _Avoid_: carimbo de data/hora, cartão cliente por omissão, RG em Portugal, anulação, nota de crédito
 
+**Lista de recibos**:
+Relatório dos recibos emitidos num período, pela data de emissão, para todos os clientes ou para um só. O cliente de um recibo é o do primeiro documento que liquida. Por opção junta as FS e FR do período (já nascem liquidadas) e os documentos anulados; os anulados aparecem marcados e não somam no total geral.
+_Avoid_: recebimentos, lista de pagamentos, extrato de conta corrente
+
 **Portal**:
 A interface web do logicPOS no posto (pasta Portal). Corre como serviço Windows, não como consola. Em Cloud pode existir sem API local.
 _Avoid_: webapp como nome de produto; consola do Portal

@@ -43,6 +43,20 @@ public sealed class DecidedListAndReportFacts
     }
 
     [Fact]
+    public void Receipts_list_is_in_the_detailed_group_with_an_optional_customer()
+    {
+        var report = ReportCatalog.All.Single(item => item.Key == "receipts-list");
+        Assert.Equal("Financeiros (Detalhado)", report.Group);
+        Assert.Equal("reports/receipts/list/pdf", report.Endpoint);
+        Assert.True(report.ShowCustomer);
+        Assert.False(report.NeedsCustomer);
+        Assert.True(report.Dated);
+        Assert.True(report.ShowReceiptOptions);
+        Assert.True(report.HasFilters);
+        Assert.False(ReportCatalog.All.Single(item => item.Key == "customer-balance-summary").ShowReceiptOptions);
+    }
+
+    [Fact]
     public void Customer_detail_accepts_todos()
     {
         var report = ReportCatalog.All.Single(item => item.Key == "customer-balance-details");

@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
@@ -84,7 +85,8 @@ public partial class ReportsWindow : UserControl
             _selected = null;
             _catalog.Clear();
             var service = AppComposition.Services?.GetService<IReportService>();
-            _catalog.AddRange(service?.Catalog ?? ReportCatalog.All);
+            var access = await LoadAccessAsync();
+            _catalog.AddRange(ReportAccess.Visible(service?.Catalog ?? ReportCatalog.All, access.Allows));
             var groups = _catalog.Select(item => item.Group).Distinct().ToList();
             _group = groups.FirstOrDefault() ?? string.Empty;
             BuildTabs(groups);
@@ -98,6 +100,25 @@ public partial class ReportsWindow : UserControl
             FiltersOverlay.IsVisible = false;
             EmptyDataOverlay.IsVisible = false;
             Closed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private static async Task<FrontOfficeAccess> LoadAccessAsync()
+    {
+        // Same fallback as the POS window: without services or on a read error the menu stays unrestricted.
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return FrontOfficeAccess.All;
+        }
+
+        try
+        {
+            return await FrontOfficeAccess.LoadAsync(services);
+        }
+        catch
+        {
+            return FrontOfficeAccess.All;
         }
     }
 
@@ -306,9 +327,10 @@ public partial class ReportsWindow : UserControl
         SubfamilyPanel.IsVisible = report?.ShowSubfamily == true || report?.ShowArticle == true;
         SerialPanel.IsVisible = report?.ShowSerial == true;
         DocumentNumberPanel.IsVisible = report?.ShowDocumentNumber == true;
+        ReceiptOptionsPanel.IsVisible = report?.ShowReceiptOptions == true;
         PackFilterRow(DatesRow, PeriodPanel, DocumentTypePanel, TerminalPanel);
         PackFilterRow(FieldsRow, CustomerPanel, VatPanel, WarehousePanel, ArticlePanel);
-        PackFilterRow(ExtraRow, FamilyPanel, SubfamilyPanel, SerialPanel, DocumentNumberPanel);
+        PackFilterRow(ExtraRow, FamilyPanel, SubfamilyPanel, SerialPanel, DocumentNumberPanel, ReceiptOptionsPanel);
     }
 
     /// <summary>
@@ -404,6 +426,8 @@ public partial class ReportsWindow : UserControl
 
         SerialBox.Text = string.Empty;
         DocumentNumberBox.Text = string.Empty;
+        IncludeInvoiceReceiptsBox.IsChecked = false;
+        IncludeCancelledBox.IsChecked = false;
     }
 
     private async void OnGenerateClick(object? sender, RoutedEventArgs e)
@@ -496,7 +520,9 @@ public partial class ReportsWindow : UserControl
             FamilyId = SelectedId(FamilyBox),
             SubfamilyId = SubfamilyPanel.IsVisible ? (ReportClassification.Content as ArticleSubfamilyPicker)?.Selected?.Id : null,
             SerialNumber = SerialBox.Text?.Trim() ?? string.Empty,
-            DocumentNumber = DocumentNumberBox.Text?.Trim() ?? string.Empty
+            DocumentNumber = DocumentNumberBox.Text?.Trim() ?? string.Empty,
+            IncludeInvoiceReceipts = ReceiptOptionsPanel.IsVisible && IncludeInvoiceReceiptsBox.IsChecked == true,
+            IncludeCancelled = ReceiptOptionsPanel.IsVisible && IncludeCancelledBox.IsChecked == true
         };
     }
 

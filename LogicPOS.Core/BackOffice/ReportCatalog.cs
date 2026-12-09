@@ -52,6 +52,7 @@ public static class ReportCatalog
         Item("sales-place-detail", "Vendas por zona (Detalhado)", GDet, "reports/sales-by-place/detailed/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_zona_detalhado.svg"),
         Item("sales-table-detail", "Vendas por mesa (Detalhado)", GDet, "reports/sales-by-table/detailed/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_mesa_detalhado.svg"),
         Item("sales-vat-group-detail", "Vendas por taxa IVA (Detalhado/Agrupado)", GDet, "reports/sales-by-vatrate-group/detailed/pdf", ReportFilterProfile.DateRangeVat, "Menu/menu_relatorios_vendas_taxa_iva_tipo_artigo_detalhado.svg"),
+        Item("receipts-list", "Lista de recibos", GDet, "reports/receipts/list/pdf", ReportFilterProfile.DateRangeCustomerReceiptOptions, "Menu/menu_relatorios_saldo_clientes_detalhado.svg"),
 
         // Tabelas Auxiliares
         Item("articles", "Famílias, subfamílias e artigos", GAux, "reports/articles/pdf", ReportFilterProfile.None, "Menu/menu_relatorios_tabelas_auxiliares_relatorios_familias_subfamilias_artigos.svg", dated: false),

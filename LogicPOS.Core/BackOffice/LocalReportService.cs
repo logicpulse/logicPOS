@@ -69,6 +69,8 @@ public sealed class LocalReportService : IReportService
                         DocumentTypeAcronym = filters.DocumentTypeAcronym,
                         TerminalId = filters.TerminalId,
                         CustomerId = filters.CustomerId,
+                        IncludeInvoiceReceipts = filters.IncludeInvoiceReceipts,
+                        IncludeCancelled = filters.IncludeCancelled,
                         ArticleId = filters.ArticleId,
                         WarehouseId = filters.WarehouseId,
                         VatRateId = filters.VatRateId,
@@ -84,7 +86,7 @@ public sealed class LocalReportService : IReportService
                     cancellationToken);
             }
 
-            if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" && brandedBytes is null)
+            if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" or "receipts-list" && brandedBytes is null)
             {
                 return ListingSaveResult.Fail(NoRecordsError);
             }

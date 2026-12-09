@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -4033,5 +4033,17 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   </data>
   <data name="global_short_price" xml:space="preserve">
     <value>Unit price</value>
+  </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Receipts list</value>
+    <comment>Receipts list report</comment>
+  </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Include FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Include cancelled</value>
+    <comment>Receipts list report option</comment>
   </data>
 </root>
