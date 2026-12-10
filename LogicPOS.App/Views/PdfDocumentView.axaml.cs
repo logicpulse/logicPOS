@@ -43,6 +43,8 @@ public partial class PdfDocumentView : UserControl
     private IInputElement? _reprintReturnFocus;
     private bool _lastInputWasKeyboard;
     private NavigationMethod _reprintFocusMethod;
+    private Func<CancellationToken, Task<byte[]?>>? _excel;
+    private MenuFlyout? _exportMenu;
 
     public PdfDocumentView()
     {
@@ -81,8 +83,11 @@ public partial class PdfDocumentView : UserControl
         string? title,
         Guid? documentId = null,
         string? preferredPrinter = null,
-        BarcodeLabelPrintResult? barcode = null)
+        BarcodeLabelPrintResult? barcode = null,
+        ReportPreviewExports? exports = null)
     {
+        _excel = exports?.Excel;
+        ConfigureExportMenu();
         RelayoutForViewport();
         _pdfPath = path;
         _documentId = documentId;
@@ -390,7 +395,45 @@ public partial class PdfDocumentView : UserControl
         ApplyFit();
     }
 
+    private void ConfigureExportMenu()
+    {
+        var excel = _excel is not null;
+        ExportLabel.IsVisible = excel;
+        ExportCaret.IsVisible = excel;
+        if (excel == false)
+        {
+            _exportMenu = null;
+            ExportButton.Flyout = null;
+            return;
+        }
+
+        ExportLabel.Text = PreferenceLabels.Text("global_export", "Exportar");
+        var menu = new MenuFlyout();
+        menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_pdf", "PDF"), SavePdfAsync));
+        menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_excel", "Excel"), SaveExcelAsync));
+        _exportMenu = menu;
+        ExportButton.Flyout = null;
+    }
+
+    private static MenuItem ExportItem(string header, Func<Task> save)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += async (_, _) => await save();
+        return item;
+    }
+
     private async void OnExportClick(object? sender, RoutedEventArgs e)
+    {
+        if (_exportMenu is not null)
+        {
+            _exportMenu.ShowAt(ExportButton);
+            return;
+        }
+
+        await SavePdfAsync();
+    }
+
+    private async Task SavePdfAsync()
     {
         if (_pdfPath is null || TopLevel.GetTopLevel(this) is not { } top)
         {
@@ -400,11 +443,11 @@ public partial class PdfDocumentView : UserControl
         var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
         {
             Title = "Salvar Documento",
-            SuggestedFileName = SuggestedFileName(),
+            SuggestedFileName = SuggestedFileName("pdf"),
             DefaultExtension = "pdf",
             FileTypeChoices = new[]
             {
-                new FilePickerFileType("PDF") { Patterns = new[] { "*.pdf" } }
+                new FilePickerFileType(PreferenceLabels.Text("report_export_pdf", "PDF")) { Patterns = new[] { "*.pdf" } }
             }
         });
         if (file is null)
@@ -417,6 +460,57 @@ public partial class PdfDocumentView : UserControl
             await using var destination = await file.OpenWriteAsync();
             await using var source = File.OpenRead(_pdfPath);
             await source.CopyToAsync(destination);
+            SetStatus(string.Empty);
+        }
+        catch (Exception)
+        {
+            SetStatus("Erro ao salvar documento");
+        }
+    }
+
+    private async Task SaveExcelAsync()
+    {
+        if (_excel is null || TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return;
+        }
+
+        byte[]? bytes;
+        try
+        {
+            bytes = await _excel(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            SetStatus("Erro ao salvar documento");
+            return;
+        }
+
+        if (bytes is not { Length: > 0 })
+        {
+            SetStatus("Erro ao salvar documento");
+            return;
+        }
+
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Salvar Documento",
+            SuggestedFileName = SuggestedFileName("xlsx"),
+            DefaultExtension = "xlsx",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType(PreferenceLabels.Text("report_export_excel", "Excel")) { Patterns = new[] { "*.xlsx" } }
+            }
+        });
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var destination = await file.OpenWriteAsync();
+            await destination.WriteAsync(bytes);
             SetStatus(string.Empty);
         }
         catch (Exception)
@@ -850,7 +944,7 @@ public partial class PdfDocumentView : UserControl
         ZoomLabel.Text = $"{_zoom * 100:0}%";
     }
 
-    private string SuggestedFileName()
+    private string SuggestedFileName(string fileExtension)
     {
         var name = string.IsNullOrWhiteSpace(_documentTitle) ? "Documento" : _documentTitle;
         foreach (var character in Path.GetInvalidFileNameChars())
@@ -858,7 +952,9 @@ public partial class PdfDocumentView : UserControl
             name = name.Replace(character, '_');
         }
 
-        return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? name : name + ".pdf";
+        var extension = string.IsNullOrWhiteSpace(fileExtension) ? "pdf" : fileExtension.Trim().TrimStart('.');
+        var suffix = "." + extension;
+        return name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? name : name + suffix;
     }
 
     private void SetStatus(string text) => StatusText.Text = text;

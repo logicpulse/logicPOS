@@ -1512,6 +1512,12 @@ Prima "Sim" para continuar e fechar os terminais, ou prima "Não", feche o(s) te
   <data name="global_export" xml:space="preserve">
     <value>Exportar</value>
   </data>
+  <data name="report_export_pdf" xml:space="preserve">
+    <value>PDF</value>
+  </data>
+  <data name="report_export_excel" xml:space="preserve">
+    <value>Excel</value>
+  </data>
   <data name="global_export_articles" xml:space="preserve">
     <value>Exportar Artigos</value>
   </data>
