@@ -286,7 +286,23 @@ _Avoid_: carimbo de data/hora, cartão cliente por omissão, RG em Portugal, anu
 
 **Lista de recibos**:
 Relatório dos recibos emitidos num período, pela data de emissão, para todos os clientes ou para um só. O cliente de um recibo é o do primeiro documento que liquida. Por opção junta as FS e FR do período (já nascem liquidadas) e os documentos anulados; os anulados aparecem marcados e não somam no total geral.
-_Avoid_: recebimentos, lista de pagamentos, extrato de conta corrente
+_Avoid_: recebimentos, lista de pagamentos, extrato conta corrente
+
+**Saldo de conta corrente**:
+O que o cliente deve à empresa: débito menos crédito. Positivo quer dizer que o cliente deve. Débito são faturas e notas de débito; crédito são notas de crédito e recibos. FS e FR, quando entram, contam nos dois lados pelo mesmo valor e não mexem no saldo. Documentos anulados nunca contam.
+_Avoid_: crédito menos débito, saldo do período como dívida da empresa
+
+**Extrato conta corrente**:
+Relatório com uma linha por cliente e o seu saldo de conta corrente no período. Pode sair para todos os clientes ou para um só.
+_Avoid_: saldo de clientes (sumário), conta corrente — clientes, lista de movimentos
+
+**Extrato conta corrente detalhado**:
+Relatório com os movimentos de conta corrente no período, por data, com saldo acumulado. Abre com o saldo anterior ao período e fecha com o saldo final. Sem cliente escolhido, sai agrupado por cliente, cada um com o seu saldo anterior e final. Os anulados, se pedidos, aparecem marcados e fora do saldo.
+_Avoid_: saldo de clientes (detalhe), extrato da conta do cliente, lista de recibos
+
+**Exportação de relatório**:
+Guardar um relatório pré-visualizado como PDF, Excel ou CSV. O Excel repete o que o PDF mostra (cabeçalho da empresa, título, filtros, tabela e totais), sem logótipo nem quebras de página. O CSV leva só a tabela. Os documentos fiscais nunca se exportam noutro formato que não PDF.
+_Avoid_: exportar fatura para Excel, CSV com totais, cópia ao pixel
 
 **Portal**:
 A interface web do logicPOS no posto (pasta Portal). Corre como serviço Windows, não como consola. Em Cloud pode existir sem API local.
