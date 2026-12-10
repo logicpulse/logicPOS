@@ -20,6 +20,14 @@ public static class ReportCatalog
     private const string IconOth = "Menu/menu_relatorios_outros_relatorios.svg";
     private const string IconStk = "Menu/menu_relatorios_stock.svg";
 
+    /// <summary>
+    /// Tabelas auxiliares, Outros relatórios and Stock. «Vendas por dia» stays on its own path.
+    /// </summary>
+    public static bool HasSpreadsheetExport(string key) => key is
+        "articles" or "customers" or "suppliers"
+        or "audits" or "commissions" or "deleted-orders"
+        or "stock-movement" or "stock" or "stock-article" or "stock-supplier" or "stock-gain";
+
     public static IReadOnlyList<ReportDefinition> All { get; } =
     [
         // Financeiros (Sumário) — GTK summary + company/customer balance
