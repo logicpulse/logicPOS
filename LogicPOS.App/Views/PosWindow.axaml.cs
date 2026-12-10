@@ -193,7 +193,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         DevEditionBanner.Apply(DevBanner);
         NewDocumentHost.PreviewRequested += async (path, title, documentId) =>
             await ShowPdfAsync(path, title, documentId);
-        ReportsHost.PreviewRequested += async (path, title) => await ShowPdfAsync(path, title);
+        ReportsHost.PreviewRequested += async (path, title, exports) => await ShowPdfAsync(path, title, exports: exports);
         ReportsHost.Closed += (_, _) => ReportsOverlay.IsVisible = false;
         StartupHost.Finished += OnStartupWizardFinished;
         FirstSaleTipHost.Dismissed += (_, _) => FirstSaleTipOverlay.IsVisible = false;
@@ -2390,7 +2390,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
         string? title,
         Guid? documentId = null,
         string? preferredPrinter = null,
-        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null)
+        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null,
+        ReportPreviewExports? exports = null)
     {
         var reportsOpen = ReportsOverlay.IsVisible;
         var newDocOpen = NewDocumentOverlay.IsVisible;
@@ -2399,7 +2400,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         NewDocumentOverlay.IsVisible = false;
         PdfOverlay.IsVisible = true;
         FitHostedOverlays();
-        await PdfHost.ShowAsync(path, title, documentId, preferredPrinter, barcode);
+        await PdfHost.ShowAsync(path, title, documentId, preferredPrinter, barcode, exports);
         PdfOverlay.IsVisible = false;
         NewDocumentOverlay.IsVisible = newDocOpen;
         ReportsOverlay.IsVisible = reportsOpen;

@@ -45,8 +45,12 @@
                                           Classes="bo_pdf_printer"
                                           ToolTip.Tip="Impressora"
                                           PlaceholderText="Impressora" />
-                                <Button Classes="bo_listing_icon_button" Click="OnExportClick" ToolTip.Tip="Exportar">
-                                    <svg:Svg Classes="bo_listing_icon" Path="avares://LogicPOS.App/Assets/Images/Pdf/pdf_export.svg" />
+                                <Button x:Name="ExportButton" Classes="bo_listing_icon_button" Click="OnExportClick" ToolTip.Tip="Exportar">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <svg:Svg Classes="bo_listing_icon" Path="avares://LogicPOS.App/Assets/Images/Pdf/pdf_export.svg" />
+                                        <TextBlock x:Name="ExportLabel" IsVisible="False" />
+                                        <TextBlock x:Name="ExportCaret" Text="▾" IsVisible="False" />
+                                    </StackPanel>
                                 </Button>
                                 <Border Classes="bo_pdf_split" />
                                 <Button Classes="bo_listing_icon_button" Click="OnZoomOutClick" ToolTip.Tip="Reduzir">

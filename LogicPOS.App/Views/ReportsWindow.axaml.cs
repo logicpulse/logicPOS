@@ -3,6 +3,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using LogicPOS.Application.Features.Reports.Export;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
@@ -21,7 +22,7 @@ public partial class ReportsWindow : UserControl
     private UiViewport _viewport;
     private bool _lookupsLoaded;
 
-    public event Func<string, string?, Task>? PreviewRequested;
+    public event Func<string, string?, ReportPreviewExports?, Task>? PreviewRequested;
 
     public event EventHandler? Closed;
 
@@ -533,13 +534,35 @@ public partial class ReportsWindow : UserControl
             FiltersOverlay.IsVisible = false;
             if (PreviewRequested is not null)
             {
-                await PreviewRequested.Invoke(result.Message, _selected.Name);
+                await PreviewRequested.Invoke(result.Message, _selected.Name, ExcelExport(_selected.Key, filters, service));
             }
         }
         finally
         {
             Busy.Hide();
         }
+    }
+
+    private static ReportPreviewExports? ExcelExport(string key, ReportFilterRequest filters, IReportService service)
+    {
+        if (key != "sales-day")
+        {
+            return null;
+        }
+
+        return new ReportPreviewExports(Download(ReportExportFormat.Xlsx), Download(ReportExportFormat.Csv));
+
+        Func<CancellationToken, Task<byte[]?>> Download(ReportExportFormat format) =>
+            async cancellationToken =>
+            {
+                var file = await service.GenerateAsync(key, filters, cancellationToken, format);
+                if (file.Succeeded == false || string.IsNullOrWhiteSpace(file.Message) || File.Exists(file.Message) == false)
+                {
+                    return null;
+                }
+
+                return await File.ReadAllBytesAsync(file.Message, cancellationToken);
+            };
     }
 
     private void SetActiveNotice(string text)
