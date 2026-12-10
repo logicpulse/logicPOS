@@ -206,12 +206,7 @@ public sealed class LocalReportService : IReportService
         ReportFilterRequest filters,
         CancellationToken cancellationToken)
     {
-        var statement = services.GetService<ICurrentAccountReportDataBuilder>();
-        if (statement is null)
-        {
-            return null;
-        }
-
+        var statement = services.GetRequiredService<ICurrentAccountReportDataBuilder>();
         var customerId = filters.CustomerId is Guid selected && selected != Guid.Empty ? selected : (Guid?)null;
         var data = await statement.BuildAsync(
             filters.Start,
@@ -237,7 +232,7 @@ public sealed class LocalReportService : IReportService
     {
         var database = services.GetRequiredService<LogicPOSDbContext>();
         var summary = services.GetRequiredService<ICustomersCurrentAccountSummaryReportDataBuilder>();
-        var statement = services.GetService<ICurrentAccountReportDataBuilder>();
+        var statement = services.GetRequiredService<ICurrentAccountReportDataBuilder>();
         var rows = await ReadRowsAsync(database, summary, statement, report, filters, cancellationToken);
         if (rows.Count == 0)
         {
@@ -263,7 +258,7 @@ public sealed class LocalReportService : IReportService
     {
         var database = services.GetRequiredService<LogicPOSDbContext>();
         var summary = services.GetRequiredService<ICustomersCurrentAccountSummaryReportDataBuilder>();
-        var statement = services.GetService<ICurrentAccountReportDataBuilder>();
+        var statement = services.GetRequiredService<ICurrentAccountReportDataBuilder>();
         var rows = await ReadRowsAsync(database, summary, statement, report, filters, cancellationToken);
         if (rows.Count == 0)
         {
@@ -278,7 +273,7 @@ public sealed class LocalReportService : IReportService
     private static async Task<List<Dictionary<string, string>>> ReadRowsAsync(
         LogicPOSDbContext database,
         ICustomersCurrentAccountSummaryReportDataBuilder summary,
-        ICurrentAccountReportDataBuilder? statement,
+        ICurrentAccountReportDataBuilder statement,
         ReportDefinition report,
         ReportFilterRequest filters,
         CancellationToken cancellationToken)
@@ -299,9 +294,7 @@ public sealed class LocalReportService : IReportService
             "commissions" => await CommissionsAsync(database, filters, start, until, cancellationToken),
             "deleted-orders" => await DeletedOrdersAsync(database, start, until, cancellationToken),
             "customer-balance-summary" => await CustomerBalanceSummaryAsync(summary, filters, cancellationToken),
-            "customer-balance-details" => statement is null
-                ? await CustomerBalanceDetailsAsync(database, filters, start, until, cancellationToken)
-                : await CustomerBalanceDetailsFromStatementAsync(statement, filters, cancellationToken),
+            "customer-balance-details" => await CustomerBalanceDetailsFromStatementAsync(statement, filters, cancellationToken),
             "company-billing" => await CompanyBillingAsync(database, filters, start, until, cancellationToken),
             "sales-payment-method" or "sales-payment-method-detail" => await PaymentMethodsAsync(database, report, filters, start, until, cancellationToken),
             "sales-vat-type" or "sales-vat-class" or "sales-vat-group-detail"
@@ -832,100 +825,6 @@ public sealed class LocalReportService : IReportService
                 (CurrentAccountReportNames.Balance, balance is decimal singleBalance ? Money(singleBalance) : string.Empty));
     }
 
-    private static async Task<List<Dictionary<string, string>>> CustomerBalanceDetailsAsync(
-        LogicPOSDbContext database,
-        ReportFilterRequest filters,
-        DateTime start,
-        DateTime until,
-        CancellationToken cancellationToken)
-    {
-        var customerId = filters.CustomerId is Guid selected && selected != Guid.Empty ? selected : (Guid?)null;
-        var documentRows = await SalesQuery(database, filters, start, until, customerId)
-            .Where(item => item.Type == "NC" || item.Type == "FT" || item.Type == "ND" || item.Type == "FR" || item.Type == "FS")
-            .OrderBy(item => item.CreatedAt)
-            .Select(item => new
-            {
-                item.CreatedAt,
-                item.Type,
-                item.Number,
-                Designation = item.Series!.DocumentType!.Designation,
-                item.TotalFinal,
-                Customer = item.Customer!.Name
-            })
-            .Take(MaxRows)
-            .ToListAsync(cancellationToken);
-        var documents = documentRows.Select(item => new
-        {
-            item.CreatedAt,
-            item.Designation,
-            item.Number,
-            item.Customer,
-            Debit = item.Type == "NC" ? 0m : item.TotalFinal,
-            Credit = item.Type is "NC" or "FR" or "FS" ? item.TotalFinal : 0m
-        }).ToList();
-        var receiptQuery = database.Payments.AsNoTracking()
-            .Where(item => item.Receipt!.Status != "A")
-            .Where(item => item.Receipt!.CreatedAt >= start && item.Receipt.CreatedAt < until);
-        if (customerId is Guid customer)
-        {
-            receiptQuery = receiptQuery.Where(item => item.Document!.CustomerId == customer);
-        }
-
-        var receipts = await receiptQuery
-            .Select(item => new
-            {
-                item.Receipt!.CreatedAt,
-                Type = "RC",
-                Number = item.Receipt.RefNo,
-                Designation = "Recibo",
-                Customer = item.Document!.Customer!.Name,
-                Debit = item.DebitAmount,
-                Credit = item.CreditAmount
-            })
-            .Take(MaxRows)
-            .ToListAsync(cancellationToken);
-
-        var rows = documents.Select(item => (item.CreatedAt, item.Designation, item.Number, item.Customer, item.Debit, item.Credit))
-            .Concat(receipts.Select(item => (item.CreatedAt, item.Designation, item.Number, item.Customer, item.Debit, item.Credit)))
-            .OrderBy(item => item.CreatedAt)
-            .Select(item => customerId is null
-                ? Row(
-                    ("Data", DateText(item.CreatedAt)),
-                    ("Cliente", item.Customer ?? string.Empty),
-                    ("Documento", item.Designation ?? string.Empty),
-                    ("Número", item.Number ?? string.Empty),
-                    ("Débito", Money(item.Debit)),
-                    ("Crédito", Money(item.Credit)))
-                : Row(
-                    ("Data", DateText(item.CreatedAt)),
-                    ("Documento", item.Designation ?? string.Empty),
-                    ("Número", item.Number ?? string.Empty),
-                    ("Débito", Money(item.Debit)),
-                    ("Crédito", Money(item.Credit))))
-            .ToList();
-        if (rows.Count == 0)
-        {
-            return rows;
-        }
-
-        var debit = documents.Sum(item => item.Debit) + receipts.Sum(item => item.Debit);
-        var credit = documents.Sum(item => item.Credit) + receipts.Sum(item => item.Credit);
-        rows.Add(customerId is null
-            ? Row(
-                ("Data", string.Empty),
-                ("Cliente", string.Empty),
-                ("Documento", "Total"),
-                ("Número", string.Empty),
-                ("Débito", Money(debit)),
-                ("Crédito", Money(credit)))
-            : Row(
-                ("Data", string.Empty),
-                ("Documento", "Total"),
-                ("Número", string.Empty),
-                ("Débito", Money(debit)),
-                ("Crédito", Money(credit))));
-        return rows;
-    }
 
     private static async Task<List<Dictionary<string, string>>> PaymentMethodsAsync(
         LogicPOSDbContext database,

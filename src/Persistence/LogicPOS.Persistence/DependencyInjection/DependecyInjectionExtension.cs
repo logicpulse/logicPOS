@@ -57,6 +57,11 @@ public static class DependencyInjectionExtension
                 provider.GetRequiredService<LogicPOSDbContext>(),
                 provider.GetService<ICompanyInformationService>(),
                 provider.GetRequiredService<ICustomerOutstandingBalanceService>()));
+        services.AddScoped<ICurrentAccountReportDataBuilder>(provider =>
+            new CurrentAccountReportDataBuilder(
+                provider.GetRequiredService<LogicPOSDbContext>(),
+                provider.GetService<ICompanyInformationService>(),
+                provider.GetRequiredService<ICustomerOutstandingBalanceService>()));
         services.AddScoped<IDemoSalesDataService, DemoSalesDataService>();
         services.AddHostedService<DemoSalesDataBackgroundService>();
         return services;

@@ -5,6 +5,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using LogicPOS.Application.Features.Reports.Export;
 using LogicPOS.Core;
+using LogicPOS.Globalization;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,7 @@ public partial class ReportsWindow : UserControl
         Period.PeriodChanged += (_, _) => RefreshQuickPeriodState();
         RefreshQuickPeriodState();
         TouchFields.Attach(Filters);
+        ApplyClearTips();
         ApplyFilterVisibility(null);
         ListingNotice.BindToast(
             Notice,
@@ -311,6 +313,18 @@ public partial class ReportsWindow : UserControl
         OpenFiltersDialog(report);
     }
 
+    private void ApplyClearTips()
+    {
+        var tip = PreferenceLabels.Text(ResourceNames.GLOBAL_BUTTON_LABEL_PAYMENT_DIALOG_CLEAR_CLIENT, "Limpar");
+        foreach (var button in new[]
+        {
+            DocumentTypeClear, TerminalClear, CustomerClear, VatClear, WarehouseClear, ArticleClear, FamilyClear
+        })
+        {
+            ToolTip.SetTip(button, tip);
+        }
+    }
+
     private void ApplyFilterVisibility(ReportDefinition? report)
     {
         var showDates = report?.ShowDates == true;
@@ -426,8 +440,7 @@ public partial class ReportsWindow : UserControl
     private void OpenFiltersDialog(ReportDefinition report)
     {
         FiltersNotice.Text = string.Empty;
-        FiltersTitle.Text = "Filtros";
-        FiltersReportName.Text = report.Name;
+        FiltersTitle.Text = report.Name;
         ApplyFilterVisibility(report);
         ResetFilterDefaults();
         FiltersOverlay.IsVisible = true;

@@ -4052,4 +4052,22 @@ Por favor, ingrese otro número e intente nuevamente.</value>
     <value>Incluir anulados</value>
     <comment>Receipts list report option</comment>
   </data>
+  <data name="report_export_all_customer_totals" xml:space="preserve"><value>Totales (todos los clientes)</value></data>
+  <data name="report_export_article_class" xml:space="preserve"><value>Clase de artículo</value></data>
+  <data name="report_export_article_gain" xml:space="preserve"><value>Ganancia por artículo</value></data>
+  <data name="report_export_commission_total" xml:space="preserve"><value>Total comisión</value></data>
+  <data name="report_export_company_billing_name" xml:space="preserve"><value>Facturación de la empresa</value></data>
+  <data name="report_export_condition" xml:space="preserve"><value>Condición</value></data>
+  <data name="report_export_deleted_orders" xml:space="preserve"><value>Pedidos eliminados</value></data>
+  <data name="report_export_fiscal_number" xml:space="preserve"><value>Número fiscal</value></data>
+  <data name="report_export_group" xml:space="preserve"><value>Grupo</value></data>
+  <data name="report_export_lifetime_balance" xml:space="preserve"><value>Saldo (todo el tiempo)</value></data>
+  <data name="report_export_no_type" xml:space="preserve"><value>(sin tipo)</value></data>
+  <data name="report_export_period_balance" xml:space="preserve"><value>Saldo (período)</value></data>
+  <data name="report_export_period_credit" xml:space="preserve"><value>Total crédito (período)</value></data>
+  <data name="report_export_period_debit" xml:space="preserve"><value>Total débito (período)</value></data>
+  <data name="report_export_purchase_total" xml:space="preserve"><value>Total precio de compra</value></data>
+  <data name="report_export_sales_vat_type" xml:space="preserve"><value>Ventas por tipo de IVA y tipo de artículo</value></data>
+  <data name="report_export_suppliers" xml:space="preserve"><value>Proveedores</value></data>
+  <data name="report_export_system_audit" xml:space="preserve"><value>Auditoría del sistema</value></data>
 </root>

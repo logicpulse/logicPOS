@@ -62,7 +62,7 @@
                             <StackPanel Classes="login_alert_title_row">
                                 <Image Classes="login_alert_title_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
-                                <TextBlock x:Name="FiltersTitle" Classes="login_alert_title" Text="Filtros" />
+                                <TextBlock x:Name="FiltersTitle" Classes="login_alert_title" />
                             </StackPanel>
                             <Button Grid.Column="1" Classes="bo_window_button" Click="OnFiltersCancelClick" ToolTip.Tip="Fechar">
                                 <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
@@ -92,7 +92,7 @@
                     </Border>
                     <Border Classes="bo_reports_body">
                         <StackPanel x:Name="Filters" Classes="bo_new_doc_fields bo_reports_filters_body" Spacing="14">
-                            <TextBlock x:Name="FiltersReportName" Classes="bo_reports_filter_title" TextWrapping="Wrap" />
+                            <TextBlock x:Name="FiltersReportName" Classes="bo_reports_filter_title" TextWrapping="Wrap" IsVisible="False" />
                             <StackPanel x:Name="DatesRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
                                 <StackPanel x:Name="PeriodPanel">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Período" />
@@ -123,7 +123,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="DocumentTypeBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -135,7 +135,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="TerminalBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -149,7 +149,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="CustomerBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -161,7 +161,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="VatBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -173,7 +173,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="WarehouseBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -185,7 +185,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="ArticleBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>
@@ -199,7 +199,7 @@
                                                 Content="×"
                                                 DockPanel.Dock="Right"
                                                 IsVisible="False"
-                                                ToolTip.Tip="Limpar" />
+ />
                                         <AutoCompleteBox x:Name="FamilyBox" Classes="bo_new_doc_search bo_reports_filter_input" />
                                     </DockPanel>
                                 </StackPanel>

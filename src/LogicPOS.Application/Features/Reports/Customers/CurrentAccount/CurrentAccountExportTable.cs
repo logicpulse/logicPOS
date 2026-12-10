@@ -5,7 +5,8 @@ namespace LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
 /// <summary>
 /// Flat sheet of the detailed current-account statement: the same figures the PDF prints,
 /// including each customer's opening balance, running balance and final balance.
-/// Company period totals stay in <see cref="ExportableReport.Totals"/> so CSV omits them.
+/// Per-customer totals and the closing balance stay in <see cref="ExportableReport.Totals"/> so CSV omits them.
+/// Company period totals stay there too.
 /// </summary>
 public static class CurrentAccountExportTable
 {
@@ -30,6 +31,7 @@ public static class CurrentAccountExportTable
         columns.Add(new ReportColumn(CurrentAccountReportNames.Balance, ReportValueKind.Currency));
 
         var rows = new List<IReadOnlyList<ReportCell>>();
+        var totals = new List<IReadOnlyList<ReportCell>>();
         foreach (var section in data.Sections ?? [])
         {
             rows.Add(Line(
@@ -58,7 +60,7 @@ public static class CurrentAccountExportTable
                     transaction.Balance));
             }
 
-            rows.Add(Line(
+            totals.Add(Line(
                 showCustomer,
                 date: null,
                 section.CustomerName,
@@ -67,7 +69,7 @@ public static class CurrentAccountExportTable
                 section.TotalDebit,
                 section.TotalCredit,
                 balance: null));
-            rows.Add(Line(
+            totals.Add(Line(
                 showCustomer,
                 date: null,
                 section.CustomerName,
@@ -90,13 +92,13 @@ public static class CurrentAccountExportTable
             Filters = [filter],
             Columns = columns,
             Rows = rows,
-            Totals =
+            Totals = totals.Concat(
             [
                 Total(showCustomer, "Número Total de Registos no Período", ReportCell.Number(data.Transactions?.Count ?? CountMovements(data))),
                 Total(showCustomer, "Valor Total de Crédito no Período", ReportCell.Currency(data.PeriodTotalCredit)),
                 Total(showCustomer, "Valor Total de Débito no Período", ReportCell.Currency(data.PeriodTotalDebit)),
                 Total(showCustomer, "Saldo Total no Período", ReportCell.Currency(data.PeriodTotalBalance))
-            ]
+            ]).ToList()
         };
     }
 

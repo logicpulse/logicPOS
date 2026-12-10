@@ -4048,4 +4048,22 @@ Veuillez entrer un autre numéro et réessayer.</value>
     <value>Inclure les annulés</value>
     <comment>Receipts list report option</comment>
   </data>
+  <data name="report_export_all_customer_totals" xml:space="preserve"><value>Totaux (tous les clients)</value></data>
+  <data name="report_export_article_class" xml:space="preserve"><value>Classe d&apos;article</value></data>
+  <data name="report_export_article_gain" xml:space="preserve"><value>Gain par article</value></data>
+  <data name="report_export_commission_total" xml:space="preserve"><value>Total commission</value></data>
+  <data name="report_export_company_billing_name" xml:space="preserve"><value>Facturation de l&apos;entreprise</value></data>
+  <data name="report_export_condition" xml:space="preserve"><value>Condition</value></data>
+  <data name="report_export_deleted_orders" xml:space="preserve"><value>Commandes supprimées</value></data>
+  <data name="report_export_fiscal_number" xml:space="preserve"><value>Numéro fiscal</value></data>
+  <data name="report_export_group" xml:space="preserve"><value>Groupe</value></data>
+  <data name="report_export_lifetime_balance" xml:space="preserve"><value>Solde (depuis toujours)</value></data>
+  <data name="report_export_no_type" xml:space="preserve"><value>(sans type)</value></data>
+  <data name="report_export_period_balance" xml:space="preserve"><value>Solde (période)</value></data>
+  <data name="report_export_period_credit" xml:space="preserve"><value>Total crédit (période)</value></data>
+  <data name="report_export_period_debit" xml:space="preserve"><value>Total débit (période)</value></data>
+  <data name="report_export_purchase_total" xml:space="preserve"><value>Total prix d&apos;achat</value></data>
+  <data name="report_export_sales_vat_type" xml:space="preserve"><value>Ventes par taux de TVA et type d&apos;article</value></data>
+  <data name="report_export_suppliers" xml:space="preserve"><value>Fournisseurs</value></data>
+  <data name="report_export_system_audit" xml:space="preserve"><value>Audit du système</value></data>
 </root>

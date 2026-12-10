@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -1465,15 +1465,6 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
   <data name="global_export" xml:space="preserve">
     <value>Export</value>
   </data>
-  <data name="report_export_pdf" xml:space="preserve">
-    <value>PDF</value>
-  </data>
-  <data name="report_export_excel" xml:space="preserve">
-    <value>Excel</value>
-  </data>
-  <data name="report_export_csv" xml:space="preserve">
-    <value>CSV</value>
-  </data>
   <data name="global_export_articles" xml:space="preserve">
     <value>Artikel exportieren.</value>
   </data>
@@ -1521,9 +1512,6 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
   </data>
   <data name="global_filter" xml:space="preserve">
     <value>Filter</value>
-  </data>
-  <data name="global_filter_all" xml:space="preserve">
-    <value>Alle</value>
   </data>
   <data name="global_final_consumer" xml:space="preserve">
     <value>Endverbraucher</value>
@@ -3141,7 +3129,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Kurierlieferung.</value>
   </data>
   <data name="report_customer_balance_details" xml:space="preserve">
-    <value>Kontokorrentauszug (detailliert)</value>
+    <value>Kundenkonto-Kontostand</value>
   </data>
   <data name="report_customer_balance_details_consolidated_balance" xml:space="preserve">
     <value>Konzernbetrag</value>
@@ -3156,7 +3144,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Kundendienst. Gem. Einzelheiten</value>
   </data>
   <data name="report_customer_balance_summary" xml:space="preserve">
-    <value>Kontokorrentauszug</value>
+    <value>Kundenbalance-Zusammenfassung.</value>
   </data>
   <data name="report_detailed_grouped_pending_payment" xml:space="preserve">
     <value>Ausstehende Zahlung</value>

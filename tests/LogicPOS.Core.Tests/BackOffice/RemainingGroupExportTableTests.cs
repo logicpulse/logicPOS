@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using LogicPOS.Application.Features.Reports.Customers;
 using LogicPOS.Application.Features.Reports.Export;
 using LogicPOS.Application.Features.Reports.Stocks.Movements;
@@ -54,6 +55,11 @@ public sealed class RemainingGroupExportTableTests
     [Fact]
     public void System_audits_table_matches_the_pdf_columns_and_rows()
     {
+        var previousUi = CultureInfo.CurrentUICulture;
+        var previous = CultureInfo.CurrentCulture;
+        var portuguese = CultureInfo.GetCultureInfo("pt-PT");
+        CultureInfo.CurrentUICulture = portuguese;
+        CultureInfo.CurrentCulture = portuguese;
         var when = new DateTime(2026, 4, 7, 14, 30, 0);
         var data = new SystemAuditsReportData
         {
@@ -82,11 +88,18 @@ public sealed class RemainingGroupExportTableTests
         Assert.Equal("Caixa 1", row[3].TextValue);
         Assert.Contains("Data;Descrição;Utilizador;Terminal", Csv(report));
         Assert.Contains("07/04/2026 14:30;Abriu o caixa;maria;Caixa 1", Csv(report));
+        CultureInfo.CurrentUICulture = previousUi;
+        CultureInfo.CurrentCulture = previous;
     }
 
     [Fact]
     public void Stock_movements_table_matches_the_pdf_columns_and_rows()
     {
+        var previousUi = CultureInfo.CurrentUICulture;
+        var previous = CultureInfo.CurrentCulture;
+        var portuguese = CultureInfo.GetCultureInfo("pt-PT");
+        CultureInfo.CurrentUICulture = portuguese;
+        CultureInfo.CurrentCulture = portuguese;
         var when = new DateTime(2026, 5, 1, 8, 0, 0);
         var data = new StockMovementsReportData
         {
@@ -118,6 +131,8 @@ public sealed class RemainingGroupExportTableTests
         Assert.Equal(3.5m, row[4].NumberValue);
         Assert.Contains("Número do Doc.;Data;Código;Designação;Qnt", Csv(report));
         Assert.Contains("ENT 1;01/05/2026 08:00;A1;Farinha;3,5", Csv(report));
+        CultureInfo.CurrentUICulture = previousUi;
+        CultureInfo.CurrentCulture = previous;
     }
 
     private static string[] Headers(ExportableReport report) =>
