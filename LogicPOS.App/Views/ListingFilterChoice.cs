@@ -86,6 +86,30 @@ public static class ListingFilters
         AttachDropChevron(box);
     }
 
+    /// <summary>
+    /// Report filter: same text match as the listings. Empty text means no filter.
+    /// Text that is not a chosen item clears when the field is left.
+    /// </summary>
+    public static void EnableReportFilter(AutoCompleteBox box)
+    {
+        EnableCustomerSearch(box);
+        box.PlaceholderText = PreferenceLabels.Text("global_filter_all", "Todos");
+        TextBox? editor = null;
+        box.LostFocus += (_, _) => CommitReportFilter(box);
+        box.DropDownClosed += (_, _) => CommitReportFilter(box);
+        box.GotFocus += (_, _) =>
+        {
+            var inner = box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+            if (inner is null || ReferenceEquals(editor, inner))
+            {
+                return;
+            }
+
+            editor = inner;
+            inner.LostFocus += (_, _) => CommitReportFilter(box);
+        };
+    }
+
     public static void SelectEveryone(AutoCompleteBox box)
     {
         ListingFilterChoice? everyone = null;
@@ -152,6 +176,20 @@ public static class ListingFilters
         box.SelectedItem = match ?? everyone;
     }
 
+    /// <summary>
+    /// Shared typed-filter predicate: a blank search keeps every row; otherwise the text
+    /// may sit anywhere in any field, ignoring case and accents.
+    /// </summary>
+    public static bool MatchText(string? search, params string?[] fields)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+        {
+            return true;
+        }
+
+        return TextSearch.ContainsAny(search.Trim(), fields);
+    }
+
     public static bool MatchCustomer(string? search, object? item)
     {
         if (item is not ListingFilterChoice choice)
@@ -169,9 +207,62 @@ public static class ListingFilters
             return false;
         }
 
-        var term = TextSearch.Fold(search.Trim());
-        return TextSearch.Fold(choice.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || TextSearch.Fold(choice.SearchText).Contains(term, StringComparison.OrdinalIgnoreCase);
+        return MatchText(search, choice.Label, choice.SearchText);
+    }
+
+    public static ListingFilterChoice? SelectedChoice(AutoCompleteBox box)
+    {
+        if (box.SelectedItem is not ListingFilterChoice choice || choice.Id == Guid.Empty)
+        {
+            return null;
+        }
+
+        var text = (box.Text ?? string.Empty).Trim();
+        return text.Equals(choice.Label, StringComparison.CurrentCultureIgnoreCase) ? choice : null;
+    }
+
+    public static void ClearChoice(AutoCompleteBox box)
+    {
+        box.Text = string.Empty;
+        box.SelectedItem = null;
+        var editor = box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+        if (editor is not null && string.IsNullOrEmpty(editor.Text) == false)
+        {
+            editor.Text = string.Empty;
+        }
+    }
+
+    public static void ClearIfUnmatched(AutoCompleteBox box)
+    {
+        if (SelectedChoice(box) is not null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(box.Text))
+        {
+            if (box.SelectedItem is not null)
+            {
+                box.SelectedItem = null;
+            }
+
+            return;
+        }
+
+        ClearChoice(box);
+    }
+
+    private static void CommitReportFilter(AutoCompleteBox box)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (box.IsKeyboardFocusWithin || box.IsDropDownOpen)
+            {
+                return;
+            }
+
+            ClearIfUnmatched(box);
+        }, DispatcherPriority.Background);
     }
 
     public static async Task<IReadOnlyList<ListingFilterChoice>> CustomersAsync()
@@ -631,12 +722,10 @@ public static class ListingFilters
 
         if (option.Id == Guid.Empty)
         {
-            return TextSearch.Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase);
+            return MatchText(search, option.Label);
         }
 
-        return TextSearch.Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || TextSearch.Fold(option.Search ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || TextSearch.Fold(option.Meta ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase);
+        return MatchText(search, option.Label, option.Search, option.Meta);
     }
 
     private static string? Extra(LookupOption? option)
