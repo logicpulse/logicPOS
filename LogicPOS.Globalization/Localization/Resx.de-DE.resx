@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -3129,7 +3129,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Kurierlieferung.</value>
   </data>
   <data name="report_customer_balance_details" xml:space="preserve">
-    <value>Kundenkonto-Kontostand</value>
+    <value>Kontokorrentauszug (detailliert)</value>
   </data>
   <data name="report_customer_balance_details_consolidated_balance" xml:space="preserve">
     <value>Konzernbetrag</value>
@@ -3144,7 +3144,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Kundendienst. Gem. Einzelheiten</value>
   </data>
   <data name="report_customer_balance_summary" xml:space="preserve">
-    <value>Kundenbalance-Zusammenfassung.</value>
+    <value>Kontokorrentauszug</value>
   </data>
   <data name="report_detailed_grouped_pending_payment" xml:space="preserve">
     <value>Ausstehende Zahlung</value>

@@ -1,10 +1,23 @@
-﻿namespace LogicPOS.Core.BackOffice;
+﻿using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
+
+namespace LogicPOS.Core.BackOffice;
 
 public sealed class ReportDefinition
 {
     public required string Key { get; init; }
 
-    public required string Name { get; init; }
+    /// <summary>Resource key for <see cref="Name"/> when the menu title is localized. Null keeps <see cref="Name"/> as stored.</summary>
+    public string? NameResourceKey { get; init; }
+
+    private readonly string _name = "";
+
+    public required string Name
+    {
+        get => string.IsNullOrWhiteSpace(NameResourceKey)
+            ? _name
+            : CurrentAccountReportNames.Get(NameResourceKey);
+        init => _name = value;
+    }
 
     public required string Group { get; init; }
 

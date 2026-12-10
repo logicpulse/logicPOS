@@ -1,4 +1,6 @@
-﻿namespace LogicPOS.Core.BackOffice;
+﻿using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
+
+namespace LogicPOS.Core.BackOffice;
 
 /// <summary>
 /// Avalonia report menu — same groups/items as GTK ReportsTypeToken / web ReportMenuCatalog,
@@ -22,7 +24,7 @@ public static class ReportCatalog
     [
         // Financeiros (Sumário) — GTK summary + company/customer balance
         Item("company-billing", "Faturação da empresa", GSum, "reports/company/billing/pdf", ReportFilterProfile.DateRangeOnly, "Menu/menu_relatorios_faturacao_empresa.svg"),
-        Item("customer-balance-summary", "Saldo de clientes (sumário)", GSum, "reports/customers/current-account/summary/pdf", ReportFilterProfile.DateRangeCustomerOptional, "Menu/menu_relatorios_saldo_clientes.svg"),
+        Item("customer-balance-summary", CurrentAccountReportNames.SummaryKey, GSum, "reports/customers/current-account/summary/pdf", ReportFilterProfile.DateRangeCustomerOptional, "Menu/menu_relatorios_saldo_clientes.svg", nameResourceKey: CurrentAccountReportNames.SummaryKey),
         Item("sales-document-type", "Vendas por tipo de documento fiscal", GSum, "reports/sales-by-document-type/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_documento_fiscal.svg"),
         Item("sales-day", "Vendas por dia", GSum, "reports/sales-by-date/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_dia.svg"),
         Item("sales-employee", "Vendas por funcionário", GSum, "reports/sales-by-employee/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_funcionarios.svg"),
@@ -36,7 +38,7 @@ public static class ReportCatalog
         Item("sales-vat-class", "Vendas por taxa IVA e classe de artigo", GSum, "reports/sales-by-vatrate-and-articleclass/pdf", ReportFilterProfile.DateRangeVat, "Menu/menu_relatorios_vendas_por_taxa_iva_classe_artigo.svg"),
 
         // Financeiros (Detalhado)
-        Item("customer-balance-details", "Saldo de clientes (detalhe)", GDet, "reports/customers/{customer}/current-account/pdf", ReportFilterProfile.DateRangeCustomerOptional, "Menu/menu_relatorios_saldo_clientes_detalhado.svg"),
+        Item("customer-balance-details", CurrentAccountReportNames.DetailedKey, GDet, "reports/customers/{customer}/current-account/pdf", ReportFilterProfile.DateRangeCustomerOptional, "Menu/menu_relatorios_saldo_clientes_detalhado.svg", nameResourceKey: CurrentAccountReportNames.DetailedKey),
         Item("articles-sold", "Total vendido por artigo", GDet, "reports/articles/total-sold/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_total_vendidos_por_artigo.svg"),
         Item("sales-document-type-detail", "Vendas por tipo de documento fiscal (Detalhado)", GDet, "reports/sales-by-document-type/detailed/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_tipo_documento_fiscal_detalhado.svg"),
         Item("sales-day-detail", "Vendas por dia (Detalhado)", GDet, "reports/sales-by-document-date/detailed/pdf", ReportFilterProfile.DateRangeDocTerminal, "Menu/menu_relatorios_vendas_por_dia_detalhado.svg"),
@@ -79,10 +81,12 @@ public static class ReportCatalog
         string endpoint,
         ReportFilterProfile profile,
         string? icon = null,
-        bool dated = true) => new()
+        bool dated = true,
+        string? nameResourceKey = null) => new()
     {
         Key = key,
         Name = name,
+        NameResourceKey = nameResourceKey,
         Group = group,
         Endpoint = endpoint,
         Dated = dated,
