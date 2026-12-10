@@ -1,10 +1,16 @@
 ﻿using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using LogicPOS.App;
 using LogicPOS.App.Hardware;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core;
+using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,6 +21,8 @@ public partial class DocumentsListing : UserControl
     private readonly List<PosDocumentRow> _rows = new();
     private readonly HashSet<Guid> _picked = new();
     private readonly List<Guid> _pendingPrintIds = new();
+    private string? _pendingReprintPrinter;
+    private readonly List<Guid> _pendingEmailIds = new();
     private readonly List<(DataGridColumn Column, bool Visible)> _columnSnapshot = new();
     private int _page = 1;
     private int _totalPages = 1;
@@ -22,6 +30,8 @@ public partial class DocumentsListing : UserControl
     private string _loadedSearch = string.Empty;
     private CancellationTokenSource? _searchDelay;
     private string? _promptKind;
+    private Guid? _pendingOriginDocumentId;
+    private TaskCompletionSource<bool>? _deleteConfirm;
     private bool _sendingEmail;
     private bool _datesReady;
     private bool _fillingFilters;
@@ -30,27 +40,279 @@ public partial class DocumentsListing : UserControl
     private bool _updatingColumnChecks;
     private bool _updatingPick;
     private bool _syncingSelection;
+    private bool _portrait;
+    private bool _loadFailed;
+    private UiViewport _viewport;
+    private Panel? _filtersHome;
     private ListingLoad _load = null!;
 
     public DocumentsListing()
     {
         InitializeComponent();
+        EnglishUi.Apply(this);
+        // Closed ComboBox must show Label (Todos/All); without this the selection box stays blank.
+        TypeBox.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ListingFilterChoice.Label));
+        SendToAtButton.IsVisible = FiscalFeatures.ShowsAtCommunication(FiscalFeatures.Current);
         ListingFilters.EnableCustomerSearch(CustomerBox);
         _load = new ListingLoad(Busy);
-        ListingNotice.HideWhenEmpty(ActionNotice);
+        DocumentListingRefresh.Attach(this, ReloadAsync,
+            () => _datesReady && _load.IsRunning == false,
+            () => LoadCoreAsync(background: true));
+        ListingNotice.BindToast(ActionNotice, this, skipProgress: true);
+        ListingNotice.BindToast(EmailNotice, this);
         TouchFields.Attach(this);
+        // No recycling: cards bake title/Tag from the row; recycled cells would show the wrong item.
+        CardList.ItemTemplate = new FuncDataTemplate<CheckedDocument>((item, _) =>
+            PortraitChrome.Card(
+                item.Number,
+                $"{item.DocumentDateText} · {item.Status}",
+                $"{item.EntityName} · {item.FinalTotalText}",
+                item), false);
+        AttachedToVisualTree += (_, _) =>
+        {
+            RelayoutForViewport();
+            LayoutUpdated += OnDocsLayoutUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnDocsLayoutUpdated;
+        Period.PeriodChanged += (_, _) => ReloadFromFilter();
+        // Tunnel: DataGrid handles Enter itself (moves to the next row) before a bubbling handler runs.
+        DocumentGrid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
+        ApplyCulture();
+    }
+
+    /// <summary>Rebinds chrome labels after <see cref="UiCulture.Apply"/> (page keys stay Portuguese).</summary>
+    public void ApplyCulture()
+    {
+        Period.ApplyCulture();
+        SetActionLabel(0, Pref("global_button_label_new_financial_document", "Novo"));
+        SetActionLabel(1, Pref("global_button_label_clone_document", "Copiar"));
+        SetActionLabel(2, Pref("widget_generictreeviewnavigator_update", "Editar"));
+        SetActionLabel(3, Pref("global_button_label_cancel_document", "Anular"));
+        SetActionLabel(4, Pref("global_button_label_print", "Imprimir"));
+        SetActionLabel(5, Pref("global_button_label_print_as", "Imprimir Como"));
+        SetActionLabel(6, "AT");
+        SetActionLabel(7, Pref("global_button_label_open_document", "Abrir"));
+        // Keep the pre-r3 caption (not part of the Carlos review).
+        SetActionLabel(8, "Email");
+
+        if (PageTitleRow.Children.OfType<Avalonia.Controls.TextBlock>().FirstOrDefault() is { } pageTitle)
+        {
+            pageTitle.Text = SidebarMenuText.Get("Documentos");
+        }
+
+        SetFilterLabel(0, Pref("global_customer", "Cliente"));
+        SetFilterLabel(1, DocumentsListingText.Type());
+        RefreshEveryoneLabels();
+
+        foreach (var button in MobileBar.Children.OfType<Button>())
+        {
+            if (button.Content is string content)
+            {
+                if (content is "Mais" or "More" or "Plus" or "Más")
+                {
+                    button.Content = DocumentsListingText.More();
+                }
+                else if (content is "Filtros" or "Filters" or "Filtres")
+                {
+                    button.Content = DocumentsListingText.Filters();
+                }
+            }
+        }
+
+        MobileSearchBox.PlaceholderText = DocumentsListingText.Search();
+        SearchBox.PlaceholderText = DocumentsListingText.Search();
+
+        foreach (var button in DesktopTools.GetVisualDescendants().OfType<Button>())
+        {
+            if (button.Classes.Contains("bo_listing_columns"))
+            {
+                button.Content = DocumentsListingText.Columns();
+                ToolTip.SetTip(button, DocumentsListingText.Columns().TrimEnd(' ', '▾'));
+            }
+        }
+
+        ApplyTaggedToolTips();
+        RefreshRowToolTips();
+
+        SetColumnHeader(1, Pref("global_document_date", "Data do documento"));
+        SetColumnHeader(2, Pref("global_document_number", "Número do Doc."));
+        SetColumnHeader(3, Pref("global_document_status", "Estado"));
+        SetColumnHeader(4, Pref("global_entity", "Entidade"));
+        SetColumnHeader(5, Pref("global_fiscal_number", "NIF"));
+        SetColumnHeader(6, Pref("global_total_final", "Total Final"));
+        // Listing-local captions (EN: Amount Paid / Amount Due — not global Resx Credit/Debit).
+        SetColumnHeader(7, DocumentsListingText.AmountPaid());
+        SetColumnHeader(8, DocumentsListingText.AmountDue());
+        SetColumnHeader(9, Pref("window_title_dialog_document_finance_column_related_doc", "Documentos Associados"));
+
+        // Never replace a load error with the empty-period caption on culture change.
+        if (_loadFailed == false
+            && (string.IsNullOrWhiteSpace(EmptyLabel.Text)
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("pt-PT")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("en-US")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("fr-FR")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("es-ES")))
+        {
+            EmptyLabel.Text = DocumentsListingText.EmptyPeriod();
+        }
+
+        RefreshSelectionLabel();
+    }
+
+    private static string Pref(string key, string fallback)
+    {
+        var text = PreferenceLabels.Text(key, fallback);
+        return string.IsNullOrWhiteSpace(text) ? fallback : text.TrimStart('_');
+    }
+
+    /// <summary>
+    /// Rebinds Tag=docs-tip:* chrome tooltips (action bar, tools, pager, …) plus touch/lookup tips so they follow
+    /// <see cref="UiCulture"/> when the language flag changes with the page open.
+    /// Row icons use bindings on <see cref="CheckedDocument"/> (see <see cref="RefreshRowToolTips"/>).
+    /// </summary>
+    private void ApplyTaggedToolTips()
+    {
+        const string prefix = "docs-tip:";
+        foreach (var button in this.GetVisualDescendants().OfType<Button>())
+        {
+            if (button.Tag is string tag && tag.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                ToolTip.SetTip(button, DocumentsListingText.Tip(tag[prefix.Length..]));
+            }
+            else if (button.Classes.Contains("bo_touch_key"))
+            {
+                var tip = DocumentsListingText.Tip("virtual-keyboard");
+                ToolTip.SetTip(button, tip);
+                Avalonia.Automation.AutomationProperties.SetName(button, tip);
+            }
+            else if (button.Classes.Contains("bo_lookup_chevron"))
+            {
+                ToolTip.SetTip(button, DocumentsListingText.Tip("open-list"));
+            }
+        }
+    }
+
+    /// <summary>Notifies visible/new grid rows so bound row-action tips pick up the active culture.</summary>
+    private void RefreshRowToolTips()
+    {
+        if (DocumentGrid.ItemsSource is not IEnumerable<CheckedDocument> rows)
+        {
+            return;
+        }
+
+        foreach (var row in rows)
+        {
+            row.NotifyTipsChanged();
+        }
+    }
+
+    private void SetActionLabel(int index, string text)
+    {
+        var buttons = ActionBar.Children.OfType<Button>().ToList();
+        if (index < 0 || index >= buttons.Count)
+        {
+            return;
+        }
+
+        var button = buttons[index];
+        if (button.Tag is string tag && tag.StartsWith("docs-tip:", StringComparison.Ordinal))
+        {
+            ToolTip.SetTip(button, DocumentsListingText.Tip(tag["docs-tip:".Length..]));
+        }
+
+        if (button.Content is StackPanel panel)
+        {
+            var label = panel.Children.OfType<Avalonia.Controls.TextBlock>()
+                .FirstOrDefault(block => block.Classes.Contains("bo_doc_action_text"));
+            if (label is not null)
+            {
+                label.Text = text;
+            }
+        }
+    }
+
+    private void SetFilterLabel(int index, string text)
+    {
+        var fields = DocFilters.Children.OfType<StackPanel>()
+            .Where(panel => panel.Classes.Contains("bo_doc_date_field"))
+            .ToList();
+        if (index < 0 || index >= fields.Count)
+        {
+            return;
+        }
+
+        if (fields[index].Children.OfType<Avalonia.Controls.TextBlock>().FirstOrDefault() is { } label)
+        {
+            label.Text = text;
+        }
+    }
+
+    /// <summary>Keep the empty «Todos»/«All» filter option in the active UI culture.</summary>
+    private void RefreshEveryoneLabels()
+    {
+        var all = DocumentsListingText.All();
+        if (CustomerBox.ItemsSource is System.Collections.IEnumerable customers)
+        {
+            foreach (var item in customers)
+            {
+                if (item is ListingFilterChoice { Id: var id } choice && id == Guid.Empty)
+                {
+                    choice.Label = all;
+                }
+            }
+        }
+
+        string? selectedTypeCode = null;
+        if (TypeBox.SelectedItem is ListingFilterChoice selectedType && selectedType.Id != Guid.Empty)
+        {
+            selectedTypeCode = selectedType.Code;
+        }
+
+        if (TypeBox.ItemsSource is System.Collections.IEnumerable types)
+        {
+            foreach (var item in types)
+            {
+                if (item is ListingFilterChoice { Id: var id } choice && id == Guid.Empty)
+                {
+                    choice.Label = all;
+                }
+            }
+
+            TypeBox.ItemsSource = null;
+            TypeBox.ItemsSource = types;
+            ListingFilters.SelectDocumentType(TypeBox, selectedTypeCode);
+        }
+
+        if (CustomerBox.SelectedItem is ListingFilterChoice { Id: var selected } && selected == Guid.Empty)
+        {
+            ListingFilters.SelectEveryone(CustomerBox);
+        }
+    }
+
+    private void SetColumnHeader(int index, string text)
+    {
+        if (index < 0 || index >= DocumentGrid.Columns.Count)
+        {
+            return;
+        }
+
+        if (DocumentGrid.Columns[index] is DataGridTextColumn column)
+        {
+            column.Header = text;
+        }
     }
 
     public async Task ReloadAsync()
     {
         if (_datesReady == false)
         {
-            StartDate.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
-            EndDate.SelectedDate = DateTime.Today;
+            var year = DefaultPeriods.Year(DateTime.Today);
+            Period.SetRange(year.Start, year.End);
             _datesReady = true;
         }
 
         EnsureFilters();
+        ApplyCulture();
         await LoadAsync();
     }
 
@@ -105,7 +367,7 @@ public partial class DocumentsListing : UserControl
             CustomerBox.ItemsSource = customers;
             TypeBox.ItemsSource = types;
             ListingFilters.SelectEveryone(CustomerBox);
-            TypeBox.SelectedIndex = 0;
+            ListingFilters.SelectDocumentType(TypeBox, typeCode: null);
             _appliedCustomer = null;
         }
         catch (Exception exception)
@@ -122,14 +384,13 @@ public partial class DocumentsListing : UserControl
     {
         _fillingFilters = true;
         ListingFilters.SelectEveryone(CustomerBox);
-        if (TypeBox.Items.Count > 0)
-        {
-            TypeBox.SelectedIndex = 0;
-        }
+        ListingFilters.SelectDocumentType(TypeBox, typeCode: null);
 
         _appliedCustomer = null;
         _fillingFilters = false;
     }
+
+    private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await ReloadAsync();
 
     private async void OnFilterClick(object? sender, RoutedEventArgs e)
     {
@@ -171,8 +432,8 @@ public partial class DocumentsListing : UserControl
     private async Task ClearAndReloadAsync()
     {
         SearchBox.Text = string.Empty;
-        StartDate.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
-        EndDate.SelectedDate = DateTime.Today;
+        var year = DefaultPeriods.Year(DateTime.Today);
+        Period.SetRange(year.Start, year.End);
         ResetFilterBoxes();
         _page = 1;
         await LoadAsync();
@@ -354,7 +615,7 @@ public partial class DocumentsListing : UserControl
 
     private async Task EditDraftAsync(PosDocumentRow row)
     {
-        if (TopLevel.GetTopLevel(this) is not IOfficeSurface office)
+        if (OfficeSurface.Find(this) is not { } office)
         {
             return;
         }
@@ -371,7 +632,7 @@ public partial class DocumentsListing : UserControl
 
     private async void OnCancelClick(object? sender, RoutedEventArgs e)
     {
-        if (FocusedRow() is not PosDocumentRow row || row.CanDelete == false)
+        if (FocusedRow() is not PosDocumentRow row || row.CanCancel == false)
         {
             ActionNotice.Text = "Selecione um documento que possa ser anulado.";
             return;
@@ -379,6 +640,11 @@ public partial class DocumentsListing : UserControl
 
         if (row.CanEdit)
         {
+            if (await ConfirmActionAsync($"Confirma que deseja anular o rascunho «{row.Number}»?") == false)
+            {
+                return;
+            }
+
             var documents = AppComposition.Services?.GetService<IPosDocumentService>();
             if (documents is null)
             {
@@ -386,12 +652,32 @@ public partial class DocumentsListing : UserControl
             }
 
             await documents.DeleteDraftAsync(row.Id);
+            DocumentListingRefresh.NotifyChanged(this);
             Toast.Success(this, "Rascunho eliminado com sucesso.");
             await ReloadAsync();
             return;
         }
 
         OpenPrompt("cancel", "Anular documento", "Motivo da anulação");
+    }
+
+    private Task<bool> ConfirmActionAsync(string message)
+    {
+        ConfirmMessage.Text = message;
+        _deleteConfirm = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConfirmOverlay.IsVisible = true;
+        return _deleteConfirm.Task;
+    }
+
+    private void OnDeleteConfirmYesClick(object? sender, RoutedEventArgs e) => CompleteDeleteConfirm(true);
+
+    private void OnDeleteConfirmNoClick(object? sender, RoutedEventArgs e) => CompleteDeleteConfirm(false);
+
+    private void CompleteDeleteConfirm(bool confirmed)
+    {
+        ConfirmOverlay.IsVisible = false;
+        _deleteConfirm?.TrySetResult(confirmed);
+        _deleteConfirm = null;
     }
 
     private async void OnEmailClick(object? sender, RoutedEventArgs e)
@@ -432,6 +718,8 @@ public partial class DocumentsListing : UserControl
         EmailCc.Text = string.Empty;
         EmailBcc.Text = string.Empty;
         EmailBody.Text = draft.Body;
+        _pendingEmailIds.Clear();
+        _pendingEmailIds.AddRange(rows.Select(row => row.Id));
         EmailOverlay.IsVisible = true;
         TouchFields.Attach(EmailOverlay);
     }
@@ -460,12 +748,18 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
+        if (_pendingEmailIds.Count == 0)
+        {
+            EmailNotice.Text = "Selecione um documento para enviar.";
+            return;
+        }
+
         _sendingEmail = true;
         try
         {
             EmailNotice.Text = string.Empty;
             var error = await documents.SendDocumentsByEmailAsync(
-                SelectedIds(),
+                _pendingEmailIds.ToList(),
                 EmailTo.Text!.Trim(),
                 subject,
                 EmailBody.Text ?? string.Empty,
@@ -474,10 +768,10 @@ public partial class DocumentsListing : UserControl
             if (error is not null)
             {
                 EmailNotice.Text = error;
-                Toast.Error(this, error);
                 return;
             }
 
+            _pendingEmailIds.Clear();
             EmailOverlay.IsVisible = false;
             Toast.Success(this, "O seu email foi enviado com sucesso!");
         }
@@ -487,7 +781,11 @@ public partial class DocumentsListing : UserControl
         }
     }
 
-    private void OnEmailCancelClick(object? sender, RoutedEventArgs e) => EmailOverlay.IsVisible = false;
+    private void OnEmailCancelClick(object? sender, RoutedEventArgs e)
+    {
+        _pendingEmailIds.Clear();
+        EmailOverlay.IsVisible = false;
+    }
 
     private static string? BlankToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
@@ -523,9 +821,11 @@ public partial class DocumentsListing : UserControl
         PromptValue.Text = string.Empty;
         var reprint = kind == "reprint";
         var printer = kind == "print";
+        var origin = kind == "origin";
         PromptLabel.IsVisible = reprint == false && string.IsNullOrWhiteSpace(label) == false;
-        SetTouchFieldVisible(PromptValue, reprint == false && printer == false);
+        SetTouchFieldVisible(PromptValue, reprint == false && printer == false && origin == false);
         PrinterBox.IsVisible = printer;
+        OriginTargetBox.IsVisible = origin;
         ReprintPanel.IsVisible = reprint;
         PromptFrame.Classes.Set("bo_reprint_prompt", reprint);
         PromptOverlay.IsVisible = true;
@@ -545,6 +845,7 @@ public partial class DocumentsListing : UserControl
 
     private async Task OpenReprintPromptAsync(PosDocumentRow row)
     {
+        _pendingReprintPrinter = null;
         _pendingPrintIds.Clear();
         _pendingPrintIds.Add(row.Id);
         OpenPrompt("reprint", string.Format(PreferenceLabels.Text("window_title_dialog_document_finance_print", "Doc.Nº: {0}"), row.Number), string.Empty);
@@ -635,6 +936,7 @@ public partial class DocumentsListing : UserControl
             if (documentId == Guid.Empty)
             {
                 ActionNotice.Text = "Selecione um documento.";
+                _pendingReprintPrinter = null;
                 PromptOverlay.IsVisible = false;
                 return;
             }
@@ -655,8 +957,61 @@ public partial class DocumentsListing : UserControl
             }
 
             PromptOverlay.IsVisible = false;
-            var (_, reprintError) = await FrontOfficePrinting.TryReprintInvoiceAsync(documentId, copies, reason, secondCopy);
-            ActionNotice.Text = reprintError ?? $"{copies} cópia(s) enviada(s) para a impressora térmica.";
+            Busy.Show("A imprimir...");
+            try
+            {
+                var useA4 = await FrontOfficePrinting.ShouldUseA4PrintAsync(documentId);
+                string? reprintError;
+                if (useA4)
+                {
+                    var printer = _pendingReprintPrinter ?? PdfPrinterMemory.LastA4Printer();
+                    _pendingReprintPrinter = null;
+                    var (_, a4Error, cancelled) = await FrontOfficePrinting.TryReprintA4Async(
+                        documentId, copies, reason, secondCopy, printer);
+                    reprintError = a4Error;
+                    if (cancelled)
+                    {
+                        ActionNotice.Text = string.Empty;
+                        return;
+                    }
+                }
+                else
+                {
+                    (_, reprintError) = await FrontOfficePrinting.TryReprintInvoiceAsync(documentId, copies, reason, secondCopy);
+                }
+
+                ActionNotice.Text = string.Empty;
+                if (reprintError is null)
+                {
+                    var destination = useA4 ? "a impressora" : "a impressora térmica";
+                    PrintUi.Success(this, $"{copies} cópia(s) enviada(s) para {destination}.");
+                }
+                else
+                {
+                    PrintUi.Error(this, reprintError);
+                }
+            }
+            finally
+            {
+                Busy.Hide();
+            }
+
+            return;
+        }
+
+        if (kind == "origin")
+        {
+            if (_pendingOriginDocumentId is not Guid originId
+                || OriginTargetBox.SelectedItem is not OriginTargetChoice choice
+                || string.IsNullOrWhiteSpace(choice.Acronym))
+            {
+                ActionNotice.Text = "Selecione o tipo de documento a criar.";
+                return;
+            }
+
+            PromptOverlay.IsVisible = false;
+            _pendingOriginDocumentId = null;
+            await OpenOriginNewDocumentAsync(originId, choice.Acronym);
             return;
         }
 
@@ -664,11 +1019,19 @@ public partial class DocumentsListing : UserControl
 
         if (kind == "print")
         {
-            var printer = PrinterBox.SelectedItem as string;
+            var printer = SelectedPromptPrinter();
             var rows = _rows.Where(row => _pendingPrintIds.Contains(row.Id)).ToList();
             if (string.IsNullOrWhiteSpace(printer) || rows.Count == 0)
             {
                 ActionNotice.Text = "Selecione a impressora.";
+                return;
+            }
+
+            if (rows.Count == 1 && await NeedsReprintDialogAsync(rows[0].Id))
+            {
+                PromptOverlay.IsVisible = false;
+                await OpenReprintPromptAsync(rows[0]);
+                _pendingReprintPrinter = printer;
                 return;
             }
 
@@ -692,11 +1055,26 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
-        ActionNotice.Text = await documents.CancelDocumentAsync(row.Id, value) ?? "Documento anulado.";
-        await ReloadAsync();
+        var error = await documents.CancelDocumentAsync(row.Id, value);
+        if (error is null)
+        {
+            DocumentListingRefresh.NotifyChanged(this);
+            await ReloadAsync();
+        }
+
+        ActionNotice.Text = error ?? "Documento anulado.";
     }
 
-    private void OnPromptCancelClick(object? sender, RoutedEventArgs e) => PromptOverlay.IsVisible = false;
+    private void OnPromptCancelClick(object? sender, RoutedEventArgs e)
+    {
+        if (string.Equals(_promptKind, "reprint", StringComparison.Ordinal))
+        {
+            _pendingReprintPrinter = null;
+        }
+
+        _pendingOriginDocumentId = null;
+        PromptOverlay.IsVisible = false;
+    }
 
     private List<Guid> SelectedIds() => ChosenRows().Select(row => row.Id).ToList();
 
@@ -723,7 +1101,7 @@ public partial class DocumentsListing : UserControl
 
     private async void OnNewClick(object? sender, RoutedEventArgs e)
     {
-        if (TopLevel.GetTopLevel(this) is IOfficeSurface office)
+        if (OfficeSurface.Find(this) is { } office)
         {
             await office.ShowNewDocumentAsync();
         }
@@ -751,12 +1129,93 @@ public partial class DocumentsListing : UserControl
         await CopyDocumentAsync(item.Source);
     }
 
+    private async void OnRowUseAsOriginClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: CheckedDocument item })
+        {
+            return;
+        }
+
+        await UseAsOriginDocumentAsync(item.Source);
+    }
+
     private async Task CopyDocumentAsync(PosDocumentRow row)
     {
-        if (TopLevel.GetTopLevel(this) is IOfficeSurface office)
+        if (OfficeSurface.Find(this) is { } office)
         {
             await office.ShowNewDocumentAsync(copyFromDocumentId: row.Id);
         }
+    }
+
+    private async Task UseAsOriginDocumentAsync(PosDocumentRow row)
+    {
+        if (row.CanUseAsSource == false)
+        {
+            ActionNotice.IsVisible = true;
+            ActionNotice.Text = "Este documento não pode ser usado como documento de origem.";
+            return;
+        }
+
+        var targets = PosDocumentRules.ValidTargetTypesForSource(row.ResolvedType);
+        if (targets.Count == 0)
+        {
+            ActionNotice.IsVisible = true;
+            ActionNotice.Text = "Não existe um tipo de documento compatível com este documento de origem.";
+            return;
+        }
+
+        // GTK GetDocumentTypeValidSourceDocuments: FT/FS/FR may parent NC or guias/working docs.
+        // When more than one target exists, ask which document type to create.
+        if (targets.Count == 1)
+        {
+            await OpenOriginNewDocumentAsync(row.Id, targets[0]);
+            return;
+        }
+
+        await OpenOriginTargetPromptAsync(row, targets);
+    }
+
+    private async Task OpenOriginTargetPromptAsync(PosDocumentRow row, IReadOnlyList<string> targets)
+    {
+        _pendingOriginDocumentId = row.Id;
+        OpenPrompt("origin", "Documento de origem", "Tipo de documento a criar");
+
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        var allTypes = documents is null
+            ? Array.Empty<PosDocumentTypeOption>()
+            : await documents.ListDocumentTypesAsync();
+        var byAcronym = allTypes
+            .GroupBy(item => item.Acronym, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        var choices = new List<OriginTargetChoice>();
+        foreach (var acronym in targets)
+        {
+            if (byAcronym.TryGetValue(acronym, out var option))
+            {
+                choices.Add(new OriginTargetChoice(option.Acronym, $"{option.Acronym} — {option.Designation}"));
+            }
+            else
+            {
+                choices.Add(new OriginTargetChoice(acronym, acronym));
+            }
+        }
+
+        OriginTargetBox.ItemsSource = choices;
+        OriginTargetBox.SelectedItem = choices.FirstOrDefault();
+    }
+
+    private async Task OpenOriginNewDocumentAsync(Guid documentId, string targetType)
+    {
+        if (OfficeSurface.Find(this) is { } office)
+        {
+            await office.ShowNewDocumentAsync(originFromDocumentId: documentId, originTargetType: targetType);
+        }
+    }
+
+    private sealed record OriginTargetChoice(string Acronym, string Label)
+    {
+        public override string ToString() => Label;
     }
 
     private async void OnSendToAtClick(object? sender, RoutedEventArgs e)
@@ -788,8 +1247,10 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
+        DocumentListingRefresh.NotifyChanged(this);
+        await ReloadAsync();
         var path = await CreatePdfAsync(row);
-        if (path is not null && TopLevel.GetTopLevel(this) is IOfficeSurface office)
+        if (path is not null && OfficeSurface.Find(this) is { } office)
         {
             await office.ShowPdfAsync(path, row.Number, row.Id);
         }
@@ -858,12 +1319,6 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
-        if (rows.Count == 1 && await NeedsReprintDialogAsync(rows[0].Id))
-        {
-            await OpenReprintPromptAsync(rows[0]);
-            return;
-        }
-
         var printers = InstalledPrinters();
         if (printers.Count == 0)
         {
@@ -874,70 +1329,148 @@ public partial class DocumentsListing : UserControl
         _pendingPrintIds.Clear();
         _pendingPrintIds.AddRange(rows.Select(row => row.Id));
         PrinterBox.ItemsSource = printers;
-        PrinterBox.SelectedIndex = 0;
+        var thermalDocument = true;
+        foreach (var row in rows)
+        {
+            if (await RowUsesTicketAsync(row) == false)
+            {
+                thermalDocument = false;
+                break;
+            }
+        }
+        var preferred = await FrontOfficePrinting.DefaultWindowsPrinterAsync(thermalDocument);
+        var match = string.IsNullOrWhiteSpace(preferred)
+            ? -1
+            : printers.FindIndex(item => string.Equals(item, preferred, StringComparison.OrdinalIgnoreCase));
+        PrinterBox.SelectedIndex = match >= 0 ? match : 0;
         OpenPrompt("print", "Imprimir como", "Impressora");
     }
 
     private async Task PrintRowsAsync(IReadOnlyList<PosDocumentRow> rows, string? printer)
     {
+        Busy.Show("A imprimir...");
         var sent = 0;
         var thermal = 0;
+        var cancelled = false;
         string? printError = null;
-        var useThermal = string.IsNullOrWhiteSpace(printer) || await IsTerminalThermalPrinterAsync(printer);
-        foreach (var row in rows)
+        try
         {
-            if (useThermal)
+            var chosenIsThermal = string.IsNullOrWhiteSpace(printer) == false
+                && await FrontOfficePrinting.NamesTerminalThermalPrinterAsync(printer);
+            var scopes = AppComposition.Services?.GetService<IServiceScopeFactory>();
+            var system = AppComposition.Services?.GetService<ISystemInformationService>();
+            foreach (var row in rows)
             {
-                var (handled, error) = await PrintThermalDocumentAsync(row.Id);
-                if (handled)
+                if (scopes is not null)
                 {
-                    if (error is null)
+                    var circulation = await TransportGuideCirculationGate.TryGetRefusalForPortugalAsync(
+                        scopes,
+                        system,
+                        row.Id);
+                    if (circulation is not null)
                     {
-                        sent++;
-                        thermal++;
+                        printError ??= circulation;
+                        continue;
                     }
-                    else
-                    {
-                        printError ??= error;
-                    }
+                }
 
+                var rowUsesThermal = await RowUsesTicketAsync(row)
+                    && (string.IsNullOrWhiteSpace(printer) || chosenIsThermal);
+                if (rowUsesThermal)
+                {
+                    var attempt = await PrintThermalDocumentAsync(row.Id);
+                    if (FrontOfficePrinting.YieldsToPdfPrint(attempt) == false)
+                    {
+                        if (attempt.Error is null)
+                        {
+                            sent++;
+                            thermal++;
+                        }
+                        else
+                        {
+                            printError ??= attempt.Error;
+                        }
+
+                        continue;
+                    }
+                }
+
+                var path = await CreatePdfAsync(row);
+                if (path is null)
+                {
+                    printError ??= "Não foi possível gerar o PDF.";
                     continue;
+                }
+
+                try
+                {
+                    var target = PreviewPrinter(printer);
+                    await Task.Run(() =>
+                    {
+                        if (PdfWindowsPrint.PrintOrOpen(path, target) == false)
+                        {
+                            throw new InvalidOperationException("Não foi possível enviar o documento para a impressora.");
+                        }
+                    });
+
+                    sent++;
+                    var printSource = AppComposition.Services?.GetService<IThermalPrintSource>();
+                    var wasPrinted = printSource is not null && await printSource.WasPrintedAsync(row.Id);
+                    await FrontOfficePrinting.TryRegisterA4PrintAsync(row.Id, secondPrint: wasPrinted);
+                }
+                catch (PrintCancelledException)
+                {
+                    // The user cancelled the print dialog: stop the batch instead of asking again per document.
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    printError ??= exception.Message;
                 }
             }
 
-            var path = await CreatePdfAsync(row);
-            if (path is null)
+            if (string.IsNullOrWhiteSpace(printer) == false && chosenIsThermal == false)
             {
-                printError ??= "Não foi possível gerar o PDF.";
-                continue;
+                PdfPrinterMemory.RememberA4(printer);
             }
 
-            try
+            var destination = thermal == sent && sent > 0
+                ? "a impressora térmica"
+                : string.IsNullOrWhiteSpace(printer) ? (PdfPrinterMemory.LastA4Printer() ?? "a impressora") : printer;
+            ActionNotice.Text = string.Empty;
+            if (cancelled && sent == 0 && printError is null)
             {
-                await Task.Run(() => PdfWindowsPrint.Print(path, printer));
-                sent++;
+                return;
             }
-            catch (Exception exception)
+
+            if (sent == rows.Count && printError is null)
             {
-                printError ??= exception.Message;
+                PrintUi.Success(this, $"{sent} documento(s) enviado(s) para {destination}.");
+            }
+            else
+            {
+                PrintUi.Warning(
+                    this,
+                    $"Enviados {sent} de {rows.Count} documentos."
+                    + (printError is null ? string.Empty : $" {printError}"));
             }
         }
-
-        var destination = useThermal && thermal == sent
-            ? "a impressora térmica"
-            : string.IsNullOrWhiteSpace(printer) ? "a impressora predefinida" : printer;
-        ActionNotice.Text = sent == rows.Count
-            ? $"{sent} documento(s) enviado(s) para {destination}."
-            : $"Enviados {sent} de {rows.Count} documentos."
-              + (printError is null ? string.Empty : $" Erro ao imprimir: {printError}");
+        finally
+        {
+            Busy.Hide();
+        }
     }
 
-    private static async Task<(bool Handled, string? Error)> PrintThermalDocumentAsync(Guid documentId)
+    private static async Task<FrontOfficePrinting.ThermalPrintAttempt> PrintThermalDocumentAsync(Guid documentId)
     {
         if (await NeedsReprintDialogAsync(documentId))
         {
             // Already printed: caller must open the reprint dialog (copies + motive).
-            return (true, "Documento já impresso. Use Imprimir e indique o motivo da segunda via.");
+            return new FrontOfficePrinting.ThermalPrintAttempt(
+                true,
+                "Documento já impresso. Use Imprimir e indique o motivo da segunda via.",
+                false);
         }
 
         return await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
@@ -949,22 +1482,51 @@ public partial class DocumentsListing : UserControl
         return source is not null && await source.WasPrintedAsync(documentId);
     }
 
-    private static async Task<bool> IsTerminalThermalPrinterAsync(string? printerName)
+    private static async Task<bool> RowUsesTicketAsync(PosDocumentRow row)
     {
-        if (string.IsNullOrWhiteSpace(printerName))
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is not null)
         {
-            return false;
+            return await documents.UsesTicketPaperAsync(row.Id);
         }
 
-        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
-        var settings = source is null ? null : await source.GetTerminalPrinterAsync();
-        if (settings is null)
+        return await FrontOfficePrinting.ShouldUseA4PrintAsync(row.ResolvedType) == false;
+    }
+
+    private string? SelectedPromptPrinter()
+    {
+        if (PrinterBox.SelectedItem is string selected && string.IsNullOrWhiteSpace(selected) == false)
         {
-            return false;
+            return selected.Trim();
         }
 
-        return string.Equals(settings.Designation, printerName, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(settings.NetworkName, printerName, StringComparison.OrdinalIgnoreCase);
+        if (PrinterBox.SelectedIndex >= 0
+            && PrinterBox.ItemsSource is System.Collections.IList items
+            && PrinterBox.SelectedIndex < items.Count
+            && items[PrinterBox.SelectedIndex] is string indexed
+            && string.IsNullOrWhiteSpace(indexed) == false)
+        {
+            return indexed.Trim();
+        }
+
+        return null;
+    }
+
+    /// <summary>Same printer the PDF preview would send the A4 job to.</summary>
+    private static string? PreviewPrinter(string? chosen)
+    {
+        if (string.IsNullOrWhiteSpace(chosen) == false)
+        {
+            return chosen.Trim();
+        }
+
+        var remembered = PdfPrinterMemory.LastA4Printer();
+        if (string.IsNullOrWhiteSpace(remembered) == false)
+        {
+            return remembered;
+        }
+
+        return InstalledPrinters().FirstOrDefault();
     }
 
     private static List<string> InstalledPrinters()
@@ -986,11 +1548,49 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
-        if (DocumentGrid.SelectedItem is not CheckedDocument item)
+        var item = (e.Source as Visual)?.FindAncestorOfType<DataGridRow>()?.DataContext as CheckedDocument
+            ?? DocumentGrid.SelectedItem as CheckedDocument;
+        if (item is null)
         {
             return;
         }
 
+        DocumentGrid.SelectedItem = item;
+        await OpenRowAsync(item);
+    }
+
+    /// <summary>
+    /// When true, Enter on the grid opens the single selected row. Off by default: the FrontOffice
+    /// stops scanner capture while this listing is open, so a scan's Enter suffix would open a document.
+    /// </summary>
+    public bool OpenRowOnEnter { get; set; }
+
+    private async void OnGridKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Enter opens the selected row like a double-tap; buttons and checkboxes keep their own Enter.
+        if (OpenRowOnEnter == false
+            || e.Key != Key.Enter
+            || e.KeyModifiers != KeyModifiers.None
+            || e.Source is Button
+            || (e.Source as Visual)?.FindAncestorOfType<Button>() is not null
+            || DocumentGrid.SelectedItems.Count == 0
+            || DocumentGrid.SelectedItem is not CheckedDocument item)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        // Several rows picked: swallow Enter so the grid does not move on and drop the multi-selection.
+        if (DocumentGrid.SelectedItems.Count > 1)
+        {
+            return;
+        }
+
+        await OpenRowAsync(item);
+    }
+
+    private async Task OpenRowAsync(CheckedDocument item)
+    {
         if (item.CanEdit)
         {
             await EditDraftAsync(item.Source);
@@ -998,6 +1598,16 @@ public partial class DocumentsListing : UserControl
         }
 
         await OpenPdfAsync(item.Source);
+    }
+
+    /// <summary>Moves keyboard focus into the listing so Tab does not start at the window chrome.</summary>
+    public void FocusListing()
+    {
+        // Only the desktop grid takes focus; portrait cards get none, so no touch keyboard pops up.
+        if (DocumentGrid.IsVisible)
+        {
+            DocumentGrid.Focus();
+        }
     }
 
     private async void OnRowViewClick(object? sender, RoutedEventArgs e)
@@ -1010,6 +1620,22 @@ public partial class DocumentsListing : UserControl
         await OpenPdfAsync(item.Source);
     }
 
+    private async void OnRowPrintClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: CheckedDocument item })
+        {
+            return;
+        }
+
+        if (await NeedsReprintDialogAsync(item.Source.Id))
+        {
+            await OpenReprintPromptAsync(item.Source);
+            return;
+        }
+
+        await PrintRowsAsync(new[] { item.Source }, null);
+    }
+
     private void OnChooseColumnsClick(object? sender, RoutedEventArgs e)
     {
         ColumnSearch.Text = string.Empty;
@@ -1018,7 +1644,7 @@ public partial class DocumentsListing : UserControl
         var columns = ChoosableColumns().ToList();
         var selectAll = new CheckBox
         {
-            Content = "Selecionar tudo",
+            Content = DocumentsListingText.SelectAll(),
             IsChecked = columns.All(column => column.IsVisible)
         };
         selectAll.IsCheckedChanged += OnSelectAllColumnsChanged;
@@ -1051,7 +1677,7 @@ public partial class DocumentsListing : UserControl
             }
 
             var text = box.Content?.ToString() ?? string.Empty;
-            box.IsVisible = string.IsNullOrEmpty(term) || text.Contains(term, StringComparison.OrdinalIgnoreCase);
+            box.IsVisible = string.IsNullOrEmpty(term) || TextSearch.Contains(text, term);
         }
 
         RefreshSelectAll();
@@ -1158,13 +1784,16 @@ public partial class DocumentsListing : UserControl
         }
 
         ActionNotice.Text = string.Empty;
-        if (TopLevel.GetTopLevel(this) is IOfficeSurface office)
+        if (OfficeSurface.Find(this) is { } office)
         {
             await office.ShowPdfAsync(path, row.Number, row.Id);
+            return;
         }
+
+        ActionNotice.Text = "Não foi possível abrir o documento.";
     }
 
-    private Task LoadAsync() => _load.RunAsync(LoadCoreAsync);
+    private Task LoadAsync() => _load.RunAsync(() => LoadCoreAsync());
 
     private void QueueSearch()
     {
@@ -1194,7 +1823,7 @@ public partial class DocumentsListing : UserControl
         await LoadAsync();
     }
 
-    private async Task LoadCoreAsync()
+    private async Task LoadCoreAsync(bool background = false)
     {
         var services = AppComposition.Services;
         if (services is null)
@@ -1202,16 +1831,25 @@ public partial class DocumentsListing : UserControl
             return;
         }
 
+        // Do not leave the empty-state label covering the spinner while a load is in flight.
+        if (background == false)
+        {
+            EmptyLabel.IsVisible = false;
+        }
+
         var generation = ++_loadGeneration;
-        var start = StartDate.SelectedDate?.Date ?? new DateTime(DateTime.Today.Year, 1, 1);
-        var end = EndDate.SelectedDate?.Date ?? DateTime.Today;
+        var start = Period.Start;
+        var end = Period.End;
         if (end < start)
         {
             end = start;
-            EndDate.SelectedDate = end;
+            Period.SetRange(Period.Start, end);
         }
 
         var search = SearchBox.Text?.Trim();
+        var selectedId = background && DocumentGrid.SelectedItem is CheckedDocument selected
+            ? selected.Id
+            : (Guid?)null;
         try
         {
             var page = await services.GetRequiredService<IPosDocumentService>().ListByPeriodAsync(
@@ -1233,7 +1871,10 @@ public partial class DocumentsListing : UserControl
             _totalPages = Math.Max(1, page.TotalPages);
             _loadedSearch = search ?? string.Empty;
             _picked.RemoveWhere(id => _rows.Exists(row => row.Id == id) == false);
-            EmptyLabel.Text = "Não existem documentos neste período.";
+            if (selectedId is Guid keepId)
+                _picked.Add(keepId);
+            _loadFailed = false;
+            EmptyLabel.Text = DocumentsListingText.EmptyPeriod();
         }
         catch (Exception exception)
         {
@@ -1242,14 +1883,31 @@ public partial class DocumentsListing : UserControl
                 return;
             }
 
+            if (background)
+            {
+                return;
+            }
+
             _rows.Clear();
             _picked.Clear();
             _totalPages = 1;
+            _loadFailed = true;
             EmptyLabel.Text = exception.Message;
         }
 
-        ActionNotice.Text = string.Empty;
+        if (background == false)
+        {
+            ActionNotice.Text = string.Empty;
+        }
+
         ShowPage();
+        if (selectedId is Guid restoreId
+            && DocumentGrid.ItemsSource is IEnumerable<CheckedDocument> visible)
+        {
+            var match = visible.FirstOrDefault(row => row.Id == restoreId);
+            if (match is not null)
+                DocumentGrid.SelectedItem = match;
+        }
     }
 
     private void GoToPage(int page)
@@ -1266,14 +1924,32 @@ public partial class DocumentsListing : UserControl
 
     private void ShowPage()
     {
-        DocumentGrid.ItemsSource = _rows
+        var items = _rows
             .Select(row => new CheckedDocument(this, row, _picked.Contains(row.Id)))
             .ToList();
+        // Swapping ItemsSource clears the grid selection; keep the checkbox picks instead of wiping them.
+        _syncingSelection = true;
+        try
+        {
+            DocumentGrid.ItemsSource = items;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        CardList.ItemsSource = items;
+        SyncGridSelectionFromPicks();
         PageLabel.Text = $"{_page} / {_totalPages}";
         EmptyLabel.IsVisible = _rows.Count == 0;
-        if (string.IsNullOrEmpty(EmptyLabel.Text) || EmptyLabel.Text == "Não existem documentos neste período.")
+        if (_loadFailed == false
+            && (string.IsNullOrEmpty(EmptyLabel.Text)
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("pt-PT")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("en-US")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("fr-FR")
+                || EmptyLabel.Text == DocumentsListingText.EmptyPeriod("es-ES")))
         {
-            EmptyLabel.Text = "Não existem documentos neste período.";
+            EmptyLabel.Text = DocumentsListingText.EmptyPeriod();
         }
 
         RefreshSelectionLabel();
@@ -1284,11 +1960,34 @@ public partial class DocumentsListing : UserControl
 
     private async Task ExportAsync(bool excel)
     {
-        var columns = ChoosableColumns().Where(column => column.IsVisible).ToList();
-        var headers = columns.Select(column => column.Header?.ToString() ?? string.Empty).ToList();
-        var source = await AllMatchingAsync();
-        var rows = source.Select(row => (IReadOnlyList<string>)headers.Select(header => DocumentCell(row, header)).ToList()).ToList();
-        await ListingFileExport.SaveAsync(TopLevel.GetTopLevel(this), "Documentos", excel, headers, rows);
+        Busy.Show("A exportar...");
+        try
+        {
+            var columns = ChoosableColumns().Where(column => column.IsVisible).ToList();
+            var headers = columns.Select(column => column.Header?.ToString() ?? string.Empty).ToList();
+            var keys = columns.Select(ColumnExportKey).ToList();
+            // Prefer the checkbox/grid selection; otherwise every row matching the same
+            // period/filters as the grid (Period.Start/End — not StartDate/EndDate midnight).
+            var source = DocumentsListingExport.ResolveRows(ChosenRows(), await AllMatchingAsync());
+            var rows = source
+                .Select(row => (IReadOnlyList<string>)DocumentsListingExport.BuildRow(row, keys))
+                .ToList();
+            await ListingFileExport.SaveAsync(TopLevel.GetTopLevel(this), "Documentos", excel, headers, rows);
+        }
+        finally
+        {
+            Busy.Hide();
+        }
+    }
+
+    private static string ColumnExportKey(DataGridColumn column)
+    {
+        if (string.IsNullOrWhiteSpace(column.SortMemberPath) == false)
+        {
+            return column.SortMemberPath;
+        }
+
+        return column.Header?.ToString() ?? string.Empty;
     }
 
     private async Task<List<PosDocumentRow>> AllMatchingAsync()
@@ -1299,8 +1998,14 @@ public partial class DocumentsListing : UserControl
             return _rows.ToList();
         }
 
-        var start = StartDate.SelectedDate?.Date ?? new DateTime(DateTime.Today.Year, 1, 1);
-        var end = EndDate.SelectedDate?.Date ?? DateTime.Today;
+        // Same bounds as LoadCoreAsync — StartDate/EndDate are midnight and drop the end day.
+        var start = Period.Start;
+        var end = Period.End;
+        if (end < start)
+        {
+            end = start;
+        }
+
         var search = SearchBox.Text?.Trim();
         var documents = services.GetRequiredService<IPosDocumentService>();
         var all = new List<PosDocumentRow>();
@@ -1324,20 +2029,6 @@ public partial class DocumentsListing : UserControl
         return all;
     }
 
-    private static string DocumentCell(PosDocumentRow row, string header) => header switch
-    {
-        "Data do documento" => row.DocumentDateText,
-        "Número do Doc." => row.Number,
-        "Estado" => row.Status,
-        "Entidade" => row.EntityName,
-        "NIF" => row.TaxId,
-        "Total Final" => row.FinalTotalText,
-        "Valor Pago" => row.PaidAmountText,
-        "Valor em Dívida" => row.DebitAmountText,
-        "Documentos Associados" => row.AssociatedDocuments,
-        _ => string.Empty
-    };
-
     private int PageSize()
     {
         var text = (PageSizeBox.SelectedItem as ComboBoxItem)?.Content?.ToString();
@@ -1358,7 +2049,7 @@ public partial class DocumentsListing : UserControl
             count = DocumentGrid.SelectedItems?.Count ?? 0;
         }
 
-        SelectionLabel.Text = $"{count} documento(s) selecionado(s)";
+        SelectionLabel.Text = DocumentsListingText.SelectedCount(count);
     }
 
     private void RefreshPickAll()
@@ -1374,6 +2065,120 @@ public partial class DocumentsListing : UserControl
         _updatingPick = false;
     }
 
+    // -- Portrait layout --
+
+    private void OnDocsLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+
+    private void RelayoutForViewport()
+    {
+        if (PortraitChrome.TryUpdate(this, ref _viewport, out _portrait) == false)
+        {
+            return;
+        }
+
+        MobileBar.IsVisible = _portrait;
+        DesktopTools.IsVisible = _portrait == false;
+        DocumentGrid.IsVisible = _portrait == false;
+        CardList.IsVisible = _portrait;
+        ActionBar.Classes.Set("bo_page_actions_compact", _portrait);
+        PortraitChrome.FitToContent(PromptFrame, this, 520, minWidth: 360);
+        if (_portrait == false)
+        {
+            FilterSheet.IsVisible = false;
+            MoreSheet.IsVisible = false;
+            RestoreDocFilters();
+        }
+
+        ShowPage();
+    }
+
+    private void OnMobileSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        SearchBox.Text = MobileSearchBox.Text;
+        OnSearchChanged(sender, e);
+    }
+
+    private void OnMobileFilterClick(object? sender, RoutedEventArgs e)
+    {
+        _filtersHome ??= DocFilters.Parent as Panel;
+        if (DocFilters.Parent is Panel parent)
+        {
+            parent.Children.Remove(DocFilters);
+        }
+
+        if (FilterSheetHost.Children.Contains(DocFilters) == false)
+        {
+            FilterSheetHost.Children.Add(DocFilters);
+        }
+
+        FilterSheet.IsVisible = true;
+    }
+
+    private void OnMobileFilterApplyClick(object? sender, RoutedEventArgs e)
+    {
+        OnFilterClick(sender, e);
+        FilterSheet.IsVisible = false;
+        RestoreDocFilters();
+    }
+
+    private void OnMobileFilterCloseClick(object? sender, RoutedEventArgs e)
+    {
+        FilterSheet.IsVisible = false;
+        RestoreDocFilters();
+    }
+
+    private void RestoreDocFilters()
+    {
+        if (DocFilters.Parent != FilterSheetHost)
+        {
+            return;
+        }
+
+        FilterSheetHost.Children.Remove(DocFilters);
+        _filtersHome?.Children.Insert(0, DocFilters);
+        DockPanel.SetDock(DocFilters, Dock.Left);
+    }
+
+    private void OnMobileMoreClick(object? sender, RoutedEventArgs e)
+    {
+        MoreSheetHost.Children.Clear();
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Novo", OnNewClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Copiar", OnCopyClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Editar", OnEditDraftClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Anular", OnCancelClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Imprimir", OnPrintClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Imprimir Como", OnPrintAsClick));
+        if (SendToAtButton.IsVisible)
+        {
+            MoreSheetHost.Children.Add(PortraitChrome.SheetButton("AT", OnSendToAtClick));
+        }
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Abrir", OnOpenA4Click));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Email", OnEmailClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton(DocumentsListingText.Columns().TrimEnd(' ', '▾'), OnChooseColumnsClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Exportar Excel", OnExportExcelClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Exportar PDF", OnExportPdfClick));
+        MoreSheet.IsVisible = true;
+    }
+
+    private void OnMobileMoreCloseClick(object? sender, RoutedEventArgs e)
+        => MoreSheet.IsVisible = false;
+
+    private async void OnCardTapped(object? sender, TappedEventArgs e)
+    {
+        if (CardList.SelectedItem is not CheckedDocument item)
+        {
+            return;
+        }
+
+        if (item.CanEdit)
+        {
+            await EditDraftAsync(item.Source);
+            return;
+        }
+
+        await OpenPdfAsync(item.Source);
+    }
+
     private sealed class CheckedDocument : INotifyPropertyChanged
     {
         private readonly DocumentsListing _owner;
@@ -1387,6 +2192,8 @@ public partial class DocumentsListing : UserControl
         }
 
         public PosDocumentRow Source { get; }
+
+        public Guid Id => Source.Id;
 
         public bool IsSelected
         {
@@ -1426,7 +2233,31 @@ public partial class DocumentsListing : UserControl
 
         public bool CanView => Source.CanView;
 
+        public bool CanPrint => Source.CanView;
+
         public bool CanCopy => true;
+
+        public bool CanUseAsSource => Source.CanUseAsSource;
+
+        // Bound tips — evaluated on bind and again when NotifyTipsChanged runs after culture change.
+        public string CopyTip => DocumentsListingText.Tip("copy");
+
+        public string OriginDocumentTip => DocumentsListingText.Tip("origin-document");
+
+        public string ViewTip => DocumentsListingText.Tip("view");
+
+        public string PrintTip => DocumentsListingText.Tip("print");
+
+        public string EditTip => DocumentsListingText.Tip("edit");
+
+        public void NotifyTipsChanged()
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CopyTip)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(OriginDocumentTip)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ViewTip)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PrintTip)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(EditTip)));
+        }
 
         public void ApplySelected(bool selected)
         {

@@ -1,3 +1,6 @@
+﻿using LogicPOS.Application.Features.System;
+using LogicPOS.Core.Fiscal;
+using LogicPOS.Domain.ValueObjects;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -59,28 +62,28 @@ public sealed class StartupReadinessService : IStartupReadinessService
         {
             issues.Add(new StartupReadinessIssue(
                 "fiscal-year",
-                "Falta criar o ano fiscal antes de emitir documentos.",
+                DocumentsListingText.MissingFiscalYear(),
                 "Abertura de ano fiscal",
-                "Abrir"));
+                DocumentsListingText.Open()));
         }
         else if (hasCurrentYear == false)
         {
             issues.Add(new StartupReadinessIssue(
                 "fiscal-year-current",
-                $"Não existe ano fiscal para {year}. Crie a abertura do ano corrente.",
+                DocumentsListingText.MissingCurrentFiscalYear(year),
                 "Abertura de ano fiscal",
-                "Abrir"));
+                DocumentsListingText.Open()));
         }
 
         if (seriesCount == 0)
         {
             issues.Add(new StartupReadinessIssue(
                 "series",
-                "Faltam séries de documento. Use a Abertura de ano fiscal para as criar.",
+                DocumentsListingText.MissingDocumentSeries(),
                 "Abertura de ano fiscal",
-                "Abrir"));
+                DocumentsListingText.Open()));
         }
-        else if (IsPortugal())
+        else if (FiscalFeatures.ShowsAtCommunication(FiscalCountryOf(scope.ServiceProvider)))
         {
             var withoutAt = await database.DocumentSeries.AsNoTracking()
                 .Where(item => item.IsDeleted == false
@@ -88,22 +91,28 @@ public sealed class StartupReadinessService : IStartupReadinessService
                 .CountAsync(cancellationToken);
             if (withoutAt > 0)
             {
+                var fiscal = scope.ServiceProvider.GetService<IFiscalModule>();
+                var atModuleMissing = fiscal is null || fiscal.IsAvailable == false;
                 issues.Add(new StartupReadinessIssue(
                     "series-at",
-                    $"{withoutAt} série(s) ainda sem comunicação à AT. Registe as séries em Séries.",
+                    DocumentsListingText.SeriesWithoutAt(withoutAt, atModuleMissing),
                     "Séries",
-                    "Abrir"));
+                    DocumentsListingText.Open()));
             }
         }
 
         return issues;
     }
 
-    private bool IsPortugal()
+    private FiscalCountry FiscalCountryOf(IServiceProvider services)
     {
-        var country = _configuration["Country"] ?? _configuration["SystemCountry"] ?? string.Empty;
-        return string.IsNullOrWhiteSpace(country)
-            || country.Equals("PT", StringComparison.OrdinalIgnoreCase)
-            || country.Equals("Portugal", StringComparison.OrdinalIgnoreCase);
+        var system = services.GetService<ISystemInformationService>();
+        if (system is not null)
+        {
+            return system.Country;
+        }
+
+        var country = _configuration["Country"] ?? _configuration["SystemCountry"];
+        return FiscalCountry.TryParse(country, out var parsed) ? parsed : FiscalCountry.Portugal;
     }
 }

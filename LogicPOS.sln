@@ -1,7 +1,6 @@
-﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.0.31903.59
+# Visual Studio Version 18
+VisualStudioVersion = 18.10.12224.181 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogicPOS.Desktop", "LogicPOS.Desktop\LogicPOS.Desktop.csproj", "{EC6AC8D6-97B4-4324-B91C-8EA10F9CFF7C}"
 EndProject
@@ -33,9 +32,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogicPOS.Persistence.Migrat
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogicPOS.Persistence.Migrators.SQLServer", "src\Persistence\Migrators\LogicPOS.Persistence.Migrators.SQLServer\LogicPOS.Persistence.Migrators.SQLServer.csproj", "{0EE80832-7ED0-435D-8570-E6F4B1BAD229}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogicPOS.Android", "LogicPOS.Android\LogicPOS.Android.csproj", "{FDC231B9-F273-4381-8B75-DADE973E8D5C}"
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "LogicPOS.App", "LogicPOS.App", "{F5CB0B4E-2AB1-386B-0891-5109E8A00CDC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LogicPOS.Persistence.Migrators.PostgreSQL", "src\Persistence\Migrators\LogicPOS.Persistence.Migrators.PostgreSQL\LogicPOS.Persistence.Migrators.PostgreSQL.csproj", "{422073C4-87F2-4565-ABA3-F5AD4C4682DE}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -179,18 +178,18 @@ Global
 		{0EE80832-7ED0-435D-8570-E6F4B1BAD229}.Release|x64.Build.0 = Release|Any CPU
 		{0EE80832-7ED0-435D-8570-E6F4B1BAD229}.Release|x86.ActiveCfg = Release|Any CPU
 		{0EE80832-7ED0-435D-8570-E6F4B1BAD229}.Release|x86.Build.0 = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|x64.Build.0 = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Debug|x86.Build.0 = Debug|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|Any CPU.Build.0 = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|x64.ActiveCfg = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|x64.Build.0 = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|x86.ActiveCfg = Release|Any CPU
-		{FDC231B9-F273-4381-8B75-DADE973E8D5C}.Release|x86.Build.0 = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|x64.Build.0 = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Debug|x86.Build.0 = Debug|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|x64.ActiveCfg = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|x64.Build.0 = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|x86.ActiveCfg = Release|Any CPU
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -206,5 +205,6 @@ Global
 		{CDDEBBA7-CD62-4CC6-A2E5-297D73837B02} = {93753B5B-6D4E-4957-2162-431EAC43B3F8}
 		{C034834D-26CA-4DE0-8297-D004A4268743} = {93753B5B-6D4E-4957-2162-431EAC43B3F8}
 		{0EE80832-7ED0-435D-8570-E6F4B1BAD229} = {93753B5B-6D4E-4957-2162-431EAC43B3F8}
+		{422073C4-87F2-4565-ABA3-F5AD4C4682DE} = {93753B5B-6D4E-4957-2162-431EAC43B3F8}
 	EndGlobalSection
 EndGlobal

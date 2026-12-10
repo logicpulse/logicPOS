@@ -1,4 +1,4 @@
-namespace LogicPOS.Core.FrontOffice;
+﻿namespace LogicPOS.Core.FrontOffice;
 
 public sealed class PosEmailDraft
 {
@@ -29,7 +29,7 @@ public static class FinanceEmailTemplate
     {
         var numbers = documentNumbers.Where(number => string.IsNullOrWhiteSpace(number) == false);
         var list = string.Join(htmlBody ? ";<br/>" : ";\n", numbers);
-        var filled = (body ?? string.Empty)
+        var filled = OmitEmptyPhoneClause(body ?? string.Empty, phone)
             .Replace("${DOCUMENT_LIST}", list)
             .Replace("${COMPANY_NAME}", companyName ?? string.Empty)
             .Replace("${COMPANY_BUSINESS_NAME}", businessName ?? string.Empty)
@@ -52,5 +52,19 @@ public static class FinanceEmailTemplate
             Body = filled,
             To = to?.Trim() ?? string.Empty
         };
+    }
+
+    private static string OmitEmptyPhoneClause(string template, string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone) == false)
+            return template;
+
+        return template
+            .Replace(" através do nr ${COMPANY_TELEPHONE},", string.Empty)
+            .Replace("Tel. ${COMPANY_TELEPHONE}\r\n", string.Empty)
+            .Replace("Tel. ${COMPANY_TELEPHONE}\n", string.Empty)
+            .Replace("Tel. ${COMPANY_TELEPHONE}<br/>", string.Empty)
+            .Replace("Tel. ${COMPANY_TELEPHONE}<br>", string.Empty)
+            .Replace("Tel. ${COMPANY_TELEPHONE}", string.Empty);
     }
 }

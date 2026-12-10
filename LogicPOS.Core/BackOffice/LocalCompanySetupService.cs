@@ -1,6 +1,8 @@
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Enums;
+using LogicPOS.Domain.ValueObjects;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,8 +14,9 @@ namespace LogicPOS.Core.BackOffice;
 /// </summary>
 public sealed class LocalCompanySetupService : ICompanySetupService
 {
-    private static readonly string[] RequiredTokens =
+    public static readonly string[] RequiredTokens =
     [
+        "COMPANY_NAME",
         "COMPANY_COUNTRY_OID",
         "COMPANY_COUNTRY_CODE2",
         "COMPANY_FISCALNUMBER",
@@ -41,14 +44,42 @@ public sealed class LocalCompanySetupService : ICompanySetupService
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var values = await database.PreferenceParameters.AsNoTracking()
-            .Where(item => item.IsDeleted == false && RequiredTokens.Contains(item.Token))
+            .Where(item => item.IsDeleted == false)
             .Select(item => new { item.Token, item.Value })
             .ToListAsync(cancellationToken);
 
-        foreach (var token in RequiredTokens)
+        return IsCompanyConfigured(values.Select(item => (item.Token, item.Value))) == false;
+    }
+
+    /// <summary>
+    /// Company setup is done when name, NIF, country and currency are present.
+    /// Accept country/currency text tokens when the historical *_OID rows are empty or missing.
+    /// First entry only writes NIF/country/currency; the onboarding popup still asks for the name.
+    /// </summary>
+    public static bool IsCompanyConfigured(IEnumerable<(string Token, string? Value)> values)
+    {
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (token, value) in values)
         {
-            var value = values.FirstOrDefault(item => item.Token == token)?.Value;
-            if (string.IsNullOrWhiteSpace(value))
+            if (string.IsNullOrWhiteSpace(token))
+            {
+                continue;
+            }
+
+            map[token] = value;
+        }
+
+        return HasAny(map, "COMPANY_NAME")
+            && HasAny(map, "COMPANY_FISCALNUMBER")
+            && HasAny(map, "COMPANY_COUNTRY_OID", "COMPANY_COUNTRY_CODE2", "COMPANY_COUNTRY")
+            && HasAny(map, "SYSTEM_CURRENCY_OID", "SYSTEM_CURRENCY");
+    }
+
+    private static bool HasAny(IReadOnlyDictionary<string, string?> map, params string[] tokens)
+    {
+        foreach (var token in tokens)
+        {
+            if (map.TryGetValue(token, out var value) && string.IsNullOrWhiteSpace(value) == false)
             {
                 return true;
             }
@@ -95,13 +126,15 @@ public sealed class LocalCompanySetupService : ICompanySetupService
             .ThenBy(item => item.Code)
             .ToListAsync(cancellationToken);
 
+        var fiscalCountry = scope.ServiceProvider.GetService<ISystemInformationService>()?.Country ?? FiscalCountry.Portugal;
         var fields = parameters
             .Where(item => HiddenTokens.Contains(item.Token) == false)
+            .Where(item => FiscalFeatures.IsPreferenceVisible(item.Token, fiscalCountry))
             .Select(item => new CompanySetupField
             {
                 Token = item.Token,
                 Label = PreferenceFieldLabel(item),
-                // Fresh DB: leave empty like GTK (except TAX_ENTITY / STOCK_CAPITAL defaults).
+                // Keep values already written (e.g. NIF/country from first entry); only default empty ones.
                 Value = DefaultFieldValue(item),
                 Required = item.Required
             })
@@ -136,13 +169,32 @@ public sealed class LocalCompanySetupService : ICompanySetupService
 
     public async Task<ListingSaveResult> SaveAsync(CompanySetupRequest request, CancellationToken cancellationToken = default)
     {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+
+        var result = await SaveAsync(database, request, cancellationToken);
+        if (result.Succeeded)
+        {
+            // Host composition may omit CompanyCurrency; never fail company save because of formatting cache.
+            AppComposition.Services?.GetService<CompanyCurrency>()?.Reload(database);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Writes the company on the caller's context, so a caller with an open transaction
+    /// (first entry) keeps it atomic. The caller reloads <see cref="CompanyCurrency"/> after commit.
+    /// </summary>
+    public async Task<ListingSaveResult> SaveAsync(
+        LogicPOSDbContext database,
+        CompanySetupRequest request,
+        CancellationToken cancellationToken = default)
+    {
         if (request.CountryId == Guid.Empty || request.CurrencyId == Guid.Empty)
         {
             return ListingSaveResult.Fail("Escolha o país e a moeda.");
         }
-
-        await using var scope = _scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
 
         var country = await database.Countries.AsNoTracking()
             .FirstOrDefaultAsync(item => item.Id == request.CountryId && item.IsDeleted == false, cancellationToken);
@@ -159,6 +211,15 @@ public sealed class LocalCompanySetupService : ICompanySetupService
         if (string.IsNullOrWhiteSpace(fiscal))
         {
             return ListingSaveResult.Fail("Indique o NIF da empresa.");
+        }
+
+        // U-12: Portuguese NIF check on company/issuer save (Core desktop path).
+        if (PortugueseNif.AppliesToCountry(country.Code2)
+            && PortugueseNif.IsValid(fiscal) == false)
+        {
+            return ListingSaveResult.Fail(
+                "Invalid Portuguese fiscal number (NIF).",
+                ListingSaveErrorCodes.InvalidFiscalNumberCode);
         }
 
         var values = new Dictionary<string, string>(request.Values, StringComparer.OrdinalIgnoreCase)
@@ -192,7 +253,6 @@ public sealed class LocalCompanySetupService : ICompanySetupService
         }
 
         await database.SaveChangesAsync(cancellationToken);
-        AppComposition.Services?.GetRequiredService<CompanyCurrency>().Reload(database);
         return ListingSaveResult.Ok(Guid.Empty, "Dados da empresa gravados.");
     }
 
@@ -247,6 +307,12 @@ public sealed class LocalCompanySetupService : ICompanySetupService
 
     private static string DefaultFieldValue(PreferenceParameter item)
     {
+        // Prefer what is already in the database (first entry writes COMPANY_FISCALNUMBER).
+        if (string.IsNullOrWhiteSpace(item.Value) == false)
+        {
+            return item.Value!;
+        }
+
         // GTK PosEditCompanyDetails defaults before the user fills / Demo.
         if (string.Equals(item.Token, "COMPANY_TAX_ENTITY", StringComparison.OrdinalIgnoreCase))
         {
@@ -255,7 +321,7 @@ public sealed class LocalCompanySetupService : ICompanySetupService
 
         if (string.Equals(item.Token, "COMPANY_STOCK_CAPITAL", StringComparison.OrdinalIgnoreCase))
         {
-            return string.IsNullOrWhiteSpace(item.Value) ? "1" : item.Value!;
+            return "1";
         }
 
         return string.Empty;

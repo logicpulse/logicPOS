@@ -4,8 +4,13 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using LogicPOS.App;
+using LogicPOS.App.Hardware;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Domain.Entities.Finance.Calculations;
@@ -30,24 +35,58 @@ public partial class ReceiptEmissionView : UserControl
     private string _loadedSearch = string.Empty;
     private CancellationTokenSource? _searchDelay;
     private decimal _net;
+    private bool _syncingSelection;
+    private bool _portrait;
+    private UiViewport _viewport;
+    private Panel? _receiptFiltersHome;
     private ListingLoad _load = null!;
 
     public ReceiptEmissionView()
     {
         InitializeComponent();
+        CultureDatePicker.Apply(PayDate);
+        EnglishUi.Apply(this);
         ListingFilters.EnableCustomerSearch(CustomerBox);
         _load = new ListingLoad(Busy);
-        ListingNotice.HideWhenEmpty(Notice);
+        DocumentListingRefresh.Attach(this, ReloadAsync,
+            () => _datesReady && _load.IsRunning == false && PaymentSelectionInUse() == false,
+            () => LoadCoreAsync(background: true));
+        ListingNotice.BindToast(Notice, this);
+        ListingNotice.BindToast(PayError, this);
         DocumentGrid.ItemsSource = _visible;
         TouchFields.Attach(this);
+        CardList.ItemsSource = _visible;
+        // No recycling: cards bake title/Tag from the row; recycled cells would show the wrong item.
+        CardList.ItemTemplate = new FuncDataTemplate<ReceiptGridRow>((item, _) =>
+            PortraitChrome.Card(
+                item.Number,
+                $"{item.DateText} · {item.Status}",
+                $"{item.CustomerName} · {item.TotalToPayText}",
+                item), false);
+        AttachedToVisualTree += (_, _) =>
+        {
+            RelayoutForViewport();
+            LayoutUpdated += OnReceiptLayoutUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnReceiptLayoutUpdated;
+        Period.PeriodChanged += (_, _) =>
+        {
+            if (_datesReady == false)
+            {
+                return;
+            }
+
+            _page = 1;
+            _ = LoadAsync();
+        };
     }
 
     public async Task ReloadAsync()
     {
         if (_datesReady == false)
         {
-            StartDate.SelectedDate = new DateTime(DateTime.Today.Year, 1, 1);
-            EndDate.SelectedDate = DateTime.Today;
+            var year = DefaultPeriods.Year(DateTime.Today);
+            Period.SetRange(year.Start, year.End);
             _datesReady = true;
         }
 
@@ -139,6 +178,91 @@ public partial class ReceiptEmissionView : UserControl
         }
     }
 
+    private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSelection)
+        {
+            return;
+        }
+
+        SyncPicksFromGridSelection();
+    }
+
+    internal void OnRowPicked()
+    {
+        if (_syncingSelection)
+        {
+            return;
+        }
+
+        SyncGridSelectionFromPicks();
+    }
+
+    private void SyncPicksFromGridSelection()
+    {
+        _syncingSelection = true;
+        ReceiptGridRow? rejected = null;
+        try
+        {
+            var selected = DocumentGrid.SelectedItems?.OfType<ReceiptGridRow>().ToHashSet() ?? [];
+            var rejectedRows = new List<ReceiptGridRow>();
+            foreach (var item in _visible)
+            {
+                if (selected.Contains(item) == false)
+                {
+                    item.ApplySelected(false);
+                }
+            }
+
+            foreach (var item in _visible)
+            {
+                if (selected.Contains(item) && item.ApplySelected(true) == false)
+                {
+                    rejectedRows.Add(item);
+                }
+            }
+
+            foreach (var item in rejectedRows)
+            {
+                DocumentGrid.SelectedItems?.Remove(item);
+            }
+
+            rejected = rejectedRows.FirstOrDefault();
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        RefreshSelection();
+        if (rejected is not null)
+        {
+            Allow(rejected);
+        }
+    }
+
+    private void SyncGridSelectionFromPicks()
+    {
+        _syncingSelection = true;
+        try
+        {
+            DocumentGrid.SelectedItems.Clear();
+            foreach (var item in _visible)
+            {
+                if (item.IsSelected)
+                {
+                    DocumentGrid.SelectedItems.Add(item);
+                }
+            }
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
+    private async void OnRefreshClick(object? sender, RoutedEventArgs e) => await ReloadAsync();
+
     private async void OnFilterClick(object? sender, RoutedEventArgs e)
     {
         _page = 1;
@@ -214,21 +338,28 @@ public partial class ReceiptEmissionView : UserControl
         Notice.Text = string.Empty;
         await EnsureCatalogAsync();
         _net = ReceiptSettlement.Net(selected);
+        var portugal = AppComposition.Services?.GetService<ISystemInformationService>()?.IsPortugal() == true;
+        var pay = ReceiptPayDefaults.For(portugal, _net, selected[0].CurrencyId, _catalog.Currencies);
+        ExchangeFields.IsVisible = ReceiptPayDefaults.ShowExchange(portugal);
         _filling = true;
         PaymentMethodBox.ItemsSource = _catalog.PaymentMethods;
-        PaymentMethodBox.SelectedItem = null;
+        var cash = ReceiptEmissionDefaults.Cash(_catalog.PaymentMethods);
+        PaymentMethodBox.SelectedItem = cash;
+        if (cash is null)
+        {
+            PayError.Text = ReceiptEmissionDefaults.CashUnavailable;
+        }
         CurrencyBox.ItemsSource = _catalog.Currencies;
-        var currency = _catalog.Currencies.FirstOrDefault(item => item.Id == selected[0].CurrencyId) ?? _catalog.Currencies.FirstOrDefault();
-        CurrencyBox.SelectedItem = currency;
-        var rate = currency is null || currency.ExchangeRate <= 0 ? 1m : currency.ExchangeRate;
-        ExchangeRate.Text = rate.ToString("0.00", CultureInfo.CurrentCulture);
-        TotalPaid.Text = (rate <= 0 ? _net : DocumentLineCalculator.FullCurrencyAmount(_net, rate)).ToString("0.00", CultureInfo.CurrentCulture);
-        PayDate.Text = DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        CurrencyBox.SelectedItem = pay.Currency;
+        ExchangeRate.Text = pay.Rate.ToString("0.00", CultureInfo.CurrentCulture);
+        TotalPaid.Text = pay.Delivered.ToString("0.00", CultureInfo.CurrentCulture);
+        PayDate.SelectedDate = DateTime.Today;
         PayNotes.Text = string.Empty;
         PayError.Text = string.Empty;
         _filling = false;
         ApplyAmounts();
         PayOverlay.IsVisible = true;
+        RelayoutForViewport();
     }
 
     private void OnPayCancelClick(object? sender, RoutedEventArgs e) => PayOverlay.IsVisible = false;
@@ -279,9 +410,10 @@ public partial class ReceiptEmissionView : UserControl
             }
 
             PayOverlay.IsVisible = false;
-            Notice.Text = result.Message;
+            DocumentListingRefresh.NotifyChanged(this);
             await LoadAsync();
-            if (string.IsNullOrWhiteSpace(result.PdfPath) == false && TopLevel.GetTopLevel(this) is IOfficeSurface office)
+            Notice.Text = result.Message;
+            if (string.IsNullOrWhiteSpace(result.PdfPath) == false && OfficeSurface.Find(this) is { } office)
             {
                 await office.ShowPdfAsync(result.PdfPath, "Recibo");
             }
@@ -301,7 +433,7 @@ public partial class ReceiptEmissionView : UserControl
         var selected = Selected().ToList();
         if (selected.Count != 1)
         {
-            Notice.Text = "Seleccione um documento para abrir.";
+            Notice.Text = "Selecione um documento para abrir.";
             return;
         }
 
@@ -331,19 +463,28 @@ public partial class ReceiptEmissionView : UserControl
         await OpenDocumentAsync(row);
     }
 
+    private async void OnRowPrintClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: ReceiptGridRow row })
+        {
+            return;
+        }
+
+        await PrintDocumentAsync(row);
+    }
+
     private async Task OpenDocumentAsync(ReceiptGridRow row)
     {
         try
         {
-            var documents = AppComposition.Services?.GetService<IPosDocumentService>();
-            var path = documents is null ? null : await documents.CreateA4FileAsync(row.Source.Id);
+            var path = await CreateDocumentPdfAsync(row.Source.Id);
             if (string.IsNullOrWhiteSpace(path))
             {
                 Notice.Text = "Não foi possível abrir o documento.";
                 return;
             }
 
-            if (TopLevel.GetTopLevel(this) is IOfficeSurface office)
+            if (OfficeSurface.Find(this) is { } office)
             {
                 await office.ShowPdfAsync(path, row.Number);
             }
@@ -352,6 +493,33 @@ public partial class ReceiptEmissionView : UserControl
         {
             Notice.Text = exception.Message;
         }
+    }
+
+    private async Task PrintDocumentAsync(ReceiptGridRow row)
+    {
+        await PrintUi.RunAsync(this, Busy, async () =>
+        {
+            var path = await CreateDocumentPdfAsync(row.Source.Id);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new InvalidOperationException("Não foi possível gerar o PDF.");
+            }
+
+            await Task.Run(() =>
+            {
+                if (PdfWindowsPrint.PrintOrOpen(path) == false)
+                {
+                    throw new InvalidOperationException("Não foi possível enviar o documento para a impressora.");
+                }
+            });
+        });
+        Notice.Text = string.Empty;
+    }
+
+    private static async Task<string?> CreateDocumentPdfAsync(Guid documentId)
+    {
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        return documents is null ? null : await documents.CreateA4FileAsync(documentId);
     }
 
     private void OnCurrencyChanged(object? sender, SelectionChangedEventArgs e)
@@ -369,7 +537,7 @@ public partial class ReceiptEmissionView : UserControl
 
     private void OnAmountChanged(object? sender, TextChangedEventArgs e) => ApplyAmounts();
 
-    private Task LoadAsync() => _load.RunAsync(LoadCoreAsync);
+    private Task LoadAsync() => _load.RunAsync(() => LoadCoreAsync());
 
     private void QueueSearch()
     {
@@ -399,10 +567,12 @@ public partial class ReceiptEmissionView : UserControl
         await LoadAsync();
     }
 
-    private async Task LoadCoreAsync()
+    private bool PaymentSelectionInUse() => PayOverlay.IsVisible || _visible.Any(row => row.IsSelected);
+
+    private async Task LoadCoreAsync(bool background = false)
     {
-        var start = StartDate.SelectedDate?.Date ?? new DateTime(DateTime.Today.Year, 1, 1);
-        var end = EndDate.SelectedDate?.Date ?? DateTime.Today;
+        var start = Period.Start;
+        var end = Period.End;
         if (start > end)
         {
             Notice.Text = "A data inicial não pode ser posterior à data final.";
@@ -414,43 +584,47 @@ public partial class ReceiptEmissionView : UserControl
         try
         {
             var service = AppComposition.Services?.GetService<IReceiptEmission>();
-            _rows.Clear();
             if (service is not null)
             {
                 var page = await service.ListAsync(start, end, _page, PageSize(), search, customerId: ListingFilters.CustomerId(CustomerBox));
-                if (generation != _loadGeneration)
+                if (generation != _loadGeneration || (background && PaymentSelectionInUse()))
                 {
                     return;
                 }
 
+                _rows.Clear();
                 _rows.AddRange(page.Items);
                 _page = Math.Max(1, page.Page);
                 _totalPages = Math.Max(1, page.TotalPages);
             }
 
             _loadedSearch = search ?? string.Empty;
-            Notice.Text = string.Empty;
+            if (background == false)
+            {
+                Notice.Text = string.Empty;
+            }
+
             ApplySearch();
         }
         catch (Exception exception)
         {
-            if (generation != _loadGeneration)
+            if (generation == _loadGeneration && background == false)
             {
-                return;
+                Notice.Text = exception.Message;
             }
-
-            Notice.Text = exception.Message;
         }
     }
 
     private void ApplySearch()
     {
+        _syncingSelection = true;
         _visible.Clear();
         foreach (var row in _rows)
         {
             _visible.Add(new ReceiptGridRow(row, this));
         }
 
+        _syncingSelection = false;
         PageLabel.Text = $"{_page} / {_totalPages}";
         RefreshSelection();
     }
@@ -505,7 +679,7 @@ public partial class ReceiptEmissionView : UserControl
     {
         if (selected.Count == 0)
         {
-            return "É necessário seleccionar pelo menos um documento.";
+            return "É necessário selecionar pelo menos um documento.";
         }
 
         if (selected.Any(item => item.IsDraft))
@@ -526,7 +700,7 @@ public partial class ReceiptEmissionView : UserControl
 
         if (ReceiptSettlement.Net(selected) < 0)
         {
-            return "O total das notas de crédito seleccionadas excede a dívida das faturas.";
+            return "O total das notas de crédito selecionadas excede a dívida das faturas.";
         }
 
         if (selected.Select(item => item.CustomerId).Distinct().Count() > 1)
@@ -567,18 +741,107 @@ public partial class ReceiptEmissionView : UserControl
 
         if (amount > _net)
         {
-            return "O valor do pagamento é superior ao total em dívida dos documentos seleccionados.";
+            return "O valor do pagamento é superior ao total em dívida dos documentos selecionados.";
         }
 
-        if (DateTime.TryParseExact(PayDate.Text?.Trim(), "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) == false)
+        if (PayDate.SelectedDate is null)
         {
-            return "Data inválida.";
+            return "Indique a data do pagamento.";
         }
 
         return null;
     }
 
     private static bool TryMoney(string? text, out decimal value) => MoneyFormat.TryParse(text, out value);
+
+    // -- Portrait layout --
+
+    private void OnReceiptLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+
+    private void RelayoutForViewport()
+    {
+        if (PortraitChrome.TryUpdate(this, ref _viewport, out _portrait) == false)
+        {
+            return;
+        }
+
+        MobileBar.IsVisible = _portrait;
+        DesktopTools.IsVisible = _portrait == false;
+        DocumentGrid.IsVisible = _portrait == false;
+        CardList.IsVisible = _portrait;
+        PortraitChrome.FitOverlay(PayFrame, this, 520, 560, lockHeight: false);
+        if (_portrait == false)
+        {
+            FilterSheet.IsVisible = false;
+            RestoreReceiptFilters();
+        }
+    }
+
+    private void OnMobileSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        SearchBox.Text = MobileSearchBox.Text;
+        OnSearchChanged(sender, e);
+    }
+
+    private void OnMobileFilterClick(object? sender, RoutedEventArgs e)
+    {
+        _receiptFiltersHome ??= ReceiptFilters.Parent as Panel;
+        if (ReceiptFilters.Parent is Panel parent)
+        {
+            parent.Children.Remove(ReceiptFilters);
+        }
+
+        if (FilterSheetHost.Children.Contains(ReceiptFilters) == false)
+        {
+            FilterSheetHost.Children.Add(ReceiptFilters);
+        }
+
+        FilterSheet.IsVisible = true;
+    }
+
+    private void OnMobileFilterApplyClick(object? sender, RoutedEventArgs e)
+    {
+        OnFilterClick(sender, e);
+        FilterSheet.IsVisible = false;
+        RestoreReceiptFilters();
+    }
+
+    private void OnMobileFilterCloseClick(object? sender, RoutedEventArgs e)
+    {
+        FilterSheet.IsVisible = false;
+        RestoreReceiptFilters();
+    }
+
+    private void RestoreReceiptFilters()
+    {
+        if (ReceiptFilters.Parent != FilterSheetHost)
+        {
+            return;
+        }
+
+        FilterSheetHost.Children.Remove(ReceiptFilters);
+        _receiptFiltersHome?.Children.Insert(0, ReceiptFilters);
+        DockPanel.SetDock(ReceiptFilters, Dock.Left);
+    }
+
+    private async void OnCardTapped(object? sender, TappedEventArgs e)
+    {
+        ReceiptGridRow? row = null;
+        if (e.Source is Visual visual)
+        {
+            // Prefer live container DataContext/Content over Tag (Tag is set at template build time).
+            row = visual.FindAncestorOfType<ListBoxItem>()?.Content as ReceiptGridRow
+                ?? visual.FindAncestorOfType<ListBoxItem>()?.DataContext as ReceiptGridRow
+                ?? visual.FindAncestorOfType<Border>()?.DataContext as ReceiptGridRow
+                ?? visual.FindAncestorOfType<Border>()?.Tag as ReceiptGridRow;
+        }
+
+        row ??= CardList.SelectedItem as ReceiptGridRow;
+        if (row is not null)
+        {
+            await OpenDocumentAsync(row);
+        }
+    }
 }
 
 public sealed class ReceiptGridRow : INotifyPropertyChanged
@@ -606,13 +869,13 @@ public sealed class ReceiptGridRow : INotifyPropertyChanged
 
     public string RelatedDocuments => Source.RelatedDocuments;
 
-    public string DateText => Source.CreatedAt.ToString("dd/MM/yyyy HH:mm", CultureInfo.CurrentCulture);
+    public string DateText => UiDateTimeFormat.FormatShortDateTime(Source.CreatedAt);
 
-    public string TotalFinalText => Source.TotalFinal.ToString("0.00", CultureInfo.CurrentCulture);
+    public string TotalFinalText => DocumentMoneyTotal.FormatFixed(Source.TotalFinal, CultureInfo.CurrentCulture);
 
-    public string TotalPaidText => Source.TotalPaid.ToString("0.00", CultureInfo.CurrentCulture);
+    public string TotalPaidText => DocumentMoneyTotal.FormatFixed(Source.TotalPaid, CultureInfo.CurrentCulture);
 
-    public string TotalToPayText => Source.TotalToPay.ToString("0.00", CultureInfo.CurrentCulture);
+    public string TotalToPayText => DocumentMoneyTotal.FormatFixed(Source.TotalToPay, CultureInfo.CurrentCulture);
 
     public bool IsSelected
     {
@@ -633,7 +896,26 @@ public sealed class ReceiptGridRow : INotifyPropertyChanged
             _selected = value;
             OnPropertyChanged();
             _owner.RefreshSelection();
+            _owner.OnRowPicked();
         }
+    }
+
+    public bool ApplySelected(bool selected)
+    {
+        if (selected && _selected == false && _owner.Allow(this) == false)
+        {
+            OnPropertyChanged(nameof(IsSelected));
+            return false;
+        }
+
+        if (_selected == selected)
+        {
+            return true;
+        }
+
+        _selected = selected;
+        OnPropertyChanged(nameof(IsSelected));
+        return true;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null)

@@ -3,12 +3,14 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
+using LogicPOS.App;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,7 +41,7 @@ public partial class StockManagementView : UserControl
 
     private readonly List<object> _rows = [];
     private ListingLoad _load = null!;
-    private StockTab _tab = StockTab.Articles;
+    private StockTab _tab = StockTab.History;
     private EditorMode _editor = EditorMode.None;
     private int _page = 1;
     private const int PageSize = 50;
@@ -50,7 +52,12 @@ public partial class StockManagementView : UserControl
     private TextBox? _documentBox;
     private TextBox? _notesBox;
     private TextBlock? _attachLabel;
+    private TextBlock? _attachHint;
     private StackPanel? _linesHost;
+    private TextBlock? _linesCountBadge;
+    private StackPanel? _linesEmpty;
+    private readonly List<CommittedMovementLine> _committedLines = [];
+    private IReadOnlyList<StockLocationOption> _draftLocations = [];
     private TextBox? _quantityBox;
     private TextBox? _priceBox;
     private TextBox? _minimumBox;
@@ -64,6 +71,7 @@ public partial class StockManagementView : UserControl
     private readonly List<MovementLineControls> _lineControls = [];
     private readonly List<AutoCompleteBox> _childBoxes = [];
     private readonly HashSet<Guid> _labelIds = [];
+    private bool _syncingSelection;
     private ComboBox? _saleDocumentBox;
     private CalendarDatePicker? _saleDateBox;
     private decimal _editPrice;
@@ -71,24 +79,65 @@ public partial class StockManagementView : UserControl
     private bool _moduleChecked;
     private bool _simpleOnly;
     private bool _filtersLoaded;
+    private bool _relayouting;
+    private bool _applyingPeriod;
     private bool _printLabels = true;
+    private bool _portrait;
+    private UiViewport _viewport;
+    private Panel? _stockFiltersHome;
 
     private sealed class MovementLineControls
     {
         public required AutoCompleteBox Article { get; init; }
         public required TextBox Quantity { get; init; }
         public required TextBox Price { get; init; }
-        public required TextBox Serial { get; init; }
+        public required StackPanel SerialHost { get; init; }
+        public List<TextBox> Serials { get; } = new();
+        /// <summary>Survives quantity edits so typed serials are not wiped while rebuilding boxes.</summary>
+        public List<string> SerialValues { get; } = new();
         public required ComboBox Location { get; init; }
+    }
+
+    private sealed class CommittedMovementLine
+    {
+        public required Guid ArticleId { get; init; }
+        public required string ArticleLabel { get; init; }
+        public required decimal Quantity { get; init; }
+        public required decimal Price { get; init; }
+        public required IReadOnlyList<string> Serials { get; init; }
+        public Guid? WarehouseLocationId { get; init; }
+        public required string LocationLabel { get; init; }
     }
 
     public StockManagementView()
     {
         InitializeComponent();
+        EnglishUi.Apply(this);
+        Grid.SelectionChanged += OnGridSelectionChanged;
         _load = new ListingLoad(Busy);
-        ListingNotice.HideWhenEmpty(Notice);
-        StartDate.SelectedDate = DateTime.Today.AddMonths(-1);
-        EndDate.SelectedDate = DateTime.Today;
+        ListingNotice.BindToast(Notice, this, skipProgress: true);
+        ListingNotice.BindToast(EditorNotice, this);
+        var period = DefaultPeriods.MonthThroughToday(DateTime.Today);
+        Period.SetRange(period.Start, period.End);
+        Period.PeriodChanged += (_, _) =>
+        {
+            // A date refresh can raise this again before the handler returns.
+            // Ignore only that synchronous re-entry; a later edit still reloads.
+            if (Period.IsVisible == false || _applyingPeriod)
+            {
+                return;
+            }
+
+            _applyingPeriod = true;
+            try
+            {
+                _ = LoadAsync(resetPage: true);
+            }
+            finally
+            {
+                _applyingPeriod = false;
+            }
+        };
         ApplyToolbar();
         TouchFields.Attach(this);
         EditorOverlay.PropertyChanged += (_, args) =>
@@ -98,6 +147,14 @@ public partial class StockManagementView : UserControl
                 TouchFields.Attach(EditorHost);
             }
         };
+        // No recycling: cards bake title/Tag from the row; recycled cells would show the wrong item.
+        CardList.ItemTemplate = new FuncDataTemplate<object>((row, _) => BuildStockCard(row), false);
+        AttachedToVisualTree += (_, _) =>
+        {
+            RelayoutForViewport();
+            LayoutUpdated += OnStockLayoutUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnStockLayoutUpdated;
     }
 
     public async Task ReloadAsync()
@@ -137,28 +194,28 @@ public partial class StockManagementView : UserControl
                 {
                     var page = await service.GetArticlesAsync(request);
                     _rows.AddRange(page.Items);
-                    CountLabel.Text = $"{page.TotalCount} artigo(s) · página {page.Page}/{page.TotalPages}";
+                    CountLabel.Text = $"{page.TotalCount} artigo(s) — página {page.Page}/{page.TotalPages}";
                     break;
                 }
                 case StockTab.Movements:
                 {
                     var page = await service.GetMovementsAsync(request);
                     _rows.AddRange(page.Items);
-                    CountLabel.Text = $"{page.TotalCount} movimento(s) · página {page.Page}/{page.TotalPages}";
+                    CountLabel.Text = $"{page.TotalCount} movimento(s) — página {page.Page}/{page.TotalPages}";
                     break;
                 }
                 case StockTab.History:
                 {
                     var page = await service.GetHistoryAsync(request);
                     _rows.AddRange(page.Items);
-                    CountLabel.Text = $"{page.TotalCount} série(s) · página {page.Page}/{page.TotalPages}";
+                    CountLabel.Text = $"{page.TotalCount} série(s) — página {page.Page}/{page.TotalPages}";
                     break;
                 }
                 case StockTab.Warehouse:
                 {
                     var page = await service.GetWarehouseArticlesAsync(request);
                     _rows.AddRange(page.Items);
-                    CountLabel.Text = $"{page.TotalCount} posição(ões) · página {page.Page}/{page.TotalPages}";
+                    CountLabel.Text = $"{page.TotalCount} posição(ões) — página {page.Page}/{page.TotalPages}";
                     break;
                 }
             }
@@ -174,8 +231,8 @@ public partial class StockManagementView : UserControl
         Page = _page,
         PageSize = PageSize,
         Search = string.IsNullOrWhiteSpace(SearchBox.Text) ? null : SearchBox.Text.Trim(),
-        StartDate = _tab is StockTab.Movements or StockTab.History ? StartDate.SelectedDate?.Date : null,
-        EndDate = _tab is StockTab.Movements or StockTab.History ? EndDate.SelectedDate?.Date : null,
+        StartDate = _tab is StockTab.Movements or StockTab.History ? Period.StartDate : null,
+        EndDate = _tab is StockTab.Movements or StockTab.History ? Period.EndDate : null,
         ArticleId = ListingFilters.SelectedLookup(FilterArticle)?.Id,
         CustomerId = _tab == StockTab.Movements ? SelectedFilterId(FilterCustomer) : null
     };
@@ -223,7 +280,7 @@ public partial class StockManagementView : UserControl
                 AddText("Warehouse", "Armazém", 130);
                 AddText("Location", "Localização", 130);
                 AddText("UpdatedAt", "Atualizado em", 150);
-                AddEditAction();
+                AddEditArticleAction();
                 AddDeleteAction();
                 break;
             case StockTab.Warehouse:
@@ -237,32 +294,42 @@ public partial class StockManagementView : UserControl
                 break;
         }
 
+        var page = _rows.ToList();
+        _syncingSelection = true;
         Grid.ItemsSource = null;
-        Grid.ItemsSource = _rows.ToList();
+        Grid.ItemsSource = page;
+        CardList.ItemsSource = page;
+        _syncingSelection = false;
+        if (_tab == StockTab.History)
+        {
+            SyncGridSelectionFromLabels();
+        }
     }
 
     private void AddText(string binding, string header, double minWidth, bool star = false)
     {
+        // Header TextBlock: ellipsis when narrow + tooltip with the full title on hover.
+        var headerBlock = new TextBlock
+        {
+            Text = header,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap
+        };
+        ToolTip.SetTip(headerBlock, header);
         Grid.Columns.Add(new DataGridTextColumn
         {
-            Header = header,
-            Binding = new Binding(binding)
-            {
-                StringFormat = binding is "Quantity" or "Price" or "TotalStock" or "MinimumStock" or "PurchasePrice"
-                    ? "{0:N3}"
-                    : binding is "Date" or "PurchaseDate"
-                        ? "{0:dd/MM/yyyy}"
-                        : binding == "UpdatedAt"
-                            ? "{0:dd/MM/yyyy HH:mm}"
-                            : null
-            },
-            MinWidth = minWidth,
-            MaxWidth = star ? double.PositiveInfinity : Math.Max(minWidth + 80, 280),
+            Header = headerBlock,
+            Binding = StockGridColumnBinding.Create(binding),
+            MinWidth = Math.Max(minWidth, EstimateHeaderWidth(header)),
+            MaxWidth = star ? double.PositiveInfinity : Math.Max(minWidth + 120, 320),
             Width = star
                 ? new DataGridLength(1, DataGridLengthUnitType.Star)
                 : new DataGridLength(1, DataGridLengthUnitType.Auto)
         });
     }
+
+    private static double EstimateHeaderWidth(string header)
+        => Math.Max(96, (header?.Length ?? 0) * 8 + 28);
 
     private void AddEditAction()
     {
@@ -271,7 +338,7 @@ public partial class StockManagementView : UserControl
             "Editar",
             row =>
             {
-                Grid.SelectedItem = row;
+                SelectRowWithoutLabelSync(row);
                 if (_tab == StockTab.Warehouse)
                 {
                     OnChangeLocationClick(null, new RoutedEventArgs());
@@ -283,6 +350,46 @@ public partial class StockManagementView : UserControl
             row => row is StockMovementRow movement ? movement.CanEdit : true));
     }
 
+    private void AddEditArticleAction()
+    {
+        Grid.Columns.Add(ActionColumn(
+            "avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg",
+            "Editar artigo",
+            row =>
+            {
+                SelectRowWithoutLabelSync(row);
+                if (row is StockHistoryRow history)
+                {
+                    _ = OpenHistoryArticleAsync(history);
+                }
+            },
+            row => row is StockHistoryRow history && history.ArticleId != Guid.Empty));
+    }
+
+    private async Task OpenHistoryArticleAsync(StockHistoryRow history)
+    {
+        if (history.ArticleId == Guid.Empty)
+        {
+            Notice.Text = "Esta linha não tem artigo associado.";
+            return;
+        }
+
+        if (this.FindAncestorOfType<BackOfficeWindow>() is not BackOfficeWindow office)
+        {
+            Notice.Text = "Não foi possível abrir o artigo.";
+            return;
+        }
+
+        try
+        {
+            await office.EditEntityAsync("Artigos", history.ArticleId, returnToStock: true);
+        }
+        catch (Exception exception)
+        {
+            Fail(exception.Message);
+        }
+    }
+
     private void AddDeleteAction()
     {
         Grid.Columns.Add(ActionColumn(
@@ -290,7 +397,7 @@ public partial class StockManagementView : UserControl
             "Apagar",
             row =>
             {
-                Grid.SelectedItem = row;
+                SelectRowWithoutLabelSync(row);
                 OnDeleteClick(null, new RoutedEventArgs());
             },
             _ => true));
@@ -306,6 +413,7 @@ public partial class StockManagementView : UserControl
             MinWidth = 36,
             MaxWidth = 36,
             Width = new DataGridLength(36),
+            // No recycling: recycled cells would keep the previous row in the click closure.
             CellTemplate = new FuncDataTemplate<object>((row, _) =>
             {
                 var button = new Button
@@ -319,9 +427,18 @@ public partial class StockManagementView : UserControl
                     Classes = { "bo_doc_row_icon" },
                     Path = icon
                 };
-                button.Click += (_, _) => click(row);
+                button.Click += (_, _) =>
+                {
+                    var current = button.DataContext
+                        ?? button.FindAncestorOfType<DataGridRow>()?.DataContext
+                        ?? row;
+                    if (current is not null)
+                    {
+                        click(current);
+                    }
+                };
                 return button;
-            }, true)
+            }, false)
         };
     }
 
@@ -335,6 +452,7 @@ public partial class StockManagementView : UserControl
             MinWidth = 36,
             MaxWidth = 36,
             Width = new DataGridLength(36),
+            // supportsRecycling must stay false: recycled checkboxes kept the previous row Id in the click handler.
             CellTemplate = new FuncDataTemplate<object>((row, _) =>
             {
                 if (row is not StockHistoryRow history)
@@ -349,18 +467,132 @@ public partial class StockManagementView : UserControl
                 };
                 box.IsCheckedChanged += (_, _) =>
                 {
-                    if (box.IsChecked == true)
+                    if (_syncingSelection)
                     {
-                        _labelIds.Add(history.Id);
+                        return;
+                    }
+
+                    // Prefer live DataContext — row containers can be rebound after scroll.
+                    var id = Guid.Empty;
+                    if (box.DataContext is StockHistoryRow bound)
+                    {
+                        id = bound.Id;
+                    }
+                    else if (box.FindAncestorOfType<DataGridRow>()?.DataContext is StockHistoryRow live)
+                    {
+                        id = live.Id;
                     }
                     else
                     {
-                        _labelIds.Remove(history.Id);
+                        id = history.Id;
                     }
+
+                    if (id == Guid.Empty)
+                    {
+                        return;
+                    }
+
+                    if (box.IsChecked == true)
+                    {
+                        _labelIds.Add(id);
+                    }
+                    else
+                    {
+                        _labelIds.Remove(id);
+                    }
+
+                    SyncGridSelectionFromLabels();
                 };
                 return box;
-            }, true)
+            }, false)
         });
+    }
+
+    private void OnGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingSelection || _tab != StockTab.History)
+        {
+            return;
+        }
+
+        SyncLabelsFromGridSelection();
+    }
+
+    private void SelectRowWithoutLabelSync(object row)
+    {
+        _syncingSelection = true;
+        try
+        {
+            Grid.SelectedItem = row;
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
+    private void SyncLabelsFromGridSelection()
+    {
+        _syncingSelection = true;
+        try
+        {
+            var visible = _rows.OfType<StockHistoryRow>().Select(row => row.Id).ToHashSet();
+            var selected = Grid.SelectedItems?.OfType<StockHistoryRow>().Select(row => row.Id).ToHashSet() ?? [];
+            foreach (var id in visible)
+            {
+                _labelIds.Remove(id);
+            }
+
+            foreach (var id in selected)
+            {
+                _labelIds.Add(id);
+            }
+
+            ApplyLabelChecks();
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
+    private void SyncGridSelectionFromLabels()
+    {
+        _syncingSelection = true;
+        try
+        {
+            Grid.SelectedItems.Clear();
+            foreach (var row in _rows.OfType<StockHistoryRow>())
+            {
+                if (_labelIds.Contains(row.Id))
+                {
+                    Grid.SelectedItems.Add(row);
+                }
+            }
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+    }
+
+    private void ApplyLabelChecks()
+    {
+        foreach (var row in Grid.GetVisualDescendants().OfType<DataGridRow>())
+        {
+            if (row.DataContext is not StockHistoryRow history)
+            {
+                continue;
+            }
+
+            var box = row.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault();
+            if (box is null || box.IsChecked == _labelIds.Contains(history.Id))
+            {
+                continue;
+            }
+
+            box.IsChecked = _labelIds.Contains(history.Id);
+        }
     }
 
     private void ApplyToolbar()
@@ -377,14 +609,13 @@ public partial class StockManagementView : UserControl
             BtnBarcode.IsVisible = false;
             BtnLocation.IsVisible = false;
             BtnExchange.IsVisible = false;
-            StartDateField.IsVisible = false;
-            EndDateField.IsVisible = false;
+            Period.IsVisible = false;
             ArticleFilterField.IsVisible = false;
             CustomerFilterField.IsVisible = false;
             return;
         }
 
-        BtnInsert.IsVisible = _tab is StockTab.Movements or StockTab.Warehouse;
+        BtnInsert.IsVisible = _tab is StockTab.History or StockTab.Movements or StockTab.Warehouse;
         BtnEdit.IsVisible = _tab is StockTab.Articles or StockTab.Movements or StockTab.History;
         BtnDelete.IsVisible = _tab is StockTab.Movements or StockTab.History;
         BtnOrigin.IsVisible = _tab is StockTab.Movements or StockTab.History;
@@ -393,10 +624,7 @@ public partial class StockManagementView : UserControl
         BtnLocation.IsVisible = _tab is StockTab.History or StockTab.Warehouse;
         BtnExchange.IsVisible = _tab == StockTab.History;
         var showDates = _tab is StockTab.Movements or StockTab.History;
-        StartDateField.IsVisible = showDates;
-        EndDateField.IsVisible = showDates;
-        StartDate.IsVisible = showDates;
-        EndDate.IsVisible = showDates;
+        Period.IsVisible = showDates;
         ArticleFilterField.IsVisible = _tab == StockTab.Movements;
         CustomerFilterField.IsVisible = _tab == StockTab.Movements;
     }
@@ -455,7 +683,7 @@ public partial class StockManagementView : UserControl
 
     private async void OnInsertClick(object? sender, RoutedEventArgs e)
     {
-        if (_tab == StockTab.Movements)
+        if (_tab is StockTab.History or StockTab.Movements)
         {
             await OpenCreateMovementAsync();
             return;
@@ -467,12 +695,40 @@ public partial class StockManagementView : UserControl
         }
     }
 
+    private void OnGridDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual visual && visual.FindAncestorOfType<Button>() is not null)
+        {
+            return;
+        }
+
+        var row = (e.Source as Visual)?.FindAncestorOfType<DataGridRow>()?.DataContext
+            ?? Grid.SelectedItem;
+        if (row is null)
+        {
+            return;
+        }
+
+        // Same path as the row pencil: warehouse → location; other tabs → toolbar Edit.
+        SelectRowWithoutLabelSync(row);
+        if (_tab == StockTab.Warehouse)
+        {
+            OnChangeLocationClick(null, new RoutedEventArgs());
+            return;
+        }
+
+        if (_tab is StockTab.Articles or StockTab.Movements or StockTab.History)
+        {
+            OnEditClick(null, new RoutedEventArgs());
+        }
+    }
+
     private async void OnEditClick(object? sender, RoutedEventArgs e)
     {
         switch (_tab)
         {
             case StockTab.Articles when SelectedArticle() is { } article:
-                OpenAdjustArticle(article);
+                await OpenFullArticleAsync(article);
                 break;
             case StockTab.Movements when SelectedMovement() is { } movement:
                 if (movement.CanEdit == false)
@@ -679,7 +935,8 @@ public partial class StockManagementView : UserControl
                 return;
             }
 
-            await ShowPdfAsync(path, number);
+            var documentId = await service.ResolveSaleDocumentIdAsync(number);
+            await ShowPdfAsync(path, number, documentId);
         }
         catch (Exception exception)
         {
@@ -704,20 +961,20 @@ public partial class StockManagementView : UserControl
 
         try
         {
-            var path = await service.GenerateBarcodeLabelsAsync(ids);
-            if (string.IsNullOrWhiteSpace(path))
+            var result = await service.GenerateBarcodeLabelsAsync(ids);
+            if (result is null || string.IsNullOrWhiteSpace(result.Path))
             {
                 Fail("Não foi possível gerar a etiqueta.");
                 return;
             }
 
-            if (path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            if (result.Path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             {
-                await ShowPdfAsync(path, "Etiqueta");
+                await ShowPdfAsync(result.Path, "Etiqueta", preferredPrinter: result.PreferredPrinter, barcode: result);
             }
             else
             {
-                Notice.Text = $"Etiqueta gerada: {path}";
+                Notice.Text = $"Etiqueta gerada: {result.Path}";
             }
         }
         catch (Exception exception)
@@ -775,7 +1032,8 @@ public partial class StockManagementView : UserControl
         _editor = EditorMode.ChangeLocation;
         _editId = warehouseArticleId;
         EditorTitle.Text = "Alterar localização do artigo";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyEdit(EditorTitleIcon);
+        ResetEditorShell();
         if (_tab == StockTab.History && SelectedHistory() is { } historyRow)
         {
             EditorHost.Children.Add(ReadOnly("Artigo", historyRow.Article));
@@ -828,7 +1086,8 @@ public partial class StockManagementView : UserControl
         _editor = EditorMode.Exchange;
         _editId = history.WarehouseArticleId;
         EditorTitle.Text = "Trocar artigo único";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyEdit(EditorTitleIcon);
+        ResetEditorShell();
         _exchangeBox = new AutoCompleteBox { ItemsSource = available, Classes = { "bo_entity_input" } };
         ListingFilters.EnableLookupSearch(_exchangeBox);
         _exchangeBox.PlaceholderText = "Número de série";
@@ -847,10 +1106,12 @@ public partial class StockManagementView : UserControl
 
         var suppliers = await service.LookupSuppliersAsync();
         var articles = await service.LookupArticlesAsync();
+        var listing = AppComposition.Services?.GetService<IBackOfficeListingService>();
+        _stockGroups = listing is null ? [] : await listing.LookupAsync("Subfamílias");
         var locations = await service.GetLocationsAsync();
         if (suppliers.Count == 0)
         {
-            Notice.Text = "Não há fornecedores para o movimento.";
+            Notice.Text = "Não há fornecedores. Crie um cliente marcado como fornecedor em Clientes e volte a tentar.";
             return;
         }
 
@@ -864,34 +1125,122 @@ public partial class StockManagementView : UserControl
         _editId = null;
         _attachedPdf = null;
         EditorTitle.Text = "Inserir movimento de stock";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyCreate(EditorTitleIcon);
+        ResetEditorShell(split: true);
         _lineControls.Clear();
+        _committedLines.Clear();
+        _draftLocations = locations;
 
         _supplierBox = SupplierSearch(suppliers, null);
-        _dateBox = new CalendarDatePicker { SelectedDate = DateTime.Today };
+        _supplierBox.PlaceholderText = "Selecione o fornecedor...";
+        _dateBox = CultureDatePicker.Create(DateTime.Today);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", string.Empty, out var documentField);
-        _documentBox.PlaceholderText = "Número do documento do fornecedor";
-        _notesBox = Field("Notas", string.Empty, out var notesField);
-        _attachLabel = new TextBlock { Text = "Sem anexo", Classes = { "bo_entity_notice" } };
-        var attachButton = UploadButton();
-        var addLine = new Button { Content = "Adicionar linha", Classes = { "bo_listing_columns" } };
-        addLine.Click += (_, _) => AddMovementLine(articles, locations);
-
-        EditorHost.Children.Add(Label("Fornecedor"));
-        EditorHost.Children.Add(_supplierBox);
-        EditorHost.Children.Add(Label("Data"));
-        EditorHost.Children.Add(_dateBox);
+        _documentBox.PlaceholderText = "Número do documento do fornecedor...";
+        _notesBox = new TextBox
+        {
+            Text = string.Empty,
+            PlaceholderText = "Observações do movimento...",
+            AcceptsReturn = true,
+            MinHeight = 96,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Classes = { "bo_entity_input" }
+        };
         _dateBox.SelectedDate = DateTime.Today;
         EditorNotice.Text = string.Empty;
-        EditorHost.Children.Add(documentField);
-        EditorHost.Children.Add(notesField);
-        EditorHost.Children.Add(attachButton);
-        EditorHost.Children.Add(_attachLabel);
-        EditorHost.Children.Add(addLine);
-        _linesHost = new StackPanel { Spacing = 8, Classes = { "bo_stock_lines" } };
-        EditorHost.Children.Add(_linesHost);
-        AddMovementLine(articles, locations);
+
+        var dadosTop = new StackPanel { Classes = { "bo_stock_card_body" } };
+        dadosTop.Children.Add(Label("Fornecedor"));
+        dadosTop.Children.Add(_supplierBox);
+        dadosTop.Children.Add(Label("Data"));
+        dadosTop.Children.Add(_dateBox);
+        dadosTop.Children.Add(documentField);
+        var notesLabel = Label("Notas");
+        var notesBlock = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(notesLabel, Dock.Top);
+        notesBlock.Children.Add(notesLabel);
+        notesBlock.Children.Add(_notesBox);
+        var dadosBody = new DockPanel();
+        DockPanel.SetDock(dadosTop, Dock.Top);
+        dadosBody.Children.Add(dadosTop);
+        dadosBody.Children.Add(notesBlock);
+
+        var dadosCard = StockCard(
+            "Dados do movimento",
+            "avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png",
+            dadosBody,
+            stretch: true);
+        var anexosCard = StockCard(
+            "Anexos",
+            "avares://LogicPOS.App/Assets/Images/Listing/botao_importar_b.svg",
+            BuildAttachmentDropzone(stretch: true),
+            stretch: true);
+
+        var left = new Avalonia.Controls.Grid
+        {
+            Classes = { "bo_stock_editor_col" },
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        left.RowDefinitions.Add(new RowDefinition(new GridLength(1.35, GridUnitType.Star)));
+        left.RowDefinitions.Add(new RowDefinition(new GridLength(1, GridUnitType.Star)));
+        Avalonia.Controls.Grid.SetRow(dadosCard, 0);
+        Avalonia.Controls.Grid.SetRow(anexosCard, 1);
+        left.Children.Add(dadosCard);
+        left.Children.Add(anexosCard);
+
+        var composer = BuildDraftComposer(articles, locations);
+        _linesHost = new StackPanel { Classes = { "bo_stock_lines" } };
+        _linesCountBadge = new TextBlock { Text = "0 itens", Classes = { "bo_stock_card_badge" } };
+        _linesEmpty = new StackPanel { Classes = { "bo_stock_empty" } };
+        _linesEmpty.Children.Add(new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+        {
+            Classes = { "bo_stock_card_icon" },
+            Path = "avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_gestao_stocks.svg",
+            Width = 40,
+            Height = 40,
+            Opacity = 0.45
+        });
+        _linesEmpty.Children.Add(new TextBlock
+        {
+            Text = "Ainda não adicionou artigos. Selecione um artigo e clique em Adicionar.",
+            Classes = { "bo_stock_empty_text" }
+        });
+        var linesBody = new DockPanel();
+        linesBody.Children.Add(_linesEmpty);
+        linesBody.Children.Add(_linesHost);
+        var linesCard = StockCard(
+            "Linhas do movimento",
+            "avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_gestao_stocks.svg",
+            linesBody,
+            _linesCountBadge,
+            stretch: true);
+
+        var right = new Avalonia.Controls.Grid
+        {
+            Classes = { "bo_stock_editor_col" },
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        right.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+        Avalonia.Controls.Grid.SetRow(composer, 0);
+        Avalonia.Controls.Grid.SetRow(linesCard, 1);
+        right.Children.Add(composer);
+        right.Children.Add(linesCard);
+
+        var split = new Avalonia.Controls.Grid
+        {
+            Classes = { "bo_stock_editor_split_grid" },
+            MinHeight = 520
+        };
+        split.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1.1, GridUnitType.Star)));
+        split.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1.6, GridUnitType.Star)));
+        Avalonia.Controls.Grid.SetColumn(left, 0);
+        Avalonia.Controls.Grid.SetColumn(right, 1);
+        split.Children.Add(left);
+        split.Children.Add(right);
+        EditorHost.Children.Add(split);
+        RefreshCommittedLinesUi();
         EditorOverlay.IsVisible = true;
     }
 
@@ -908,9 +1257,10 @@ public partial class StockManagementView : UserControl
         _editId = movement.Id;
         _attachedPdf = null;
         EditorTitle.Text = "Editar movimento";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyEdit(EditorTitleIcon);
+        ResetEditorShell();
         _supplierBox = SupplierSearch(suppliers, suppliers.FirstOrDefault(item => item.Id == movement.CustomerId));
-        _dateBox = new CalendarDatePicker { SelectedDate = movement.Date };
+        _dateBox = CultureDatePicker.Create(movement.Date);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", movement.DocumentNumber, out var documentField);
         _quantityBox = Field("Quantidade", FormDecimal.Format(movement.Quantity), out var quantityField, FormDecimal.QuantityRule);
@@ -935,12 +1285,31 @@ public partial class StockManagementView : UserControl
         EditorOverlay.IsVisible = true;
     }
 
+    private async Task OpenFullArticleAsync(StockArticleRow article)
+    {
+        if (this.FindAncestorOfType<BackOfficeWindow>() is not BackOfficeWindow office)
+        {
+            OpenAdjustArticle(article);
+            return;
+        }
+
+        try
+        {
+            await office.EditEntityAsync("Artigos", article.Id, returnToStock: true);
+        }
+        catch (Exception exception)
+        {
+            Fail(exception.Message);
+        }
+    }
+
     private void OpenAdjustArticle(StockArticleRow article)
     {
         _editor = EditorMode.AdjustArticle;
         _editId = article.Id;
         EditorTitle.Text = $"Stock - {article.Designation}";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyEdit(EditorTitleIcon);
+        ResetEditorShell();
         _totalBox = Field("Total stock", FormDecimal.Format(article.TotalStock), out var totalField, FormDecimal.QuantityRule);
         _minimumBox = Field("Stock mínimo", FormDecimal.Format(article.MinimumStock), out var minimumField, FormDecimal.QuantityRule);
         EditorHost.Children.Add(totalField);
@@ -977,7 +1346,8 @@ public partial class StockManagementView : UserControl
         _editLocationId = history.WarehouseLocationId;
         _childBoxes.Clear();
         EditorTitle.Text = "Editar Artigo Único";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyEdit(EditorTitleIcon);
+        ResetEditorShell();
         EditorHost.Children.Add(ReadOnly("Artigo", history.Article));
         EditorHost.Children.Add(ReadOnly("Estado", history.Status));
         EditorHost.Children.Add(ReadOnly("Armazém", history.Warehouse));
@@ -1031,7 +1401,8 @@ public partial class StockManagementView : UserControl
                 PlaceholderText = documents.Count > 0 ? "Selecione o documento de venda…" : "Sem documentos de venda",
                 Classes = { "bo_entity_input" }
             };
-            _saleDateBox = new CalendarDatePicker { SelectedDate = DateTime.Today, Classes = { "bo_doc_date" } };
+            _saleDateBox = CultureDatePicker.Create(DateTime.Today);
+            _saleDateBox.Classes.Add("bo_doc_date");
             // bo_listing_icon_button is 32x32 (icon-only) and truncates labels to "Reg." — use text action.
             var sell = new Button { Content = "Registar saída", Classes = { "bo_doc_action" } };
             ToolTip.SetTip(sell, "Associa este número de série a um documento de venda e marca-o como vendido.");
@@ -1067,6 +1438,8 @@ public partial class StockManagementView : UserControl
         }
 
         var articles = await service.LookupArticlesAsync();
+        var listing = AppComposition.Services?.GetService<IBackOfficeListingService>();
+        _stockGroups = listing is null ? [] : await listing.LookupAsync("Subfamílias");
         var locations = await service.GetLocationsAsync();
         var suppliers = await service.LookupSuppliersAsync();
         if (articles.Count == 0 || locations.Count == 0)
@@ -1079,7 +1452,8 @@ public partial class StockManagementView : UserControl
         _editId = null;
         _attachedPdf = null;
         EditorTitle.Text = "Gestão de Armazéns";
-        EditorHost.Children.Clear();
+        DialogTitleIcons.ApplyCreate(EditorTitleIcon);
+        ResetEditorShell();
         _articleBox = new AutoCompleteBox { ItemsSource = articles, Classes = { "bo_entity_input" } };
         ListingFilters.EnableLookupSearch(_articleBox);
         _serialBox = Field("Número de série", string.Empty, out var serialField);
@@ -1091,12 +1465,13 @@ public partial class StockManagementView : UserControl
         _locationBox.Classes.Add("bo_entity_input");
         _quantityBox = Field("Quantidade", "1", out var quantityField);
         _supplierBox = SupplierSearch(suppliers, null);
-        _dateBox = new CalendarDatePicker { SelectedDate = DateTime.Today };
+        _dateBox = CultureDatePicker.Create(DateTime.Today);
         _dateBox.Classes.Add("bo_doc_date");
         _documentBox = Field("Documento", string.Empty, out var documentField);
         _documentBox.PlaceholderText = "Número do documento do fornecedor";
 
         EditorHost.Children.Add(Label("Artigo"));
+        EditorHost.Children.Add(StockGroupFilter(_articleBox, articles));
         EditorHost.Children.Add(_articleBox);
         EditorHost.Children.Add(serialField);
         EditorHost.Children.Add(Label("Localização"));
@@ -1114,47 +1489,479 @@ public partial class StockManagementView : UserControl
         EditorOverlay.IsVisible = true;
     }
 
-    private void AddMovementLine(IReadOnlyList<LookupOption> articles, IReadOnlyList<StockLocationOption> locations)
+    private IReadOnlyList<LookupOption> _stockGroups = [];
+    private ArticleSubfamilyPicker StockGroupFilter(AutoCompleteBox box, IReadOnlyList<LookupOption> articles)
     {
-        if (_linesHost is null)
+        return new ArticleSubfamilyPicker(_stockGroups, "", false, selected =>
         {
-            return;
-        }
+            box.ItemsSource = articles.Where(item => selected is null || item.Id == Guid.Empty || item.SubfamilyId == selected.Id).ToList();
+            ListingFilters.SelectLookup(box, null);
+        });
+    }
 
-        var panel = new StackPanel { Spacing = 4, Classes = { "bo_stock_line" } };
+    private Border BuildDraftComposer(IReadOnlyList<LookupOption> articles, IReadOnlyList<StockLocationOption> locations)
+    {
         var article = new AutoCompleteBox { ItemsSource = articles, Classes = { "bo_entity_input" } };
         ListingFilters.EnableLookupSearch(article);
-        var quantity = new TextBox { Text = "1", Classes = { "bo_entity_input", "bo_numeric" } };
+        article.PlaceholderText = "Selecione o artigo...";
+        var quantity = new TextBox { Text = "1", Classes = { "bo_entity_input", "bo_numeric", "bo_no_touch" }, MinWidth = 72 };
         ToolTip.SetTip(quantity, FormDecimal.QuantityRule);
         var price = new TextBox { Text = "0", Classes = { "bo_entity_input", "bo_numeric" } };
         ToolTip.SetTip(price, FormDecimal.MoneyRule);
-        var serial = new TextBox { PlaceholderText = "Nº série", Classes = { "bo_entity_input" } };
+        price.PlaceholderText = "0,00";
+        var serialHost = new StackPanel { Spacing = 4, Classes = { "bo_stock_serials" } };
         var location = new ComboBox
         {
             ItemsSource = locations,
             SelectedItem = locations.FirstOrDefault(item => item.IsDefault) ?? locations.FirstOrDefault()
         };
         location.Classes.Add("bo_entity_input");
-        panel.Children.Add(Label("Artigo"));
-        panel.Children.Add(article);
-        panel.Children.Add(Label("Quantidade"));
-        panel.Children.Add(quantity);
-        panel.Children.Add(Label("Preço"));
-        panel.Children.Add(price);
-        panel.Children.Add(Label("Nº série"));
-        panel.Children.Add(serial);
-        panel.Children.Add(Label("Localização"));
-        panel.Children.Add(location);
-        _linesHost.Children.Add(panel);
-        TouchFields.Attach(panel);
-        _lineControls.Add(new MovementLineControls
+
+        var qtyRow = new StackPanel { Classes = { "bo_stock_qty_row" } };
+        var minus = new Button { Content = "−", Classes = { "bo_stock_qty_step" } };
+        var plus = new Button { Content = "+", Classes = { "bo_stock_qty_step" } };
+        minus.Click += (_, _) => StepQuantity(quantity, -1);
+        plus.Click += (_, _) => StepQuantity(quantity, 1);
+        qtyRow.Children.Add(minus);
+        qtyRow.Children.Add(quantity);
+        qtyRow.Children.Add(plus);
+
+        var body = new StackPanel { Classes = { "bo_stock_card_body" } };
+        body.Children.Add(Label("Artigo"));
+        body.Children.Add(StockGroupFilter(article, articles));
+        body.Children.Add(article);
+        body.Children.Add(Label("Quantidade"));
+        body.Children.Add(qtyRow);
+        body.Children.Add(Label("Preço"));
+        body.Children.Add(price);
+        body.Children.Add(Label("Nº série"));
+        body.Children.Add(serialHost);
+        body.Children.Add(Label("Localização"));
+        body.Children.Add(location);
+
+        var add = new Button { Classes = { "bo_stock_add_btn" } };
+        add.Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new TextBlock { Text = "+", FontWeight = FontWeight.Bold, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = "Adicionar", VerticalAlignment = VerticalAlignment.Center }
+            }
+        };
+        add.Click += (_, _) => _ = TryCommitDraftLine();
+        body.Children.Add(add);
+        TouchFields.Attach(body);
+
+        var line = new MovementLineControls
         {
             Article = article,
             Quantity = quantity,
             Price = price,
-            Serial = serial,
+            SerialHost = serialHost,
             Location = location
+        };
+        quantity.LostFocus += (_, _) => SyncSerialBoxes(line);
+        quantity.KeyUp += (_, args) =>
+        {
+            if (args.Key == Key.Enter)
+            {
+                SyncSerialBoxes(line);
+            }
+        };
+        SyncSerialBoxes(line);
+        _lineControls.Clear();
+        _lineControls.Add(line);
+
+        var header = new StackPanel { Classes = { "bo_stock_card_header" } };
+        header.Children.Add(new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+        {
+            Classes = { "bo_stock_card_icon" },
+            Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_novo_w.svg"
         });
+        header.Children.Add(new TextBlock { Text = "Adicionar linha", Classes = { "bo_stock_card_title" } });
+
+        var card = new Border { Classes = { "bo_stock_composer" } };
+        var stack = new StackPanel { Classes = { "bo_stock_card_body" } };
+        stack.Children.Add(header);
+        stack.Children.Add(body);
+        card.Child = stack;
+        return card;
+    }
+
+    private void StepQuantity(TextBox quantity, int delta)
+    {
+        var current = ParseSerialCount(quantity.Text);
+        var next = Math.Max(1, current + delta);
+        quantity.Text = next.ToString(CultureInfo.CurrentCulture);
+        if (_lineControls.Count > 0)
+        {
+            SyncSerialBoxes(_lineControls[0]);
+        }
+    }
+
+    private bool DraftHasArticleInput()
+    {
+        if (_lineControls.Count == 0)
+        {
+            return false;
+        }
+
+        var line = _lineControls[0];
+        return ChosenOption(line.Article) is not null
+            || string.IsNullOrWhiteSpace(line.Article.Text) == false;
+    }
+
+    /// <summary>
+    /// Commits the composer draft into the movement lines list.
+    /// When <paramref name="quietIfEmpty"/> is true, an empty draft is ignored (used by Guardar).
+    /// </summary>
+    private bool TryCommitDraftLine(bool quietIfEmpty = false)
+    {
+        if (_lineControls.Count == 0)
+        {
+            return false;
+        }
+
+        var line = _lineControls[0];
+        var article = ChosenOption(line.Article);
+        if (article is null)
+        {
+            if (quietIfEmpty && string.IsNullOrWhiteSpace(line.Article.Text))
+            {
+                return false;
+            }
+
+            EditorError("Selecione o artigo na lista.");
+            return false;
+        }
+
+        if (ReadDecimal(line.Quantity.Text, "Quantidade inválida.", out var quantity, FormDecimalKind.Quantity) == false || quantity == 0)
+        {
+            EditorError("Quantidade inválida.");
+            return false;
+        }
+
+        var price = 0m;
+        if (string.IsNullOrWhiteSpace(line.Price.Text) == false
+            && ReadDecimal(line.Price.Text, "Preço inválido.", out price, FormDecimalKind.Money) == false)
+        {
+            return false;
+        }
+
+        CaptureSerialValues(line);
+        var expected = ParseSerialCount(line.Quantity.Text);
+        var serials = line.SerialValues
+            .Take(expected)
+            .Select(value => value.Trim())
+            .Where(value => string.IsNullOrWhiteSpace(value) == false)
+            .ToList();
+        if (serials.Count > 0 && serials.Count != expected)
+        {
+            EditorError($"Indique {expected} número(s) de série para o artigo.");
+            return false;
+        }
+
+        if (serials.Count != serials.Distinct(StringComparer.OrdinalIgnoreCase).Count())
+        {
+            EditorError("Há números de série duplicados na linha.");
+            return false;
+        }
+
+        var location = line.Location.SelectedItem as StockLocationOption;
+        _committedLines.Add(new CommittedMovementLine
+        {
+            ArticleId = article.Id,
+            ArticleLabel = article.Label,
+            Quantity = quantity,
+            Price = price,
+            Serials = serials,
+            WarehouseLocationId = location?.Id,
+            LocationLabel = location?.Label ?? string.Empty
+        });
+
+        EditorNotice.Text = string.Empty;
+        ResetDraftComposer();
+        RefreshCommittedLinesUi();
+        return true;
+    }
+
+    private void ResetDraftComposer()
+    {
+        if (_lineControls.Count == 0)
+        {
+            return;
+        }
+
+        var line = _lineControls[0];
+        line.Article.SelectedItem = null;
+        line.Article.Text = string.Empty;
+        line.Quantity.Text = "1";
+        line.Price.Text = "0";
+        line.SerialValues.Clear();
+        line.Location.SelectedItem = _draftLocations.FirstOrDefault(item => item.IsDefault) ?? _draftLocations.FirstOrDefault();
+        SyncSerialBoxes(line);
+    }
+
+    private void RefreshCommittedLinesUi()
+    {
+        if (_linesHost is null)
+        {
+            return;
+        }
+
+        _linesHost.Children.Clear();
+        if (_linesCountBadge is not null)
+        {
+            var count = _committedLines.Count;
+            _linesCountBadge.Text = count == 1 ? "1 item" : $"{count} itens";
+        }
+
+        if (_linesEmpty is not null)
+        {
+            _linesEmpty.IsVisible = _committedLines.Count == 0;
+        }
+
+        foreach (var committed in _committedLines)
+        {
+            var title = committed.ArticleLabel;
+            var detail = $"{FormDecimal.Format(committed.Quantity)} × {FormDecimal.Format(committed.Price, FormDecimalKind.Money)}";
+            if (string.IsNullOrWhiteSpace(committed.LocationLabel) == false)
+            {
+                detail = $"{detail} · {committed.LocationLabel}";
+            }
+
+            if (committed.Serials.Count > 0)
+            {
+                detail = $"{detail} · SN: {string.Join(", ", committed.Serials)}";
+            }
+
+            var texts = new StackPanel { Spacing = 2 };
+            texts.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold });
+            texts.Children.Add(new TextBlock { Text = detail, Classes = { "bo_entity_notice" }, TextWrapping = TextWrapping.Wrap });
+
+            var remove = new Button { Content = "Remover", Classes = { "bo_stock_line_remove" } };
+            remove.Click += (_, _) =>
+            {
+                _committedLines.Remove(committed);
+                RefreshCommittedLinesUi();
+            };
+
+            var row = new Border { Classes = { "bo_stock_line_row" } };
+            var dock = new DockPanel();
+            DockPanel.SetDock(remove, Dock.Right);
+            dock.Children.Add(remove);
+            dock.Children.Add(texts);
+            row.Child = dock;
+            _linesHost.Children.Add(row);
+        }
+    }
+
+    private Border BuildAttachmentDropzone(bool stretch = false)
+    {
+        _attachLabel = new TextBlock { Text = "Sem anexo", Classes = { "bo_stock_dropzone_title" } };
+        _attachHint = new TextBlock
+        {
+            Text = "Arraste um ficheiro PDF para aqui ou clique para selecionar",
+            Classes = { "bo_stock_dropzone_hint" }
+        };
+        var content = new StackPanel { Classes = { "bo_stock_dropzone_content" } };
+        content.Children.Add(new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+        {
+            Classes = { "bo_stock_card_icon" },
+            Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_importar_b.svg",
+            Width = 28,
+            Height = 28
+        });
+        content.Children.Add(_attachLabel);
+        content.Children.Add(_attachHint);
+
+        var zone = new Border
+        {
+            Classes = { "bo_stock_dropzone" },
+            Child = content,
+            VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Top,
+            MinHeight = stretch ? 140 : 96
+        };
+        zone.PointerPressed += async (_, _) => await PickAttachmentAsync();
+        DragDrop.SetAllowDrop(zone, true);
+        zone.AddHandler(DragDrop.DropEvent, async (_, args) =>
+        {
+            var file = args.DataTransfer.TryGetFiles()?.OfType<IStorageFile>().FirstOrDefault();
+            if (file is null)
+            {
+                return;
+            }
+
+            await using var stream = await file.OpenReadAsync();
+            using var memory = new MemoryStream();
+            await stream.CopyToAsync(memory);
+            _attachedPdf = memory.ToArray();
+            if (_attachLabel is not null)
+            {
+                _attachLabel.Text = file.Name;
+            }
+
+            if (_attachHint is not null)
+            {
+                _attachHint.Text = "Clique para substituir o anexo";
+            }
+        });
+        return zone;
+    }
+
+    private static Border StockCard(
+        string title,
+        string iconPath,
+        Control body,
+        Control? trailing = null,
+        bool stretch = false)
+    {
+        Control icon = iconPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)
+            ? new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+            {
+                Classes = { "bo_stock_card_icon" },
+                Path = iconPath
+            }
+            : new Image
+            {
+                Classes = { "bo_stock_card_icon" },
+                Source = new Bitmap(Avalonia.Platform.AssetLoader.Open(new Uri(iconPath)))
+            };
+
+        var titleText = new TextBlock { Text = title, Classes = { "bo_stock_card_title" } };
+        Control header;
+        if (trailing is null)
+        {
+            var row = new StackPanel { Classes = { "bo_stock_card_header" } };
+            row.Children.Add(icon);
+            row.Children.Add(titleText);
+            header = row;
+        }
+        else
+        {
+            var row = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            DockPanel.SetDock(trailing, Dock.Right);
+            row.Children.Add(trailing);
+            var left = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            left.Children.Add(icon);
+            left.Children.Add(titleText);
+            row.Children.Add(left);
+            header = row;
+        }
+
+        var shell = new DockPanel();
+        DockPanel.SetDock(header, Dock.Top);
+        shell.Children.Add(header);
+        body.VerticalAlignment = VerticalAlignment.Stretch;
+        shell.Children.Add(body);
+
+        return new Border
+        {
+            Classes = { "bo_stock_card" },
+            Child = shell,
+            VerticalAlignment = stretch ? VerticalAlignment.Stretch : VerticalAlignment.Top,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+    }
+
+    private static void CaptureSerialValues(MovementLineControls line)
+    {
+        for (var index = 0; index < line.Serials.Count; index++)
+        {
+            var text = line.Serials[index].Text ?? string.Empty;
+            if (index < line.SerialValues.Count)
+            {
+                line.SerialValues[index] = text;
+            }
+            else
+            {
+                line.SerialValues.Add(text);
+            }
+        }
+    }
+
+    private static void SyncSerialBoxes(MovementLineControls line)
+    {
+        CaptureSerialValues(line);
+        var count = ParseSerialCount(line.Quantity.Text);
+        while (line.SerialValues.Count < count)
+        {
+            line.SerialValues.Add(string.Empty);
+        }
+
+        if (line.Serials.Count == count)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                line.Serials[index].PlaceholderText = count == 1 ? "Nº série" : $"Nº série {index + 1}";
+            }
+
+            return;
+        }
+
+        line.SerialHost.Children.Clear();
+        line.Serials.Clear();
+        for (var index = 0; index < count; index++)
+        {
+            var box = new TextBox
+            {
+                Classes = { "bo_entity_input", "bo_no_touch" },
+                PlaceholderText = count == 1 ? "Nº série" : $"Nº série {index + 1}",
+                Text = line.SerialValues[index]
+            };
+            var captured = index;
+            box.TextChanged += (_, _) =>
+            {
+                if (captured < line.SerialValues.Count)
+                {
+                    line.SerialValues[captured] = box.Text ?? string.Empty;
+                }
+            };
+            box.KeyUp += (_, args) =>
+            {
+                if (args.Key != Key.Enter)
+                {
+                    return;
+                }
+
+                args.Handled = true;
+                FocusNextSerialBox(line, captured);
+            };
+            line.Serials.Add(box);
+            line.SerialHost.Children.Add(box);
+        }
+
+        TouchFields.Attach(line.SerialHost);
+    }
+
+    private static int ParseSerialCount(string? text)
+    {
+        if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out var value) == false
+            && decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value) == false)
+        {
+            return 1;
+        }
+
+        var count = (int)Math.Round(value, MidpointRounding.AwayFromZero);
+        return Math.Clamp(count, 1, 100);
+    }
+
+    private static void FocusNextSerialBox(MovementLineControls line, int currentIndex)
+    {
+        for (var index = currentIndex + 1; index < line.Serials.Count; index++)
+        {
+            var next = line.Serials[index];
+            next.Focus();
+            next.SelectAll();
+            return;
+        }
     }
 
     private async Task PickAttachmentAsync()
@@ -1185,6 +1992,11 @@ public partial class StockManagementView : UserControl
         {
             _attachLabel.Text = file.Name;
         }
+
+        if (_attachHint is not null)
+        {
+            _attachHint.Text = "Clique para substituir o anexo";
+        }
     }
 
     private async void OnEditorSaveClick(object? sender, RoutedEventArgs e)
@@ -1212,45 +2024,46 @@ public partial class StockManagementView : UserControl
                     return;
                 }
 
-                var lines = new List<StockMovementLineInput>();
-                foreach (var line in _lineControls)
+                // Guardar: se o composer já tem artigo, assume a linha sem clicar em + Adicionar.
+                if (DraftHasArticleInput() && TryCommitDraftLine() == false)
                 {
-                    var article = ChosenOption(line.Article);
-                    if (article is null)
+                    return;
+                }
+
+                if (_committedLines.Count == 0)
+                {
+                    EditorError("Adicione pelo menos uma linha de artigo.");
+                    return;
+                }
+
+                var lines = new List<StockMovementLineInput>();
+                foreach (var line in _committedLines)
+                {
+                    if (line.Serials.Count == 0)
                     {
-                        if (string.IsNullOrWhiteSpace(line.Article.Text))
+                        lines.Add(new StockMovementLineInput
                         {
-                            continue;
-                        }
-
-                        EditorError("Selecione o artigo na lista.");
-                        return;
+                            ArticleId = line.ArticleId,
+                            Quantity = line.Quantity,
+                            Price = line.Price,
+                            SerialNumber = null,
+                            WarehouseLocationId = line.WarehouseLocationId
+                        });
+                        continue;
                     }
 
-                    if (ReadDecimal(line.Quantity.Text, "Quantidade inválida numa das linhas.", out var quantity, FormDecimalKind.Quantity) == false || quantity == 0)
+                    // Unique SN articles: one stock unit per serial (quantity 1 each).
+                    foreach (var serial in line.Serials)
                     {
-                        if (string.IsNullOrWhiteSpace(EditorNotice.Text))
+                        lines.Add(new StockMovementLineInput
                         {
-                            EditorError("Quantidade inválida numa das linhas.");
-                        }
-
-                        return;
+                            ArticleId = line.ArticleId,
+                            Quantity = 1,
+                            Price = line.Price,
+                            SerialNumber = serial,
+                            WarehouseLocationId = line.WarehouseLocationId
+                        });
                     }
-
-                    var price = 0m;
-                    if (string.IsNullOrWhiteSpace(line.Price.Text) == false
-                        && ReadDecimal(line.Price.Text, "Preço inválido.", out price, FormDecimalKind.Money) == false)
-                    {
-                        return;
-                    }
-                    lines.Add(new StockMovementLineInput
-                    {
-                        ArticleId = article.Id,
-                        Quantity = quantity,
-                        Price = price,
-                        SerialNumber = string.IsNullOrWhiteSpace(line.Serial.Text) ? null : line.Serial.Text.Trim(),
-                        WarehouseLocationId = (line.Location.SelectedItem as StockLocationOption)?.Id
-                    });
                 }
 
                 result = await service.CreateMovementAsync(new StockMovementCreateRequest
@@ -1435,14 +2248,27 @@ public partial class StockManagementView : UserControl
         EditorNotice.Text = string.Empty;
 
         Toast.Success(this, result.Message ?? "Guardado com sucesso.");
-        EditorOverlay.IsVisible = false;
-        _editor = EditorMode.None;
+        CloseEditorShell();
         await LoadAsync(resetPage: false);
     }
 
-    private void OnEditorCancelClick(object? sender, RoutedEventArgs e)
+    private void OnEditorCancelClick(object? sender, RoutedEventArgs e) => CloseEditorShell();
+
+    private void ResetEditorShell(bool split = false)
+    {
+        EditorFrame.Classes.Set("bo_stock_editor_split", split);
+        EditorHost.Children.Clear();
+        _committedLines.Clear();
+        _linesHost = null;
+        _linesCountBadge = null;
+        _linesEmpty = null;
+        _attachHint = null;
+    }
+
+    private void CloseEditorShell()
     {
         EditorOverlay.IsVisible = false;
+        EditorFrame.Classes.Set("bo_stock_editor_split", false);
         _editor = EditorMode.None;
     }
 
@@ -1520,8 +2346,12 @@ public partial class StockManagementView : UserControl
         }
 
         var articles = await service.LookupArticlesAsync();
+        var listing = AppComposition.Services?.GetService<IBackOfficeListingService>();
+        _stockGroups = listing is null ? [] : await listing.LookupAsync("Subfamílias");
         var suppliers = await service.LookupSuppliersAsync();
-        FilterArticle.ItemsSource = WithAll(articles);
+        var choices = WithAll(articles);
+        FilterArticle.ItemsSource = choices;
+        StockClassification.Content = StockGroupFilter(FilterArticle, choices);
         FilterCustomer.ItemsSource = WithAll(suppliers);
         ListingFilters.EnableLookupSearch(FilterArticle);
         ListingFilters.SelectLookup(FilterArticle, null);
@@ -1575,8 +2405,7 @@ public partial class StockManagementView : UserControl
         }
 
         Toast.Success(this, result.Message ?? "Saída registada.");
-        EditorOverlay.IsVisible = false;
-        _editor = EditorMode.None;
+        CloseEditorShell();
         await LoadAsync(resetPage: false);
     }
 
@@ -1595,10 +2424,12 @@ public partial class StockManagementView : UserControl
 
         try
         {
-            var path = await service.GenerateBarcodeLabelsBySerialAsync(values);
-            if (string.IsNullOrWhiteSpace(path) == false && path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+            var result = await service.GenerateBarcodeLabelsBySerialAsync(values);
+            if (result is not null
+                && string.IsNullOrWhiteSpace(result.Path) == false
+                && result.Path.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
             {
-                await ShowPdfAsync(path, "Etiquetas");
+                await ShowPdfAsync(result.Path, "Etiquetas", preferredPrinter: result.PreferredPrinter, barcode: result);
             }
         }
         catch (Exception exception)
@@ -1610,14 +2441,18 @@ public partial class StockManagementView : UserControl
     private void Fail(string message)
     {
         Notice.Text = message;
-        Toast.Error(this, message);
     }
 
-    private async Task ShowPdfAsync(string path, string title)
+    private async Task ShowPdfAsync(
+        string path,
+        string title,
+        Guid? documentId = null,
+        string? preferredPrinter = null,
+        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null)
     {
-        if (TopLevel.GetTopLevel(this) is IOfficeSurface office)
+        if (OfficeSurface.Find(this) is { } office)
         {
-            await office.ShowPdfAsync(path, title);
+            await office.ShowPdfAsync(path, title, documentId, preferredPrinter, barcode);
             return;
         }
 
@@ -1683,7 +2518,6 @@ public partial class StockManagementView : UserControl
     {
         EditorNotice.Text = message;
         Notice.Text = message;
-        Toast.Error(this, message);
     }
 
     private DateTime? ReadEditorDate()
@@ -1751,6 +2585,170 @@ public partial class StockManagementView : UserControl
         }
 
         return box;
+    }
+
+    // -- Portrait layout --
+
+    private void OnStockLayoutUpdated(object? sender, EventArgs e)
+    {
+        // LayoutUpdated is raised while a pass is still measuring. Changing chrome
+        // from inside it re-enters until STATUS_STACK_OVERFLOW (0xc00000fd).
+        if (_relayouting)
+        {
+            return;
+        }
+
+        _relayouting = true;
+        try
+        {
+            RelayoutForViewport();
+        }
+        finally
+        {
+            _relayouting = false;
+        }
+    }
+
+    private void RelayoutForViewport()
+    {
+        if (PortraitChrome.TryUpdate(this, ref _viewport, out _portrait) == false)
+        {
+            return;
+        }
+
+        MobileBar.IsVisible = _portrait;
+        DesktopTools.IsVisible = _portrait == false;
+        Grid.IsVisible = _portrait == false;
+        CardList.IsVisible = _portrait;
+        ActionBar.Classes.Set("bo_page_actions_compact", _portrait);
+        var editorMax = EditorFrame.Classes.Contains("bo_stock_editor_split") ? 1040 : 760;
+        PortraitChrome.FitToContent(EditorFrame, this, editorMax, minWidth: 420);
+        if (_portrait == false)
+        {
+            FilterSheet.IsVisible = false;
+            MoreSheet.IsVisible = false;
+            RestoreStockFilters();
+        }
+    }
+
+    private Border BuildStockCard(object row)
+    {
+        return _tab switch
+        {
+            StockTab.Articles => PortraitChrome.Card(
+                Prop(row, "Designation"),
+                Prop(row, "Code"),
+                $"Stock: {Prop(row, "TotalStock")} — Min: {Prop(row, "MinimumStock")}",
+                row),
+            StockTab.Movements => PortraitChrome.Card(
+                Prop(row, "Article"),
+                $"{Prop(row, "Movement")} — {Prop(row, "Date")}",
+                $"{Prop(row, "Customer")} — Qty {Prop(row, "Quantity")}",
+                row),
+            StockTab.History => PortraitChrome.Card(
+                Prop(row, "Article"),
+                Prop(row, "Status"),
+                $"{Prop(row, "Warehouse")} — {Prop(row, "Location")}",
+                row),
+            _ => PortraitChrome.Card(
+                Prop(row, "Article"),
+                $"{Prop(row, "Warehouse")} — {Prop(row, "Location")}",
+                $"Qty {Prop(row, "Quantity")}",
+                row)
+        };
+    }
+
+    private static string Prop(object row, string name)
+        => row.GetType().GetProperty(name)?.GetValue(row)?.ToString() ?? string.Empty;
+
+    private void OnSearchClick(object? sender, RoutedEventArgs e)
+        => _ = LoadAsync(resetPage: true);
+
+    private void OnMobileSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        SearchBox.Text = MobileSearchBox.Text;
+        OnSearchTextChanged(sender, e);
+    }
+
+    private void OnMobileFilterClick(object? sender, RoutedEventArgs e)
+    {
+        _stockFiltersHome ??= StockFilters.Parent as Panel;
+        if (StockFilters.Parent is Panel parent)
+        {
+            parent.Children.Remove(StockFilters);
+        }
+
+        if (FilterSheetHost.Children.Contains(StockFilters) == false)
+        {
+            FilterSheetHost.Children.Add(StockFilters);
+        }
+
+        FilterSheet.IsVisible = true;
+    }
+
+    private void OnMobileFilterApplyClick(object? sender, RoutedEventArgs e)
+    {
+        OnFilterClick(sender, e);
+        FilterSheet.IsVisible = false;
+        RestoreStockFilters();
+    }
+
+    private void OnMobileFilterCloseClick(object? sender, RoutedEventArgs e)
+    {
+        FilterSheet.IsVisible = false;
+        RestoreStockFilters();
+    }
+
+    private void RestoreStockFilters()
+    {
+        if (StockFilters.Parent != FilterSheetHost)
+        {
+            return;
+        }
+
+        FilterSheetHost.Children.Remove(StockFilters);
+        _stockFiltersHome?.Children.Insert(0, StockFilters);
+        DockPanel.SetDock(StockFilters, Dock.Left);
+    }
+
+    private void OnMobileMoreClick(object? sender, RoutedEventArgs e)
+    {
+        MoreSheetHost.Children.Clear();
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Inserir", OnInsertClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Editar", OnEditClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Apagar", OnDeleteClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Doc. origem", OnOriginClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Doc. venda", OnSaleClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Código de barras", OnBarcodeClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Modificar localização", OnChangeLocationClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Trocar", OnExchangeClick));
+        MoreSheetHost.Children.Add(PortraitChrome.SheetButton("Mais resultados", OnMoreClick));
+        MoreSheet.IsVisible = true;
+    }
+
+    private void OnMobileMoreCloseClick(object? sender, RoutedEventArgs e)
+        => MoreSheet.IsVisible = false;
+
+    private void OnCardTapped(object? sender, TappedEventArgs e)
+    {
+        object? row = null;
+        if (e.Source is Visual visual)
+        {
+            // Prefer live container DataContext/Content over Tag (Tag is set at template build time).
+            row = visual.FindAncestorOfType<ListBoxItem>()?.Content
+                ?? visual.FindAncestorOfType<ListBoxItem>()?.DataContext
+                ?? visual.FindAncestorOfType<Border>()?.DataContext
+                ?? visual.FindAncestorOfType<Border>()?.Tag;
+        }
+
+        row ??= CardList.SelectedItem;
+        if (row is null)
+        {
+            return;
+        }
+
+        Grid.SelectedItem = row;
+        OnEditClick(sender, new RoutedEventArgs());
     }
 }
 

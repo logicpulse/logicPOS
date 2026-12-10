@@ -1,3 +1,5 @@
+﻿using LogicPOS.Core.BackOffice;
+
 namespace LogicPOS.App.Views;
 
 /// <summary>
@@ -5,7 +7,16 @@ namespace LogicPOS.App.Views;
 /// </summary>
 public interface IOfficeSurface
 {
-    Task ShowPdfAsync(string path, string? title, Guid? documentId = null);
+    Task ShowPdfAsync(
+        string path,
+        string? title,
+        Guid? documentId = null,
+        string? preferredPrinter = null,
+        BarcodeLabelPrintResult? barcode = null);
 
-    Task ShowNewDocumentAsync(Guid? draftId = null, Guid? copyFromDocumentId = null);
+    Task ShowNewDocumentAsync(
+        Guid? draftId = null,
+        Guid? copyFromDocumentId = null,
+        Guid? originFromDocumentId = null,
+        string? originTargetType = null);
 }

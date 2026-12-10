@@ -1,17 +1,24 @@
 ﻿using System.Globalization;
 using System.Reflection;
 using System.Text;
+using LogicPOS.Application.Features.Finance.Documents;
 using LogicPOS.Application.Features.System;
+using LogicPOS.Application.Features.System.Users;
 using LogicPOS.Core;
 using LogicPOS.Core.Authentication;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
+using LogicPOS.Core.Finance.Postal;
+using LogicPOS.Core.Licensing;
 using LogicPOS.Domain.Entities;
+using LogicPOS.Domain.Entities.Finance.Calculations;
 using LogicPOS.Domain.Entities.Common;
 using LogicPOS.Domain.Services;
 using LogicPOS.Domain.ValueObjects;
 using LogicPOS.Persistence.Database;
+using LogicPOS.Persistence.Entities.Finance.Countries.PostalLocalities;
 using LogicPOS.Persistence.Interceptors;
+using LogicPOS.Persistence.Services.DemoData;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +53,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["Phone"] = "Telefone",
         ["MobilePhone"] = "Telemóvel",
         ["Barcode"] = "Código de barras",
+        ["BarcodeLabelPrintModel"] = "Modelo etiqueta código barras",
+        ["AssociatedPrinterId"] = "Impressora de etiquetas",
         ["Quantity"] = "Quantidade",
         ["Token"] = "Parâmetro",
         ["Acronym"] = "Acrónimo",
@@ -58,7 +67,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["Date"] = "Data",
         ["NextNumber"] = "Próximo número",
         ["HardwareId"] = "Hardware ID",
-        ["IsDefault"] = "Por padrão",
+        ["IsDefault"] = "Predefinido",
         ["Favorite"] = "Favorito",
         ["Discount"] = "Desconto",
         ["Price1"] = "Preço 1",
@@ -69,6 +78,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["Address"] = "Morada",
         ["City"] = "Cidade",
         ["ZipCode"] = "Código-Postal",
+        ["Street"] = "Rua",
         ["Locality"] = "Localidade",
         ["RefNo"] = "Número",
         ["Number"] = "Número",
@@ -83,6 +93,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["Path"] = "Caminho",
         ["Login"] = "Login",
         ["Pin"] = "PIN",
+        ["PortalPassword"] = "Palavra-passe do portal",
+        ["PortalPasswordConfirm"] = "Confirmar palavra-passe do portal",
         ["Month"] = "Mês",
         ["Day"] = "Dia",
         ["Fixed"] = "Fixo",
@@ -133,8 +145,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["UnitMeasureId"] = "Unidade de medida",
         ["CurrencyId"] = "Moeda",
         ["UserId"] = "Utilizador",
-        ["FamilyId"] = "Família do artigo",
-        ["SubfamilyId"] = "Subfamília do artigo",
+        ["FamilyId"] = "Família",
+        ["SubfamilyId"] = "Subfamília",
         ["TypeId"] = "Tipo de artigo",
         ["ClassId"] = "Classe do artigo",
         ["VatOnTableId"] = "Imposto na mesa",
@@ -146,7 +158,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["IsComposed"] = "Artigo composto",
         ["UseWeighingBalance"] = "Usar Balança",
         ["UniqueArticles"] = "Artigos únicos",
-        ["Disabled"] = "Desactivado",
+        ["Disabled"] = "Inativo",
         ["PriceWithVat"] = "Preço com imposto",
         ["PVPVariable"] = "Preço variável",
         ["ChildArticleId"] = "Artigo associado",
@@ -154,6 +166,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["ButtonLabel"] = "Etiqueta do botão",
         ["ButtonImage"] = "Imagem",
         ["SerialNotice"] = "Números de série",
+        ["IsSdrPackaging"] = "Embalagem Volta",
+        ["IsTicketing"] = "Artigo de parque / ticketing",
         // Remaining BO table fields — GTK Resx (pt-PT) only
         ["AccessCardNumber"] = "Número do cartão de acesso",
         ["BaudRate"] = "Bits por Segundo",
@@ -163,7 +177,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["StopBits"] = "Bits de Paragem",
         ["COMPort"] = "Porta",
         ["NetworkName"] = "Network Share ou Parâmetros porta Usb",
-        ["Code2"] = "Código do País (2 Caracteres)",
+        ["Code2"] = "Código do país",
         ["Code3"] = "Código do País (3 Caracteres)",
         ["Capital"] = "Capital",
         ["MinimumStock"] = "Stock mínimo",
@@ -179,13 +193,13 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["Credit"] = "Crédito",
         ["WarehouseLocationId"] = "Localização",
         ["ButtonIcon"] = "Ícone do botão",
-        ["SeriesForEachTerminal"] = "Séries independente por cada terminal",
+        ["SeriesForEachTerminal"] = "Séries independentes por cada terminal",
         ["NumberRangeBegin"] = "Limite inferior",
         ["NumberRangeEnd"] = "Limite superior",
         ["ATDocCodeValidationSeries"] = "Código de validação AT",
         ["AtValidationCode"] = "Código de validação AT",
-        ["CharactersPerLine"] = "Num.Caracteres Linha",
-        ["ThermalCutCommand"] = "Commando de Corte",
+        ["CharactersPerLine"] = "Nº caracteres por linha",
+        ["ThermalCutCommand"] = "Comando de Corte",
         ["ThermalEncoding"] = "Encoding",
         ["ThermalImageCompanyLogo"] = "Ficheiro de Imagem de Logotipo",
         ["ThermalMaxCharsPerLineNormal"] = "Máximo de Caracteres por Linha Letra Normal",
@@ -201,14 +215,14 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["BarcodeReaderId"] = "Leitor de Código de Barras",
         ["CardReaderId"] = "Leitor de Cartões",
         ["ReaderSizes"] = "Tamanhos Válidos do Leitor",
-        ["AssignedSeating"] = "Assentos atribuído",
+        ["AssignedSeating"] = "Assentos atribuídos",
         ["Locations"] = "Localizações",
         ["ExchangeRate"] = "Câmbio",
         ["Symbol"] = "Símbolo",
         ["TimerInterval"] = "Intervalo do Leitor (ms)",
         ["EndPoint"] = "EndPoint",
         ["GoToStandByInSeconds"] = "Entra em Suspensão (Seg.)",
-        ["PrintRequestConfirmation"] = "Pergunta se deseja Imprimir documento",
+        ["PrintRequestConfirmation"] = "Pergunta se deseja imprimir o documento",
         ["PrintOpenDrawer"] = "Abrir Gaveta",
         ["FiscalNumberRegex"] = "Expressão Regular Número Fiscal",
         ["ZipCodeRegex"] = "Expressão Regular Código Postal",
@@ -221,25 +235,60 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["TypeSubtotal"] = "SubT.",
         ["CodeTable"] = "CodeTable",
         ["StandByLine1"] = "StandBy Linha #1",
-        ["StandByLine2"] = "StandBy Linha #2"
+        ["StandByLine2"] = "StandBy Linha #2",
+        // Editor captions that would otherwise show the raw property name
+        ["EnumValue"] = "Número do preço",
+        ["AcronymLastSerie"] = "Última série do acrónimo",
+        ["CreditDebit"] = "Crédito/Débito",
+        ["PrintRequestMotive"] = "Pedir motivo ao imprimir",
+        ["WayBill"] = "Documento de transporte",
+        ["WsAtDocument"] = "Comunicar à AT",
+        ["SaftAuditFile"] = "Incluir no SAF-T",
+        ["SaftDocumentType"] = "Tipo de documento SAF-T",
+        ["StockMode"] = "Movimento de stock",
+        ["ExpirationDate"] = "Data de expiração",
+        ["StandardApplicable"] = "Norma aplicável",
+        ["AllowPayback"] = "Permite troco",
+        ["Need2FA"] = "Autenticação de dois fatores",
+        ["PasswordResetDate"] = "Data de reposição da palavra-passe",
+        ["ShowInDialog"] = "Mostrar na seleção de impressora",
+        ["VendorId"] = "ID do fabricante",
+        ["ProductId"] = "ID do produto",
+        ["TLD"] = "Domínio de topo",
+        ["Currency"] = "Moeda",
+        ["OpennedAt"] = "Data de abertura",
+        ["VatDirectSelling"] = "Imposto venda direta",
+        ["ValueTip"] = "Dica do valor",
+        ["Required"] = "Obrigatório",
+        ["RegEx"] = "Expressão regular",
+        ["ResourceStringInfo"] = "Informação",
+        ["FormPageNo"] = "Página do formulário",
+        ["InputType"] = "Tipo de campo",
+        ["ReadingDate"] = "Data de leitura"
     };
 
     private readonly IServiceScopeFactory _scopes;
     private readonly IPasswordHasher _passwords;
     private readonly ISystemInformationService _system;
     private readonly IAuditingInformationService _auditing;
+    private readonly ILicenseModule _license;
+    private readonly PortugalPostalSearch _portugalPostal;
     private readonly PageSpec[] _pages;
 
     public BackOfficeListingService(
         IServiceScopeFactory scopes,
         IPasswordHasher passwords,
         ISystemInformationService system,
-        IAuditingInformationService auditing)
+        IAuditingInformationService auditing,
+        ILicenseModule license,
+        PortugalPostalSearch portugalPostal)
     {
         _scopes = scopes;
         _passwords = passwords;
         _system = system;
         _auditing = auditing;
+        _license = license;
+        _portugalPostal = portugalPostal;
         _pages = BuildPages();
     }
 
@@ -252,7 +301,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         "Rel. de Fatur." => "Relatórios",
         "Vendas por dia" => "Relatórios",
         "Aber. de ano fiscal" => "Abertura de ano fiscal",
-        "Ext. C.Cliente" => "Conta.Corr.",
+        "Ext. C.Cliente" => "Conta corrente",
         "Stocks" => "Gestão de Stocks",
         "Outras Tabelas" => "País",
         "Novo Documento" => "Novo Doc.",
@@ -276,7 +325,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             PageKind.Notice => NoticePage(page),
             _ => page.EntityType == typeof(Receipt)
                 ? await QueryReceiptsAsync(database, customerId, cancellationToken)
-                : await QueryEntitiesAsync(database, page, cancellationToken)
+                : await QueryEntitiesAsync(database, page, mode, search, cancellationToken)
         };
 
         var rows = snapshot.Rows;
@@ -284,7 +333,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         if (string.IsNullOrWhiteSpace(search) == false)
         {
             rows = rows.Where(row => row.Values.Values.Any(value =>
-                value.Contains(search, StringComparison.CurrentCultureIgnoreCase))).ToList();
+                TextSearch.Contains(value, search))).ToList();
         }
 
         return new ListingSnapshot
@@ -341,6 +390,30 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         }
 
         entity ??= Activator.CreateInstance(page.EntityType)!;
+        // Novo cliente: país da empresa (COMPANY_COUNTRY_OID / origem fiscal da BD), não o 1.º da lista.
+        if (id is null && entity is Customer newCustomer && newCustomer.CountryId == Guid.Empty)
+        {
+            var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+            if (preferred is { } companyCountrySeed)
+            {
+                newCustomer.CountryId = companyCountrySeed.Id;
+            }
+        }
+
+        if (id is null)
+        {
+            if (entity is Article)
+            {
+                // FKs + prices + code only — never DefaultString (would put «SMOKE» in Designation).
+                PrepareArticleNewEditor(page.EntityType, entity, database);
+                await FillForeignKeysAsync(database, page.EntityType, entity, cancellationToken);
+            }
+            else
+            {
+                PrepareNextCode(page.EntityType, entity, database);
+            }
+        }
+
         var fields = Describe(page, entity, id is null);
         if (entity is PreferenceParameter companyCountry && companyCountry.Token == "COMPANY_COUNTRY")
         {
@@ -350,6 +423,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 countryField.Value = await CompanyCountryIdAsync(database, companyCountry.Value, cancellationToken);
             }
         }
+        if (entity is Article articleEntity)
+        {
+            await EnsureArticleFamilyFieldAsync(database, fields, articleEntity, cancellationToken);
+        }
+
         if (entity is Article article && id is Guid articleId && articleId != Guid.Empty)
         {
             await AddArticleExtrasAsync(database, fields, article, articleId, cancellationToken);
@@ -395,13 +473,48 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 .ToList();
         }
 
+        if (type == typeof(PostalLocality))
+        {
+            var localities = await database.PostalLocalities.AsNoTracking()
+                .Where(item => item.IsDeleted == false)
+                .OrderBy(item => item.ZipCode)
+                .Select(item => new { item.Id, item.ZipCode, item.Locality, item.City })
+                .ToListAsync(cancellationToken);
+            return localities
+                .Select(item => new LookupOption
+                {
+                    Id = item.Id,
+                    Label = item.ZipCode + " — " + item.Locality,
+                    Meta = item.ZipCode,
+                    Search = item.ZipCode + " " + item.Locality + " " + item.City
+                })
+                .ToList();
+        }
+
+        if (type == typeof(ArticleSubfamily))
+        {
+            return await (from subfamily in database.ArticleSubfamilies.AsNoTracking()
+                          where subfamily.IsDeleted == false && subfamily.Id != Guid.Empty
+                          join family in database.ArticleFamilies.AsNoTracking()
+                              on subfamily.FamilyId equals family.Id into families
+                          from family in families.DefaultIfEmpty()
+                          orderby subfamily.Designation
+                          select new LookupOption
+                          {
+                              Id = subfamily.Id,
+                              Label = subfamily.Designation,
+                              FamilyId = subfamily.FamilyId,
+                              FamilyLabel = family == null ? null : family.Designation
+                          }).ToListAsync(cancellationToken);
+        }
+
         var rows = await MaterializeAsync(database, type, cancellationToken);
         var articles = type.Name == "Article";
         return rows
             .Cast<object>()
             .Where(row => ReadBool(row, "IsDeleted") == false)
             .Select(row => articles
-                ? LookupOption.FromArticle(ReadGuid(row, "Id"), ReadString(row, "Code"), ReadString(row, "Designation"), ReadString(row, "Barcode"))
+                ? LookupOption.FromArticle(ReadGuid(row, "Id"), ReadString(row, "Code"), ReadString(row, "Designation"), ReadString(row, "Barcode"), ReadGuid(row, "SubfamilyId"))
                 : new LookupOption
                 {
                     Id = ReadGuid(row, "Id"),
@@ -437,6 +550,55 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         var code = type.GetProperty("Code2")?.GetValue(item)?.ToString();
         return string.IsNullOrWhiteSpace(code) ? null : code;
+    }
+
+    public async Task<IReadOnlyList<PostalLocalityMatch>> SearchPostalLocalitiesAsync(
+        Guid countryId,
+        string search,
+        int take = 25,
+        PostalSearchTrigger trigger = PostalSearchTrigger.Explicit,
+        CancellationToken cancellationToken = default)
+    {
+        if (countryId == Guid.Empty)
+        {
+            return [];
+        }
+
+        take = take <= 0 ? 25 : Math.Min(take, 50);
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var code = await database.Countries.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.Id == countryId)
+            .Select(item => item.Code2)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return [];
+        }
+
+        if (PortuguesePostalFormats.SupportsSuggestion(code) == false)
+        {
+            return [];
+        }
+
+        return await _portugalPostal.SearchAsync(search, trigger, take, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<PostalLocalityMatch>> SearchCompanyPostalLocalitiesAsync(
+        string search,
+        int take = 25,
+        PostalSearchTrigger trigger = PostalSearchTrigger.Explicit,
+        CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var country = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+        if (country is null)
+        {
+            return [];
+        }
+
+        return await SearchPostalLocalitiesAsync(country.Value.Id, search, take, trigger, cancellationToken);
     }
 
     public async Task<ListingSaveResult> SaveAsync(string title, Guid? id, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken = default)
@@ -489,10 +651,55 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 }
             }
 
+            if (entity is PreferenceParameter demoPref
+                && string.Equals(demoPref.Token, DemoDataParameterTokens.Enabled, StringComparison.OrdinalIgnoreCase))
+            {
+                var enabling = IsTruthyPreference(demoPref.Value);
+                if (enabling && _license.Demo == false)
+                {
+                    return ListingSaveResult.Fail(
+                        "Usar dados demo requer licença local Demo ou conta cloud em modo demo.");
+                }
+            }
+
             PrepareRequired(page.EntityType, entity, database);
             if (entity is User user)
             {
                 ApplyPin(user, fields, creating);
+                var portalError = ApplyPortalPassword(user, fields, creating);
+                if (portalError is not null)
+                {
+                    return ListingSaveResult.Fail(portalError);
+                }
+            }
+
+            if (entity is Customer customerFiscal)
+            {
+                var fiscalError = await ValidateCustomerFiscalNumberAsync(database, customerFiscal, cancellationToken);
+                if (fiscalError is not null)
+                {
+                    return ListingSaveResult.Fail(
+                        fiscalError,
+                        ListingSaveErrorCodes.InvalidFiscalNumberCode);
+                }
+            }
+
+            if (creating && entity is Customer customerToCreate)
+            {
+                var customerConflict = await FindCustomerCreateConflictAsync(database, customerToCreate, cancellationToken);
+                if (customerConflict is not null)
+                {
+                    return ListingSaveResult.Fail(customerConflict);
+                }
+            }
+
+            if (entity is Printer printerRow)
+            {
+                var printerConflict = await FindPrinterDesignationConflictAsync(database, printerRow, cancellationToken);
+                if (printerConflict is not null)
+                {
+                    return ListingSaveResult.Fail(printerConflict);
+                }
             }
 
             var missing = await FillForeignKeysAsync(database, page.EntityType, entity, cancellationToken);
@@ -510,61 +717,91 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 }
             }
 
-            await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
-            if (creating)
+            // Npgsql/SQL Server retry strategies forbid user transactions unless wrapped.
+            var strategy = database.Database.CreateExecutionStrategy();
+            var saveResult = await strategy.ExecuteAsync(async () =>
             {
-                database.Add(entity);
-            }
-
-            if (entity is WarehouseArticle stock)
-            {
-                var delta = stock.Quantity - previousQuantity;
-                if (delta != 0)
+                await using var transaction = await database.Database.BeginTransactionAsync(cancellationToken);
+                if (creating)
                 {
-                    database.StockMovements.Add(new StockMovement
+                    database.Add(entity);
+                }
+
+                if (entity is WarehouseArticle stock)
+                {
+                    var delta = stock.Quantity - previousQuantity;
+                    if (delta != 0)
                     {
-                        ArticleId = stock.ArticleId,
-                        WarehouseLocationId = stock.WarehouseLocationId,
-                        Quantity = delta,
-                        Date = DateTime.Now,
-                        DocumentNumber = "STOCK",
-                        Notes = delta > 0 ? "Entrada" : "Saída"
-                    });
+                        database.StockMovements.Add(new StockMovement
+                        {
+                            ArticleId = stock.ArticleId,
+                            WarehouseLocationId = stock.WarehouseLocationId,
+                            Quantity = delta,
+                            Date = DateTime.Now,
+                            DocumentNumber = "STOCK",
+                            Notes = delta > 0 ? "Entrada" : "Saída"
+                        });
+                    }
                 }
-            }
 
-            await database.SaveChangesAsync(cancellationToken);
-            if (entity is Article savedArticle)
-            {
-                var childError = await SaveArticleChildrenAsync(database, savedArticle.Id, fields, cancellationToken);
-                if (childError is not null)
+                await database.SaveChangesAsync(cancellationToken);
+                if (entity is Article savedArticle)
                 {
-                    return ListingSaveResult.Fail(childError);
+                    var childError = await SaveArticleChildrenAsync(database, savedArticle.Id, fields, cancellationToken);
+                    if (childError is not null)
+                    {
+                        return ListingSaveResult.Fail(childError);
+                    }
+
+                    var printerError = await SaveArticlePrinterAsync(database, savedArticle.Id, fields, cancellationToken);
+                    if (printerError is not null)
+                    {
+                        return ListingSaveResult.Fail(printerError);
+                    }
+
+                    await database.SaveChangesAsync(cancellationToken);
                 }
 
-                await database.SaveChangesAsync(cancellationToken);
-            }
+                if (entity is UserProfile profile)
+                {
+                    await SaveProfilePermissionsAsync(database, profile.Id, fields, cancellationToken);
+                    await database.SaveChangesAsync(cancellationToken);
+                }
 
-            if (entity is UserProfile profile)
-            {
-                await SaveProfilePermissionsAsync(database, profile.Id, fields, cancellationToken);
-                await database.SaveChangesAsync(cancellationToken);
-            }
+                await transaction.CommitAsync(cancellationToken);
+                return ListingSaveResult.Ok(ReadGuid(entity, "Id"), "Registo gravado.");
+            });
 
-            await transaction.CommitAsync(cancellationToken);
-
-            if ((entity is PreferenceParameter preference && preference.Token is "SYSTEM_CURRENCY" or "SYSTEM_CURRENCY_OID")
-                || entity is Currency)
+            if (saveResult.Succeeded
+                && ((entity is PreferenceParameter preference && preference.Token is "SYSTEM_CURRENCY" or "SYSTEM_CURRENCY_OID")
+                    || entity is Currency))
             {
                 AppComposition.Services?.GetRequiredService<CompanyCurrency>().Reload(database);
             }
 
-            if (entity is Customer)
+            if (saveResult.Succeeded && entity is Customer)
             {
                 AppComposition.Services?.GetService<PosCustomerService>()?.InvalidateSearch();
             }
 
-            return ListingSaveResult.Ok(ReadGuid(entity, "Id"), "Registo gravado.");
+            if (saveResult.Succeeded
+                && entity is PreferenceParameter enabledDemo
+                && string.Equals(enabledDemo.Token, DemoDataParameterTokens.Enabled, StringComparison.OrdinalIgnoreCase)
+                && IsTruthyPreference(enabledDemo.Value))
+            {
+                try
+                {
+                    var demo = scope.ServiceProvider.GetService<IDemoSalesDataService>();
+                    if (demo is not null)
+                        await demo.EnsureAsync(force: true, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Preference already saved; background/dashboard can retry generation.
+                }
+            }
+
+            return saveResult;
         }
         catch (Exception exception)
         {
@@ -717,7 +954,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 CanDelete = false,
                 Values = new Dictionary<string, string>
                 {
-                    ["Date"] = receipt.CreatedAt.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    ["Date"] = UiDateTimeFormat.FormatShortDate(receipt.CreatedAt),
                     ["Number"] = string.IsNullOrWhiteSpace(receipt.RefNo) ? receipt.SourceId ?? string.Empty : receipt.RefNo,
                     ["Status"] = ReceiptListFormatting.StatusLabel(receipt.Status),
                     ["CustomerId"] = ReceiptListFormatting.JoinDistinct(related.Select(item => item!.Name)),
@@ -725,7 +962,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                     ["TotalFinal"] = receipt.Amount.ToString("0.00", CultureInfo.CurrentCulture),
                     ["UpdatedAt"] = receipt.UpdatedAt == default
                         ? string.Empty
-                        : receipt.UpdatedAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+                        : UiDateTimeFormat.FormatShortDateTime(receipt.UpdatedAt),
                     // Not a grid column. Keeps invoice numbers searchable from the same row.
                     ["Documents"] = ReceiptListFormatting.JoinDistinct(documentNumbers)
                 }
@@ -770,27 +1007,153 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return allowed;
     }
 
-    private async Task<ListingSnapshot> QueryEntitiesAsync(LogicPOSDbContext database, PageSpec page, CancellationToken cancellationToken)
+    private async Task<ListingSnapshot> QueryPostalLocalitiesPageAsync(
+        LogicPOSDbContext database,
+        PageSpec page,
+        string? search,
+        CancellationToken cancellationToken)
     {
-        var rows = (await MaterializeAsync(database, page.EntityType!, cancellationToken))
-            .Cast<object>()
-            .Where(row => ReadBool(row, "IsDeleted") == false)
-            .Where(row => MatchesFilter(page, row))
-            .OrderByDescending(row => ReadDate(row, "CreatedAt"))
-            .Take(RowLimit)
+        var term = (search ?? string.Empty).Trim();
+        var code = _system.GetCountryCode2();
+        var countryId = await database.Countries.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.Code2.ToUpper() == code.ToUpper())
+            .Select(item => item.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        await using var settingsScope = _scopes.CreateAsyncScope();
+        var settings = settingsScope.ServiceProvider.GetRequiredService<DatabaseSettings>();
+        var seedPath = settings.SeedPath ?? "db_seeds";
+        const int postalLimit = 1000;
+        var entries = await Task.Run(
+            () => PostalCatalog.Take(seedPath, code, term, postalLimit + 1, out _),
+            cancellationToken);
+        var capped = entries.Count > postalLimit;
+        if (capped)
+        {
+            entries = entries.Take(postalLimit).ToList();
+        }
+
+        var updatedAt = PostalCatalog.UpdatedAt(seedPath, code);
+        var loaded = entries
+            .Select(item => new PostalLocality
+            {
+                CountryId = countryId,
+                ZipCode = item.ZipCode,
+                Street = item.Street,
+                Locality = item.Locality,
+                City = item.City,
+                UpdatedAt = updatedAt
+            })
             .ToList();
 
+        var rows = loaded.Cast<object>().ToList();
         var fields = rows.Count == 0
-            ? Describe(page, Activator.CreateInstance(page.EntityType!)!, true)
+            ? Describe(page, new PostalLocality(), true)
             : Describe(page, rows[0], false);
-        // UpdatedAt is form-hidden but still listed in column profiles (GTK parity).
         var availableKeys = fields.Select(field => field.Key).Append("UpdatedAt");
         var columns = ListingColumns.For(page.Title, availableKeys);
         var lookups = await LoadLookupsAsync(database, page.EntityType!, columns, cancellationToken);
         return new ListingSnapshot
         {
             Columns = columns,
-            Rows = rows.Select(row => ToRow(page, row, columns, lookups)).ToList()
+            Rows = rows.Select(row => ToRow(page, row, columns, lookups)).ToList(),
+            Notice = capped
+                ? term.Length == 0
+                    ? "A mostrar os primeiros 1000. Escreva para procurar."
+                    : "Há mais resultados. Continue a escrever para filtrar."
+                : null
+        };
+    }
+
+    private async Task<ListingSnapshot> QueryEntitiesAsync(LogicPOSDbContext database, PageSpec page, string? mode, string? search, CancellationToken cancellationToken)
+    {
+        if (page.EntityType == typeof(PostalLocality))
+        {
+            return await QueryPostalLocalitiesPageAsync(database, page, search, cancellationToken);
+        }
+
+        if (page.Filter == "company" && page.EntityType == typeof(PreferenceParameter))
+        {
+            await EnsureLeiPtCompanyFiscalMarksAsync(database, cancellationToken);
+            if (FiscalFeatures.ShowsAtCommunication(_system.Country))
+            {
+                await EnsureCompanyTransportObligationParameterAsync(database, cancellationToken);
+            }
+
+            if (FiscalFeatures.ShowsAgt(_system.Country))
+            {
+                await EnsureAgtFeCompanyParametersAsync(database, cancellationToken);
+                await EnsureAgtOperationalPreferencesAsync(database, cancellationToken);
+            }
+        }
+
+        if (page.Filter == "system" && page.EntityType == typeof(PreferenceParameter))
+        {
+            await DemoDataPreferenceSeeder.EnsureAsync(database, cancellationToken);
+        }
+
+        // Artigos: Ativo / Inativo / Todos — Disabled is inactive. Deleted rows stay out of every mode.
+        var articleStatus = page.EntityType == typeof(Article) ? (string.IsNullOrWhiteSpace(mode) ? "Ativo" : mode) : null;
+        var rows = (await MaterializeCoreAsync(database, page.EntityType!, onlyActive: true, cancellationToken))
+            .Cast<object>()
+            .Where(row => articleStatus is null
+                ? ReadBool(row, "IsDeleted") == false
+                : ArticleListingVisibility.Shows(ReadBool(row, "IsDeleted"), ReadBool(row, "Disabled"), articleStatus))
+            .Where(row => MatchesFilter(page, row))
+            .OrderByDescending(row => ReadDate(row, "CreatedAt"))
+            .Take(RowLimit)
+            .ToList();
+
+        if (page.EntityType == typeof(PreferenceParameter))
+        {
+            foreach (var row in rows.OfType<PreferenceParameter>())
+            {
+                PreferenceParameterFieldMetadata.Apply(row);
+            }
+        }
+
+        var fields = rows.Count == 0
+            ? Describe(page, Activator.CreateInstance(page.EntityType!)!, true)
+            : Describe(page, rows[0], false);
+        // UpdatedAt is form-hidden but still listed in column profiles (GTK parity).
+        var availableKeys = fields.Select(field => field.Key).Append("UpdatedAt");
+        var familyNameBySubfamily = new Dictionary<Guid, string>();
+        var familyIdBySubfamily = new Dictionary<Guid, Guid>();
+        if (page.EntityType == typeof(Article))
+        {
+            availableKeys = availableKeys.Append("FamilyId");
+            var families = await database.ArticleSubfamilies.AsNoTracking()
+                .Select(item => new
+                {
+                    item.Id,
+                    item.FamilyId,
+                    Name = item.Family == null ? "" : item.Family.Designation
+                })
+                .ToListAsync(cancellationToken);
+            familyNameBySubfamily = families.ToDictionary(item => item.Id, item => item.Name);
+            familyIdBySubfamily = families.ToDictionary(item => item.Id, item => item.FamilyId);
+        }
+        var columns = ListingColumns.For(page.Title, availableKeys);
+        var lookups = await LoadLookupsAsync(database, page.EntityType!, columns, cancellationToken);
+        return new ListingSnapshot
+        {
+            Columns = columns,
+            Rows = rows.Select(entity =>
+            {
+                var row = ToRow(page, entity, columns, lookups);
+                if (entity is Article article)
+                {
+                    row.Values["FamilyId"] = familyNameBySubfamily.GetValueOrDefault(article.SubfamilyId) ?? string.Empty;
+                    // Hidden filter keys for the family/subfamily picker (display columns keep designations).
+                    row.Values["SubfamilyOid"] = article.SubfamilyId == Guid.Empty
+                        ? string.Empty
+                        : article.SubfamilyId.ToString("D");
+                    row.Values["FamilyOid"] = familyIdBySubfamily.TryGetValue(article.SubfamilyId, out var familyId)
+                        && familyId != Guid.Empty
+                        ? familyId.ToString("D")
+                        : string.Empty;
+                }
+                return row;
+            }).ToList()
         };
     }
 
@@ -831,11 +1194,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         var byDay = documents
             .GroupBy(document => document.CreatedAt.Date)
+            .OrderByDescending(group => group.Key)
             .Select(group => Row(Guid.NewGuid(), false,
-                ("Date", group.Key.ToString("yyyy-MM-dd")),
+                ("Date", UiDateTimeFormat.FormatShortDate(group.Key)),
                 ("Documents", group.Count().ToString(CultureInfo.CurrentCulture)),
                 ("TotalFinal", group.Sum(item => item.TotalFinal).ToString("0.00", CultureInfo.CurrentCulture))))
-            .OrderByDescending(row => row["Date"])
             .ToList();
         return Grid("Data", "Date", byDay, ("Documentos", "Documents"), ("Total", "TotalFinal"));
     }
@@ -877,8 +1240,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             ("Number", document.Number),
             ("Type", document.Type),
             ("Name", document.Customer.Name),
-            ("TotalFinal", document.TotalFinal.ToString("0.00", CultureInfo.CurrentCulture)),
-            ("Date", document.CreatedAt.ToString("yyyy-MM-dd HH:mm")))).ToList();
+            ("TotalFinal", DocumentMoneyTotal.FormatFixed(document.TotalFinal, CultureInfo.CurrentCulture)),
+            ("Date", UiDateTimeFormat.FormatShortDateTime(document.CreatedAt)))).ToList();
         return Grid("Número", "Number", rows,
             ("Tipo", "Type"),
             ("Cliente", "Name"),
@@ -895,7 +1258,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             .OrderByDescending(file => file.LastWriteTime)
             .Select(file => Row(Guid.NewGuid(), false,
                 ("File", file.Name),
-                ("Date", file.LastWriteTime.ToString("yyyy-MM-dd HH:mm")),
+                ("Date", UiDateTimeFormat.FormatShortDateTime(file.LastWriteTime)),
                 ("Size", file.Length.ToString(CultureInfo.CurrentCulture)),
                 ("Path", file.FullName)))
             .ToList();
@@ -924,7 +1287,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         var values = new Dictionary<string, string>();
         foreach (var column in columns)
         {
-            values[column.Key] = ReadCell(entity, column.Key, lookups);
+            values[column.Key] = column.Key switch
+            {
+                "ButtonImage" => ReadButtonImage(entity),
+                _ => ReadCell(entity, column.Key, lookups)
+            };
         }
 
         return new ListingRow
@@ -933,6 +1300,12 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             CanDelete = page.CanDelete && CanRemove(entity),
             Values = values
         };
+    }
+
+    private static string ReadButtonImage(object entity)
+    {
+        var button = entity.GetType().GetProperty("Button")?.GetValue(entity) as Button;
+        return button?.Image ?? string.Empty;
     }
 
     private List<ListingField> Describe(PageSpec page, object entity, bool creating)
@@ -952,6 +1325,12 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
             // AO industrial withholding must not appear for PT/MZ tenants (including legacy stored amounts).
             if (property.Name == "WithholdingTaxAmount" && _system.IsAngola() == false)
+            {
+                continue;
+            }
+
+            // AT series validation code / «Comunicar à AT» are Portugal-only.
+            if (FiscalFeatures.IsEntityFieldVisible(property.Name, _system.Country) == false)
             {
                 continue;
             }
@@ -1044,6 +1423,9 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 continue;
             }
 
+            var enumType = kind == "enum"
+                ? (Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType)
+                : null;
             fields.Add(new ListingField
             {
                 Key = property.Name,
@@ -1051,6 +1433,10 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 Kind = property.Name is "Notes" or "Message" or "Value" ? "multiline" : kind,
                 Value = ReadRaw(entity, property),
                 Lookup = lookup,
+                Options = enumType is { IsEnum: true } ? Enum.GetNames(enumType) : null,
+                Choices = enumType is { IsEnum: true }
+                    ? ListingEnumDisplay.Choices(enumType)
+                    : null,
                 ReadOnly = readOnly,
                 Required = kind is not ("lookup") && IsRequired(property) || (lookup is not null && IsRequired(property)),
                 Group = FieldGroup(page.EntityType, property.Name),
@@ -1065,7 +1451,26 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             {
                 Key = "Pin",
                 Label = "PIN",
-                Kind = "text",
+                Kind = "password",
+                Value = string.Empty,
+                Required = creating,
+                Group = "Detalhe"
+            });
+            // Password is hashed/hidden; clear-text portal fields mirror the web UserEditDialog.
+            fields.Add(new ListingField
+            {
+                Key = "PortalPassword",
+                Label = Header("PortalPassword"),
+                Kind = "password",
+                Value = string.Empty,
+                Required = creating,
+                Group = "Detalhe"
+            });
+            fields.Add(new ListingField
+            {
+                Key = "PortalPasswordConfirm",
+                Label = Header("PortalPasswordConfirm"),
+                Kind = "password",
                 Value = string.Empty,
                 Required = creating,
                 Group = "Detalhe"
@@ -1089,7 +1494,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         if (page.EntityType == typeof(Article) || page.EntityType == typeof(ArticleFamily) || page.EntityType == typeof(ArticleSubfamily))
         {
             var button = page.EntityType.GetProperty("Button")?.GetValue(entity) as Button;
-            var group = page.EntityType == typeof(Article) ? "Detalhes 1" : null;
+            // GTK DialogArticle tab1 = Resx.global_record_main_detail ("Detalhes")
+            var group = page.EntityType == typeof(Article) ? "Detalhes" : null;
             fields.Add(new ListingField
             {
                 Key = "ButtonLabel",
@@ -1108,8 +1514,51 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             });
         }
 
+        if (page.EntityType == typeof(Article))
+        {
+            var modelIndex = fields.FindIndex(field => field.Key == "BarcodeLabelPrintModel");
+            var modelValue = modelIndex >= 0 ? fields[modelIndex].Value : string.Empty;
+            var modelLabel = BarcodeLabelModels.FirstOrDefault(item =>
+                string.Equals(item.Model, modelValue, StringComparison.OrdinalIgnoreCase)).Label
+                ?? BarcodeLabelModels[0].Label;
+            var modelField = new ListingField
+            {
+                Key = "BarcodeLabelPrintModel",
+                Label = Header("BarcodeLabelPrintModel"),
+                Kind = "choice",
+                Options = BarcodeLabelModels.Select(item => item.Label).ToList(),
+                Value = modelLabel,
+                Group = "Outros detalhes"
+            };
+            if (modelIndex >= 0)
+            {
+                fields[modelIndex] = modelField;
+            }
+            else
+            {
+                modelIndex = fields.Count;
+                fields.Add(modelField);
+            }
+
+            fields.Insert(modelIndex + 1, new ListingField
+            {
+                Key = "AssociatedPrinterId",
+                Label = Header("AssociatedPrinterId"),
+                Kind = "lookup",
+                Lookup = nameof(Printer),
+                Value = string.Empty,
+                Group = "Outros detalhes"
+            });
+        }
+
         return fields;
     }
+
+    private static readonly (string Model, string Label)[] BarcodeLabelModels =
+    [
+        ("100x50", "Modelo para impressão de Código de barras 100*50"),
+        ("40x30", "Modelo para impressão de Código de barras 40*30")
+    ];
 
     private static string? FieldGroup(Type entityType, string propertyName)
     {
@@ -1123,10 +1572,25 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return propertyName switch
             {
                 "Name" or "Login" or "ProfileId" or "CommissionGroupId" or "DateOfContract" or "PasswordReset" or "Pin"
+                    or "PortalPassword" or "PortalPasswordConfirm"
                     => "Detalhe",
-                "Residence" or "Locality" or "City" or "ZipCode" or "Phone" or "MobilePhone" or "Email"
+                "Residence" or "Locality" or "City" or "ZipCode" or "ZipCpde" or "Phone" or "MobilePhone" or "Email"
                     => "Contactos",
                 _ => "Outros"
+            };
+        }
+
+        if (entityType == typeof(Customer))
+        {
+            return propertyName switch
+            {
+                "Address" or "Locality" or "ZipCode" or "City" or "CountryId"
+                    or "Phone" or "MobilePhone" or "Fax" or "Email" or "WebSite"
+                    => "Morada e contactos",
+                "PriceTypeId" or "DiscountGroupId" or "DiscountType" or "Discount"
+                    or "CardNumber" or "CardMode" or "CardCredit"
+                    => "Comercial",
+                _ => "Geral"
             };
         }
 
@@ -1135,28 +1599,52 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return null;
         }
 
-        // Tab titles match GTK Resx: article_edit_dialog_tab1 / dialog_edit_article_tab2..tab4
+        // GTK DialogArticle AppendPage order / labels:
+        // 1) global_record_main_detail ("Detalhes")
+        // 2) dialog_edit_article_tab2_label ("Detalhes financeiros")
+        // 3) dialog_edit_article_tab3_label ("Outros detalhes")
+        // 4) dialog_edit_article_tab4_label1 ("Artigos Associados")
+        // 5) global_serial_number ("Número de série")
         return propertyName switch
         {
-            "Ord" or "Order" or "Code" or "CodeDealer" or "Designation" or "Barcode" or "FamilyId" or "SubfamilyId"
+            // Web ArticleEditDialog tab Detalhes: identification + classification + state flags
+            "Ord" or "Order" or "Code" or "CodeDealer" or "Designation" or "FamilyId" or "SubfamilyId"
                 or "TypeId" or "IsComposed" or "Favorite" or "UseWeighingBalance" or "Disabled"
-                => "Detalhes 1",
+                or "IsSdrPackaging" or "IsTicketing" or "UniqueArticles"
+                or "MeasurementUnitId" or "SizeUnitId" or "CommissionGroupId" or "DiscountGroupId"
+                => "Detalhes",
             "Price1" or "Price2" or "Price3" or "Price4" or "Price5" or "PriceWithVat" or "Discount"
                 or "PVPVariable" or "ClassId" or "VatOnTableId" or "VatDirectSellingId" or "VatExemptionReasonId"
                 => "Detalhes financeiros",
-            "UniqueArticles" => "Número de série",
+            // Barcode lives on GTK tab3 (Outros), not tab1
             _ => "Outros detalhes"
         };
     }
 
-    /// <summary>Stable article editor tab order (GTK order; reflection must not decide first tab).</summary>
+    /// <summary>Stable article editor tab order (GTK AppendPage order; reflection must not decide).</summary>
     public static IReadOnlyList<string> ArticleTabOrder { get; } =
     [
-        "Detalhes 1",
+        "Detalhes",
         "Detalhes financeiros",
         "Outros detalhes",
-        "Número de série",
-        "Artigos Associados"
+        "Artigos Associados",
+        "Número de série"
+    ];
+
+    /// <summary>Stable user editor tab order (GTK-style; reflection must not decide).</summary>
+    public static IReadOnlyList<string> UserTabOrder { get; } =
+    [
+        "Detalhe",
+        "Contactos",
+        "Outros"
+    ];
+
+    /// <summary>Stable customer editor tab order (reflection must not decide).</summary>
+    public static IReadOnlyList<string> CustomerTabOrder { get; } =
+    [
+        "Geral",
+        "Morada e contactos",
+        "Comercial"
     ];
 
     private static List<ListingColumn> PickColumns(IReadOnlyList<ListingField> fields)
@@ -1282,7 +1770,19 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return string.Empty;
         }
 
-        return ReadRaw(entity, property);
+        var raw = ReadRaw(entity, property);
+        var value = property.GetValue(entity);
+        if (value is Enum enumValue)
+        {
+            return ListingEnumDisplay.Label(enumValue);
+        }
+
+        if (entity is PaymentCondition && propertyName == "Designation")
+        {
+            return PaymentConditionLabels.Display(raw);
+        }
+
+        return raw;
     }
 
     private static bool IsGuidProperty(Type type)
@@ -1323,7 +1823,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         if (value is DateTime date)
         {
-            return date == default ? string.Empty : date.ToString("yyyy-MM-dd HH:mm");
+            return date == default ? string.Empty : UiDateTimeFormat.FormatShortDateTime(date);
         }
 
         if (value is decimal number)
@@ -1333,6 +1833,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         if (value is Enum)
         {
+            // Editor Value must stay the CLR name so the combo can select and save it.
             return value.ToString() ?? string.Empty;
         }
 
@@ -1342,9 +1843,10 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
     private static string? ApplyFields(Type type, object entity, IReadOnlyDictionary<string, string> fields)
     {
         ApplyButton(entity, fields);
+        ApplyDisabled(entity, fields);
         foreach (var pair in fields)
         {
-            if (pair.Key == "Pin")
+            if (pair.Key is "Pin" or "Disabled" or "PortalPassword" or "PortalPasswordConfirm")
             {
                 continue;
             }
@@ -1355,6 +1857,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 printer.ThermalMaxCharsPerLineNormal = columns.Normal;
                 printer.ThermalMaxCharsPerLineNormalBold = columns.Bold;
                 printer.ThermalMaxCharsPerLineSmall = columns.Small;
+                continue;
+            }
+
+            if (pair.Key == "AssociatedPrinterId")
+            {
                 continue;
             }
 
@@ -1371,6 +1878,15 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             var property = type.GetProperty(pair.Key);
             if (property is null || property.CanWrite == false)
             {
+                continue;
+            }
+
+            if (pair.Key == "BarcodeLabelPrintModel" && entity is Article)
+            {
+                var model = BarcodeLabelModels.FirstOrDefault(item =>
+                    string.Equals(item.Label, pair.Value, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.Model, pair.Value, StringComparison.OrdinalIgnoreCase)).Model;
+                property.SetValue(entity, string.IsNullOrWhiteSpace(model) ? "100x50" : model);
                 continue;
             }
 
@@ -1448,6 +1964,17 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         object stored = underlying == typeof(float) ? (float)number : underlying == typeof(double) ? (double)number : number;
         property.SetValue(entity, stored);
         return true;
+    }
+
+    /// <summary>Maps the editor Disabled checkbox onto inactive. Logical delete is left unchanged.</summary>
+    private static void ApplyDisabled(object entity, IReadOnlyDictionary<string, string> fields)
+    {
+        if (fields.TryGetValue("Disabled", out var raw) == false || entity is not Article article)
+        {
+            return;
+        }
+
+        ArticleListingVisibility.Apply(article, raw);
     }
 
     /// <summary>Writes the POS button label and image stored on the Button complex property.</summary>
@@ -1565,6 +2092,47 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return true;
     }
 
+    private static void PrepareNextCode(Type type, object entity, LogicPOSDbContext database)
+    {
+        var code = type.GetProperty("Code");
+        if (code is null || code.PropertyType != typeof(string))
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(code.GetValue(entity) as string))
+        {
+            code.SetValue(entity, NextCode(database, type));
+        }
+    }
+
+    /// <summary>
+    /// New-article editor: seed prices/button and next code only.
+    /// Does not call <see cref="DefaultString"/> so Designation stays empty for the user to fill.
+    /// </summary>
+    private static void PrepareArticleNewEditor(Type type, object entity, LogicPOSDbContext database)
+    {
+        foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
+        {
+            if (property.CanWrite == false)
+            {
+                continue;
+            }
+
+            if (property.PropertyType == typeof(Button) && property.GetValue(entity) is null)
+            {
+                property.SetValue(entity, new Button());
+            }
+
+            if (property.PropertyType == typeof(ArticlePrice) && property.GetValue(entity) is null)
+            {
+                property.SetValue(entity, ArticlePrice.Default());
+            }
+        }
+
+        PrepareNextCode(type, entity, database);
+    }
+
     private static void PrepareRequired(Type type, object entity, LogicPOSDbContext database)
     {
         foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -1590,11 +2158,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             }
         }
 
-        var code = type.GetProperty("Code");
-        if (code is not null && string.IsNullOrWhiteSpace(code.GetValue(entity) as string))
-        {
-            code.SetValue(entity, NextCode(database, type));
-        }
+        PrepareNextCode(type, entity, database);
     }
 
     private static string DefaultString(Type type, string property, object entity)
@@ -1646,6 +2210,78 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return (max + 1).ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// Listing Save bypasses Domain <c>CustomerCreator</c>; apply the same Portuguese NIF
+    /// rules used on the Domain create/update path (U-12).
+    /// </summary>
+    private static async Task<string?> ValidateCustomerFiscalNumberAsync(
+        LogicPOSDbContext database,
+        Customer customer,
+        CancellationToken cancellationToken)
+    {
+        string? countryCode2 = null;
+        if (customer.CountryId != Guid.Empty)
+        {
+            countryCode2 = await database.Countries.AsNoTracking()
+                .Where(item => item.Id == customer.CountryId)
+                .Select(item => item.Code2)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        if (PortugueseNif.AppliesToCountry(countryCode2) == false)
+        {
+            return null;
+        }
+
+        return PortugueseNif.IsValid(customer.FiscalNumber)
+            ? null
+            : "Invalid Portuguese fiscal number (NIF).";
+    }
+
+    /// <summary>
+    /// Listing Save bypasses Domain <c>CustomerCreator</c>; mirror its name/fiscal uniqueness
+    /// so «Consumidor Final» (and any NIF) cannot be inserted twice.
+    /// </summary>
+    private static async Task<string?> FindCustomerCreateConflictAsync(
+        LogicPOSDbContext database,
+        Customer customer,
+        CancellationToken cancellationToken)
+    {
+        var name = customer.Name?.Trim() ?? string.Empty;
+        var fiscal = customer.FiscalNumber?.Trim() ?? string.Empty;
+        if (name.Length > 0
+            && await database.Customers.AsNoTracking()
+                .AnyAsync(item => item.IsDeleted == false && item.Name == name, cancellationToken))
+        {
+            return $"Nome '{name}' já existe.";
+        }
+
+        if (fiscal.Length > 0
+            && await database.Customers.AsNoTracking()
+                .AnyAsync(item => item.IsDeleted == false && item.FiscalNumber == fiscal, cancellationToken))
+        {
+            return $"Número fiscal '{fiscal}' já existe.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Listing Save bypasses <c>PrinterCreator</c>. Mirror designation uniqueness only;
+    /// the Windows printer name (<c>NetworkName</c>) may be shared.
+    /// </summary>
+    private static async Task<string?> FindPrinterDesignationConflictAsync(
+        LogicPOSDbContext database,
+        Printer printer,
+        CancellationToken cancellationToken)
+    {
+        var designations = await database.Printers.AsNoTracking()
+            .Where(item => item.Id != printer.Id)
+            .Select(item => item.Designation)
+            .ToListAsync(cancellationToken);
+        return PrinterDesignationRules.ConflictMessage(printer.Designation, designations);
+    }
+
     private async Task<string?> FillForeignKeysAsync(LogicPOSDbContext database, Type type, object entity, CancellationToken cancellationToken)
     {
         foreach (var property in type.GetProperties(BindingFlags.Instance | BindingFlags.Public))
@@ -1660,10 +2296,25 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 continue;
             }
 
+            if (type == typeof(User) && property.Name == "ProfileId")
+            {
+                return "Indique o perfil.";
+            }
+
             var target = LookupType(type, property.Name);
             if (target is null)
             {
                 continue;
+            }
+
+            if (property.Name == "CountryId" && target == typeof(Country))
+            {
+                var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+                if (preferred is { } country)
+                {
+                    property.SetValue(entity, country.Id);
+                    continue;
+                }
             }
 
             var rows = await MaterializeAsync(database, target, cancellationToken);
@@ -1695,6 +2346,47 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
         user.AccessPin = _passwords.HashPassword(pin);
         user.PasswordReset = false;
+    }
+
+    /// <summary>
+    /// Sets User.Password (web/portal). Empty on edit keeps the current hash; create requires min 8 chars (web parity).
+    /// </summary>
+    private string? ApplyPortalPassword(User user, IReadOnlyDictionary<string, string> fields, bool creating)
+    {
+        fields.TryGetValue("PortalPassword", out var password);
+        fields.TryGetValue("PortalPasswordConfirm", out var confirm);
+        password = (password ?? string.Empty).Trim();
+        confirm = (confirm ?? string.Empty).Trim();
+
+        if (password.Length == 0 && confirm.Length == 0)
+        {
+            if (creating)
+            {
+                return "Indique a palavra-passe do portal (mínimo 8 caracteres).";
+            }
+
+            return null;
+        }
+
+        if (password.Length == 0 || confirm.Length == 0)
+        {
+            return "Preencha a palavra-passe do portal e a confirmação, ou deixe ambas em branco.";
+        }
+
+        if (PortalPasswordRules.IsStrongEnough(password) == false)
+        {
+            return $"A palavra-passe do portal tem de ter pelo menos {PortalPasswordRules.MinimumLength} caracteres.";
+        }
+
+        if (string.Equals(password, confirm, StringComparison.Ordinal) == false)
+        {
+            return "A confirmação da palavra-passe do portal não coincide.";
+        }
+
+        user.Password = _passwords.HashPassword(password);
+        user.PasswordReset = false;
+        user.PasswordResetDate = DateTime.Now;
+        return null;
     }
 
     private async Task<ListingSaveResult> CommunicateSeriesAtAsync(Guid? id, CancellationToken cancellationToken)
@@ -1819,6 +2511,49 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             : DateTime.Today;
     }
 
+    /// <summary>
+    /// Web ArticleEditDialog keeps Família and Subfamília as separate lookups; Article only stores SubfamilyId.
+    /// </summary>
+    private static async Task EnsureArticleFamilyFieldAsync(
+        LogicPOSDbContext database,
+        List<ListingField> fields,
+        Article article,
+        CancellationToken cancellationToken)
+    {
+        if (fields.Any(field => field.Key == "FamilyId"))
+        {
+            return;
+        }
+
+        Guid? familyId = null;
+        if (article.SubfamilyId != Guid.Empty)
+        {
+            familyId = await database.ArticleSubfamilies.AsNoTracking()
+                .Where(item => item.Id == article.SubfamilyId)
+                .Select(item => (Guid?)item.FamilyId)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var familyField = new ListingField
+        {
+            Key = "FamilyId",
+            Label = Header("FamilyId"),
+            Kind = "lookup",
+            Lookup = nameof(ArticleFamily),
+            Value = familyId is Guid id && id != Guid.Empty ? id.ToString() : string.Empty,
+            Group = "Detalhes"
+        };
+        var subfamilyIndex = fields.FindIndex(field => field.Key == "SubfamilyId");
+        if (subfamilyIndex >= 0)
+        {
+            fields.Insert(subfamilyIndex, familyField);
+        }
+        else
+        {
+            fields.Add(familyField);
+        }
+    }
+
     private static async Task AddArticleExtrasAsync(LogicPOSDbContext database, List<ListingField> fields, Article article, Guid articleId, CancellationToken cancellationToken)
     {
         var children = await database.ArticleCompositions.AsNoTracking()
@@ -1852,6 +2587,17 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             ShowWhen = "UniqueArticles",
             Value = serials.Count == 0 ? "Ainda não há números de série neste artigo." : string.Join(", ", serials)
         });
+
+        var printerId = await database.PrinterAssociations.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.EntityId == articleId)
+            .Select(item => (Guid?)item.PrinterId)
+            .FirstOrDefaultAsync(cancellationToken);
+        var printerField = fields.FirstOrDefault(field => field.Key == "AssociatedPrinterId");
+        if (printerField is not null)
+        {
+            printerField.Value = printerId is Guid id && id != Guid.Empty ? id.ToString() : string.Empty;
+        }
+
         _ = article;
     }
 
@@ -1878,6 +2624,73 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             ShowWhen = "IsComposed",
             Value = FormDecimal.Format(quantity, FormDecimalKind.Quantity)
         });
+    }
+
+    private static async Task<string?> SaveArticlePrinterAsync(
+        LogicPOSDbContext database,
+        Guid articleId,
+        IReadOnlyDictionary<string, string> fields,
+        CancellationToken cancellationToken)
+    {
+        if (fields.TryGetValue("AssociatedPrinterId", out var raw) == false)
+        {
+            return null;
+        }
+
+        Guid? printerId = null;
+        if (string.IsNullOrWhiteSpace(raw) == false)
+        {
+            if (Guid.TryParse(raw, out var parsed) == false || parsed == Guid.Empty)
+            {
+                return "Impressora de etiquetas inválida.";
+            }
+
+            var exists = await database.Printers.AsNoTracking()
+                .AnyAsync(item => item.Id == parsed && item.IsDeleted == false, cancellationToken);
+            if (exists == false)
+            {
+                return "Impressora de etiquetas não encontrada.";
+            }
+
+            printerId = parsed;
+        }
+
+        var links = await database.PrinterAssociations
+            .Where(item => item.EntityId == articleId && item.IsDeleted == false)
+            .ToListAsync(cancellationToken);
+        if (printerId is null)
+        {
+            foreach (var link in links)
+            {
+                link.IsDeleted = true;
+                link.DeletedAt = DateTime.Now;
+                link.UpdatedAt = DateTime.Now;
+            }
+
+            return null;
+        }
+
+        var current = links.FirstOrDefault();
+        if (current is null)
+        {
+            database.PrinterAssociations.Add(new PrinterAssociation
+            {
+                PrinterId = printerId.Value,
+                EntityId = articleId
+            });
+            return null;
+        }
+
+        current.PrinterId = printerId.Value;
+        current.UpdatedAt = DateTime.Now;
+        foreach (var extra in links.Skip(1))
+        {
+            extra.IsDeleted = true;
+            extra.DeletedAt = DateTime.Now;
+            extra.UpdatedAt = DateTime.Now;
+        }
+
+        return null;
     }
 
     private static async Task<string?> SaveArticleChildrenAsync(LogicPOSDbContext database, Guid articleId, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken)
@@ -2025,16 +2838,289 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return true;
     }
 
-    private static bool MatchesFilter(PageSpec page, object row)
+    private bool MatchesFilter(PageSpec page, object row)
     {
+        if (page.EntityType == typeof(WorkSessionPeriod) && row is WorkSessionPeriod period)
+        {
+            return WorkSessionListing.Include(period.Type, period.Status);
+        }
+
         if (page.EntityType != typeof(PreferenceParameter) || row is not PreferenceParameter parameter)
         {
             return true;
         }
 
+        // AGT-FE rows only for Angola; SERVICE_AT_* (AT credentials) only for Portugal.
+        if (FiscalFeatures.IsPreferenceVisible(parameter.Token, _system.Country) == false)
+        {
+            return false;
+        }
+
+        if (string.Equals(parameter.Token, DemoDataParameterTokens.Enabled, StringComparison.OrdinalIgnoreCase)
+            && _license.Demo == false)
+        {
+            return false;
+        }
+
+        // Hidden bookkeeping token for demo generation — never list in BO.
+        if (string.Equals(parameter.Token, DemoDataParameterTokens.LastGeneratedDate, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
         var company = parameter.Token.StartsWith("COMPANY", StringComparison.OrdinalIgnoreCase)
-            || parameter.Token.StartsWith("REPORT", StringComparison.OrdinalIgnoreCase);
+            || parameter.Token.StartsWith("REPORT", StringComparison.OrdinalIgnoreCase)
+            || parameter.Token.StartsWith("AGT_FE", StringComparison.OrdinalIgnoreCase);
         return page.Filter == "company" ? company : company == false;
+    }
+
+    private static bool IsTruthyPreference(string? value) =>
+        string.Equals(value, "true", StringComparison.OrdinalIgnoreCase)
+        || value == "1"
+        || string.Equals(value, "sim", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Ensures Lei PT company fiscal-mark preferences exist. Idempotent for Id and Token:
+    /// skips when either already exists and tolerates concurrent inserts (UNIQUE races).
+    /// </summary>
+    internal static async Task EnsureLeiPtCompanyFiscalMarksAsync(LogicPOSDbContext database, CancellationToken cancellationToken)
+    {
+        // Guids must not collide with seeded PreferenceParameters.Id values (e.g. SYSTEM_CURRENCY_OID).
+        var marks = new (Guid Id, string Token, string Label, uint Order)[]
+        {
+            (new Guid("c3d4e5f6-a7b8-4901-c234-56789abcde01"), CompanyFiscalMarkTokens.RegimeArtigo53, "Regime de isenção (art.º 53.º)", 112),
+            (new Guid("d4e5f6a7-b8c9-4012-d345-6789abcdef12"), CompanyFiscalMarkTokens.VendedorAmbulante, "Vendedor ambulante", 113)
+        };
+
+        var tokens = marks.Select(mark => mark.Token).ToArray();
+        var ids = marks.Select(mark => mark.Id).ToArray();
+        var existing = await database.PreferenceParameters
+            .AsNoTracking()
+            .Where(item => tokens.Contains(item.Token) || ids.Contains(item.Id))
+            .Select(item => new { item.Id, item.Token })
+            .ToListAsync(cancellationToken);
+
+        var existingTokens = existing.Select(item => item.Token).ToHashSet(StringComparer.Ordinal);
+        var existingIds = existing.Select(item => item.Id).ToHashSet();
+        if (tokens.All(existingTokens.Contains))
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        var pending = false;
+        foreach (var mark in marks)
+        {
+            if (existingTokens.Contains(mark.Token))
+            {
+                continue;
+            }
+
+            if (existingIds.Contains(mark.Id))
+            {
+                // Id reserved by another PreferenceParameters row — do not insert or overwrite.
+                AppLogging.Warning(
+                    null,
+                    "Lei PT company fiscal mark {Token} skipped: PreferenceParameters.Id {Id} is already in use",
+                    mark.Token,
+                    mark.Id);
+                continue;
+            }
+
+            database.PreferenceParameters.Add(new PreferenceParameter
+            {
+                Id = mark.Id,
+                Token = mark.Token,
+                Value = "False",
+                Required = false,
+                RegEx = "RegexBoolean",
+                ResourceString = mark.Label,
+                FormType = 1,
+                FormPageNo = 1,
+                InputType = LogicPOS.Domain.Enums.PreferenceParameterInputType.CheckButton,
+                Order = mark.Order,
+                Code = mark.Order.ToString(),
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+            existingTokens.Add(mark.Token);
+            existingIds.Add(mark.Id);
+            pending = true;
+        }
+
+        if (pending == false)
+        {
+            return;
+        }
+
+        try
+        {
+            await database.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Another caller inserted the same Id/Token first — drop our pending inserts.
+            foreach (var entry in database.ChangeTracker.Entries<PreferenceParameter>()
+                         .Where(entry => entry.State == EntityState.Added)
+                         .ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+
+            var present = await database.PreferenceParameters
+                .AsNoTracking()
+                .CountAsync(item => tokens.Contains(item.Token), cancellationToken);
+            if (present < tokens.Length)
+            {
+                throw;
+            }
+        }
+    }
+
+    private static async Task EnsureCompanyTransportObligationParameterAsync(
+        LogicPOSDbContext database,
+        CancellationToken cancellationToken)
+    {
+        const string token = CompanyFiscalMarkTokens.CommunicateTransportDocuments;
+        var exists = await database.PreferenceParameters
+            .AnyAsync(item => item.IsDeleted == false && item.Token == token, cancellationToken);
+        if (exists)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        database.PreferenceParameters.Add(new PreferenceParameter
+        {
+            Id = new Guid("b4e8c2a1-7f3d-4e91-9c6a-2d8f5e0b1a43"),
+            Token = token,
+            Value = "False",
+            Required = false,
+            RegEx = "RegexBoolean",
+            ResourceString = "prefparam_company_communicate_transport_documents",
+            FormType = 1,
+            FormPageNo = 1,
+            InputType = LogicPOS.Domain.Enums.PreferenceParameterInputType.CheckButton,
+            Order = 115,
+            Code = "115",
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        await database.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Ensures the AGT-FE private key preference exists so BackOffice company settings can edit it
+    /// even when the database was seeded without the Angola-specific row.
+    /// </summary>
+    private static async Task EnsureAgtFeCompanyParametersAsync(LogicPOSDbContext database, CancellationToken cancellationToken)
+    {
+        const string token = "AGT_FE_RSA_PRIVATE_KEY";
+        var row = await database.PreferenceParameters
+            .FirstOrDefaultAsync(item => item.IsDeleted == false && item.Token == token, cancellationToken);
+        if (row is not null)
+        {
+            // Existing DBs may have Text + AlfaNumeric regex that rejects PEM (dashes, newlines, +/=).
+            var dirty = false;
+            if (row.InputType != LogicPOS.Domain.Enums.PreferenceParameterInputType.Multiline)
+            {
+                row.InputType = LogicPOS.Domain.Enums.PreferenceParameterInputType.Multiline;
+                dirty = true;
+            }
+
+            if (string.Equals(row.RegEx, "RegexAlfaNumericExtended", StringComparison.OrdinalIgnoreCase))
+            {
+                row.RegEx = string.Empty;
+                dirty = true;
+            }
+
+            if (row.Order < 999)
+            {
+                row.Order = 999;
+                row.Code = "999";
+                dirty = true;
+            }
+
+            if (dirty)
+            {
+                row.UpdatedAt = DateTime.Now;
+                await database.SaveChangesAsync(cancellationToken);
+            }
+
+            return;
+        }
+
+        var now = DateTime.Now;
+        database.PreferenceParameters.Add(new PreferenceParameter
+        {
+            Id = new Guid("f2d460a4-5a90-4c19-9fd9-382e3266ad3e"),
+            Token = token,
+            Value = null,
+            Required = false,
+            RegEx = string.Empty,
+            ResourceString = "Chave Privada AGT-FE",
+            FormType = 1,
+            FormPageNo = 1,
+            InputType = LogicPOS.Domain.Enums.PreferenceParameterInputType.Multiline,
+            Order = 999,
+            Code = "999",
+            CreatedAt = now,
+            UpdatedAt = now
+        });
+        await database.SaveChangesAsync(cancellationToken);
+    }
+
+    private static async Task EnsureAgtOperationalPreferencesAsync(
+        LogicPOSDbContext database,
+        CancellationToken cancellationToken)
+    {
+        var tokens = new[]
+        {
+            LogicPOS.Application.Features.Finance.Agt.AgtFePreferenceTokens.ElectronicInvoicingEnabled,
+            LogicPOS.Application.Features.Finance.Agt.AgtFePreferenceTokens.AutoSendDocuments,
+            LogicPOS.Application.Features.Finance.Agt.AgtFePreferenceTokens.SyncValidationStatus,
+            LogicPOS.Application.Features.Finance.Agt.AgtFePreferenceTokens.SyncValidationIntervalMinutes
+        };
+        var existing = await database.PreferenceParameters
+            .Where(item => item.IsDeleted == false && tokens.Contains(item.Token))
+            .Select(item => item.Token)
+            .ToListAsync(cancellationToken);
+        if (existing.Count == tokens.Length)
+        {
+            return;
+        }
+
+        var now = DateTime.Now;
+        void Add(Guid id, string token, string value, string regex, string label, LogicPOS.Domain.Enums.PreferenceParameterInputType inputType, uint order)
+        {
+            if (existing.Contains(token))
+            {
+                return;
+            }
+
+            database.PreferenceParameters.Add(new PreferenceParameter
+            {
+                Id = id,
+                Token = token,
+                Value = value,
+                Required = true,
+                RegEx = regex,
+                ResourceString = label,
+                FormType = 2,
+                FormPageNo = 1,
+                InputType = inputType,
+                Order = order,
+                Code = order.ToString(),
+                CreatedAt = now,
+                UpdatedAt = now
+            });
+        }
+
+        Add(new Guid("a7c3e91f-4b2d-4e8a-9f1c-6d5e8b0a2c41"), tokens[0], "False", "RegexBoolean", "Facturação electrónica AGT", LogicPOS.Domain.Enums.PreferenceParameterInputType.CheckButton, 905u);
+        Add(new Guid("b8d4f02a-5c3e-4f9b-a02d-7e6f9c1b3d52"), tokens[1], "False", "RegexBoolean", "Enviar documentos à AGT", LogicPOS.Domain.Enums.PreferenceParameterInputType.CheckButton, 906u);
+        Add(new Guid("c9e5a13b-6d4f-40ac-b13e-8f7a0d2c4e63"), tokens[2], "False", "RegexBoolean", "Sincronizar estado de validação AGT", LogicPOS.Domain.Enums.PreferenceParameterInputType.CheckButton, 907u);
+        Add(new Guid("dae6b24c-7e5a-41bd-c24f-9a8b1e3d5f74"), tokens[3], "30", "RegexInteger", "Intervalo de sincronização AGT (minutos)", LogicPOS.Domain.Enums.PreferenceParameterInputType.Text, 908u);
+        await database.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<ListingSaveResult> OpenDayAsync(CancellationToken cancellationToken)
@@ -2411,12 +3497,12 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             SourcePayment = "P",
             Mechanism = "NU",
             Amount = due,
-            AmountInWords = due.ToString("0.00", CultureInfo.CurrentCulture),
+            AmountInWords = PortugueseMoneyWords.Convert(due, "EUR"),
             SourceId = document.Number,
             CurrencyCode = "EUR",
             CurrencyAmount = due,
             ExchangeRate = 1,
-            Notes = document.Id.ToString()
+            Notes = string.Empty
         };
         database.Receipts.Add(receipt);
         database.Payments.Add(new Payment
@@ -2453,10 +3539,13 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             .Select(item => new { item.PermissionItemId, item.Granted })
             .ToListAsync(cancellationToken);
         var keepPermissions = ProfileMenuAccess.KeepsPermissionsMenu(profileId);
-        // Profiles that were never edited keep the full menu, including Permissões.
+        // Owner with no rows yet keeps the full menu. Other profiles without rows get nothing
+        // (seeded waiters/barmen have no PermissionProfile rows — must not mean "allow all").
         if (grants.Count == 0)
         {
-            return null;
+            return keepPermissions
+                ? null
+                : ProfileMenuAccess.AllowedTitles([], keepPermissionsMenu: false);
         }
 
         var grantedIds = grants.Where(item => item.Granted).Select(item => item.PermissionItemId).ToHashSet();
@@ -2603,7 +3692,17 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return ListingSaveResult.Fail("Recibo não encontrado.");
         }
 
-        if (Guid.TryParse(receipt.Notes, out var documentId))
+        var linkedIds = await database.Payments.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.ReceiptId == receipt.Id)
+            .Select(item => item.DocumentId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        if (linkedIds.Count == 0 && Guid.TryParse(receipt.Notes, out var legacyDocumentId))
+        {
+            linkedIds.Add(legacyDocumentId);
+        }
+
+        foreach (var documentId in linkedIds)
         {
             var document = await database.Documents.FirstOrDefaultAsync(item => item.Id == documentId, cancellationToken);
             if (document is not null)
@@ -2650,17 +3749,19 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
     private async Task<ListingSaveResult> RestoreAsync(string? path, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(path) || File.Exists(path) == false)
-        {
-            return ListingSaveResult.Fail("Selecione um ficheiro de backup.");
-        }
-
-        if (string.Equals(Path.GetFileName(path), "RESTAURAR", StringComparison.Ordinal) == false && path.EndsWith(".db", StringComparison.OrdinalIgnoreCase) == false)
-        {
-            return ListingSaveResult.Fail("O ficheiro de backup não é válido.");
-        }
-
         var livePath = await DatabasePathAsync(cancellationToken);
+        var validation = DatabaseRestoreSafety.ValidateCandidateFile(livePath, path);
+        if (validation is not null)
+        {
+            return ListingSaveResult.Fail(validation);
+        }
+
+        var bakError = DatabaseRestoreSafety.TryCreateLiveBak(livePath, DateTime.Now);
+        if (bakError is not null)
+        {
+            return ListingSaveResult.Fail(bakError);
+        }
+
         await using var source = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadOnly }.ToString());
         await using var destination = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = livePath }.ToString());
         await source.OpenAsync(cancellationToken);
@@ -2900,6 +4001,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             query = (IQueryable)where.MakeGenericMethod(type).Invoke(null, [query, lambda])!;
         }
 
+        // Button is a ComplexType on Article/Family/Subfamily — always loaded; Include("Button") is invalid.
+
         var toList = typeof(EntityFrameworkQueryableExtensions).GetMethods()
             .First(method => method.Name == "ToListAsync"
                 && method.GetParameters().Length == 2
@@ -3123,6 +4226,11 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             return "Tipo de Impressora";
         }
 
+        if (entityType == typeof(SystemNotification) && propertyName == "TypeId")
+        {
+            return "Tipo de notificação";
+        }
+
         return Header(propertyName);
     }
 
@@ -3167,11 +4275,22 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
     private static string DisplayLabel(object row)
     {
-        foreach (var name in new[] { "Designation", "Name", "Token", "Acronym", "Code", "Message" })
+        foreach (var name in new[] { "Designation", "Name", "Token", "Acronym", "Code", "ZipCode", "Message" })
         {
             var value = ReadString(row, name);
             if (string.IsNullOrWhiteSpace(value) == false)
             {
+                if (name == "ZipCode")
+                {
+                    var locality = ReadString(row, "Locality");
+                    return string.IsNullOrWhiteSpace(locality) ? value : value + " — " + locality;
+                }
+
+                if (name == "Designation" && row is PaymentCondition)
+                {
+                    return PaymentConditionLabels.Display(value);
+                }
+
                 return value;
             }
         }
@@ -3210,14 +4329,14 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
     private static PageSpec[] BuildPages()
     {
-        PageSpec Entity(string title, Type type, bool create = true, bool edit = true, bool delete = true, string? filter = null, ListingAction[]? actions = null)
-            => new(title, PageKind.Entity, type, create, edit, delete, filter, actions ?? [], []);
+        PageSpec Entity(string title, Type type, bool create = true, bool edit = true, bool delete = true, string? filter = null, ListingAction[]? actions = null, string[]? modes = null)
+            => new(title, PageKind.Entity, type, create, edit, delete, filter, actions ?? [], modes ?? []);
 
         return
         [
             Entity("Famílias", typeof(ArticleFamily)),
             Entity("Subfamílias", typeof(ArticleSubfamily)),
-            Entity("Artigos", typeof(Article)),
+            Entity("Artigos", typeof(Article), modes: ["Ativo", "Inativo", "Todos"]),
             Entity("Tipo de artigos", typeof(ArticleType)),
             Entity("Classe do artigo", typeof(ArticleClass)),
             Entity("Tipo de Preço", typeof(PriceType)),
@@ -3236,7 +4355,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             Entity("Tipo de documento", typeof(DocumentType)),
             Entity("Taxas de imposto", typeof(VatRate)),
             Entity("Motivo de isenção de IVA", typeof(VatExemptionReason)),
-            Entity("Cond. de Pagamento", typeof(PaymentCondition)),
+            Entity("Condições de Pagamento", typeof(PaymentCondition)),
             Entity("Métodos de pagamento", typeof(PaymentMethod)),
             Entity("Clientes", typeof(Customer)),
             Entity("Tipo de clientes", typeof(CustomerType)),
@@ -3250,6 +4369,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             Entity("Display de Cliente", typeof(PoleDisplay)),
             Entity("Balanças", typeof(WeighingMachine)),
             Entity("País", typeof(Country)),
+            Entity("Códigos-postais", typeof(PostalLocality), create: false, edit: false, delete: false),
             Entity("Moeda", typeof(Currency)),
             Entity("Locais", typeof(Place)),
             Entity("Mesas", typeof(Table)),
@@ -3261,15 +4381,15 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             Entity("Parâmetros da Empresa", typeof(PreferenceParameter), create: false, delete: false, filter: "company"),
             Entity("Parâmetros de Sistema", typeof(PreferenceParameter), create: false, delete: false, filter: "system"),
             Entity("Terminais", typeof(Terminal)),
-            Entity("Recibos", typeof(Receipt), create: false, edit: false, actions:
+            Entity("Recibos", typeof(Receipt), create: false, edit: false, delete: false, actions:
             [
                 new ListingAction { Key = "undo-receipt", Label = "Anular" }
             ]),
             new("Emissão Recibos", PageKind.ReceiptEmission, null, false, false, false, null, [new ListingAction { Key = "emit-receipt", Label = "Emitir" }], []),
-            new("Conta.Corr.", PageKind.CurrentAccount, null, false, false, false, null, [], []),
+            new("Conta corrente", PageKind.CurrentAccount, null, false, false, false, null, [], []),
             new("Relatórios", PageKind.Reports, null, false, false, false, null, [], ["Vendas por dia", "Vendas por cliente", "Vendas por artigo"]),
             Entity("Notificações", typeof(SystemNotification)),
-            Entity("Registro de alterações (Changelog)", typeof(SystemAudit), create: false, edit: false, delete: false),
+            Entity("Registo de alterações", typeof(SystemAudit), create: false, edit: false, delete: false),
             new("Backup DB", PageKind.Files, null, false, false, false, "backups", [new ListingAction { Key = "backup", Label = "Criar backup" }], []),
             new("Restaurar DB", PageKind.Files, null, false, false, false, "backups", [new ListingAction { Key = "restore", Label = "Restaurar" }], []),
             new("Importar Artigos", PageKind.Files, null, false, false, false, "exports", [new ListingAction { Key = "import-articles", Label = "Importar" }], []),
@@ -3279,7 +4399,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             // SAF-T ano / mês / período are menu dialogs on BackOfficeWindow (not Notice listing pages).
             new("Documentos AGT", PageKind.Notice, null, false, false, false, "A consulta online de documentos AGT está disponível no modo cloud.", [new ListingAction { Key = "agt-consult", Label = "Consultar" }], []),
             new("Séries AGT", PageKind.Notice, null, false, false, false, "A consulta online de séries AGT está disponível no modo cloud.", [], []),
-            Entity("Sessões de Trab.", typeof(WorkSessionPeriod), actions:
+            Entity("Sessões de Trabalho", typeof(WorkSessionPeriod), actions:
             [
                 new ListingAction { Key = "open-session", Label = "Abrir sessão" },
                 new ListingAction { Key = "close-session", Label = "Fechar sessão" },

@@ -12,7 +12,7 @@ public sealed class LoginService : ILoginService
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly IPasswordHasher _passwordHasher;
-    private readonly DesktopAuditingInformationService? _auditing;
+    private readonly IAuditingInformationService? _auditing;
     private Guid? _selectedTerminalId;
 
     public LoginService(
@@ -22,7 +22,7 @@ public sealed class LoginService : ILoginService
     {
         _scopes = scopes;
         _passwordHasher = passwordHasher;
-        _auditing = auditing as DesktopAuditingInformationService;
+        _auditing = auditing;
     }
 
     public async Task<IReadOnlyList<UserOption>> GetUsersAsync(CancellationToken cancellationToken = default)
@@ -129,7 +129,7 @@ public sealed class LoginService : ILoginService
 
         if (user.IsDeleted)
         {
-            return new LoginAttemptResult(false, "Utilizador desactivado");
+            return new LoginAttemptResult(false, "Utilizador desativado");
         }
 
         if (_passwordHasher.VerifyPassword(pin, user.AccessPin) == false)
@@ -152,6 +152,34 @@ public sealed class LoginService : ILoginService
         _auditing?.SetUser(user.Id);
         _auditing?.SetTerminal(terminalId);
         return new LoginAttemptResult(true, user.Name);
+    }
+
+    public async Task<LoginAttemptResult> VerifyPinAsync(Guid userId, string pin, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var user = await database.Users
+            .AsNoTracking()
+            .Where(candidate => candidate.Id == userId)
+            .Select(candidate => new { candidate.IsDeleted, candidate.AccessPin })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (user is null)
+        {
+            return new LoginAttemptResult(false, "Utilizador não encontrado");
+        }
+
+        if (user.IsDeleted)
+        {
+            return new LoginAttemptResult(false, "Utilizador desativado");
+        }
+
+        if (_passwordHasher.VerifyPassword(pin ?? string.Empty, user.AccessPin) == false)
+        {
+            return new LoginAttemptResult(false, "PIN inválido");
+        }
+
+        return new LoginAttemptResult(true, string.Empty);
     }
 
     public async Task<LoginAttemptResult> ReplaceDefaultPinAsync(

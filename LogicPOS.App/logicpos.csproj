@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -20,13 +20,17 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.2" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageReference Include="PDFtoImage" Version="5.4.0" />
-    <PackageReference Include="System.Drawing.Common" Version="9.0.9" />
     <PackageReference Include="System.IO.Ports" Version="9.0.9" />
+
     <PackageReference Include="Svg.Controls.Skia.Avalonia" Version="12.0.0.17" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\LogicPOS.Core\LogicPOS.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LogicPOS.Core.Tests" />
   </ItemGroup>
 
   <ItemGroup>
@@ -36,6 +40,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Images/fonts only. Do NOT glob Themes: Avalonia already includes **/*.axaml as
+         AvaloniaXaml→AvaloniaResource; a second Themes\**\* entry duplicates
+         /Themes/GlassButton.axaml and crashes Main (ArgumentException same key). -->
     <AvaloniaResource Include="Assets\**\*" />
   </ItemGroup>
 

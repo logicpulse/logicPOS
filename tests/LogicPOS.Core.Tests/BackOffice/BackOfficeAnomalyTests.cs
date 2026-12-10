@@ -94,7 +94,8 @@ public class BackOfficeAnomalyTests
     public void Profile_menu_keeps_ungated_titles_and_filters_the_rest()
     {
         Assert.False(ProfileMenuAccess.IsRestricted("Backup DB"));
-        Assert.False(ProfileMenuAccess.IsRestricted("Novo Doc."));
+        Assert.False(ProfileMenuAccess.IsRestricted("Primeiros passos"));
+        Assert.True(ProfileMenuAccess.IsRestricted("Novo Doc."));
         Assert.True(ProfileMenuAccess.IsRestricted("Artigos"));
         Assert.True(ProfileMenuAccess.IsRestricted("Recibos"));
 
@@ -230,6 +231,15 @@ public class BackOfficeAnomalyTests
         var plan = LocalStockService.PlanBulkLocation(ArticleSerialNumberStatus.Available);
         Assert.False(plan.DeleteSourceWhenEmpty);
         Assert.Equal(ArticleSerialNumberStatus.Available, plan.DestinationStatus);
+    }
+
+    [Fact]
+    public void Document_stock_out_marks_serial_sold_and_cancel_restores_available()
+    {
+        Assert.Equal(-1m, LocalDocumentStockProcessor.SignedQuantity(ProcessArticleStockMode.Out, 1m, reverse: false));
+        Assert.Equal(ArticleSerialNumberStatus.Sold, LocalDocumentStockProcessor.SerialStatusFor(ProcessArticleStockMode.Out, reverse: false));
+        Assert.Equal(1m, LocalDocumentStockProcessor.SignedQuantity(ProcessArticleStockMode.Out, 1m, reverse: true));
+        Assert.Equal(ArticleSerialNumberStatus.Available, LocalDocumentStockProcessor.SerialStatusFor(ProcessArticleStockMode.Out, reverse: true));
     }
 
     [Fact]

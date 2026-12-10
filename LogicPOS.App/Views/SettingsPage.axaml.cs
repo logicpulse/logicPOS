@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text;
+﻿using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -8,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using LogicPOS.App.Themes;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,31 +18,39 @@ public partial class SettingsPage : UserControl
 {
     private static readonly string[] CategoryOrder =
     [
-        "Empresa", "Geral", "SAFT", "Email", "Impressão", "Backup", "Stock", "Relatórios", "Pastas", "Notificações", "Outros"
+        "Empresa", "Geral", "Aparência", "SAFT", "Email", "Impressão", "Backup", "Stock", "Relatórios", "Pastas", "Notificações", "Outros"
     ];
 
     private readonly List<(Guid Id, string Token, string Order, string Code, string Notes, Func<string> Read)> _fields = new();
-    private readonly Dictionary<string, Grid> _pages = new();
+    private readonly Dictionary<string, Control> _pages = new();
     private readonly Dictionary<string, Control> _byToken = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<(Grid Grid, int Columns, List<(Control Block, bool Wide)> Blocks)> _cardGrids = new();
     private List<LookupOption> _countries = [];
     private static List<LookupOption>? _countryCache;
     private string _title = string.Empty;
     private string _tab = string.Empty;
+    private bool _portrait;
 
     public SettingsPage()
     {
         InitializeComponent();
+        EnglishUi.Apply(this);
+        ListingNotice.BindToast(Notice, this);
+        SizeChanged += (_, _) => RelayoutCards();
     }
 
     public async Task ShowAsync(string title)
     {
         _title = title;
         TitleText.Text = title;
+        BackOfficePageIcons.Apply(TitleIcon, title);
         Notice.Text = string.Empty;
         _fields.Clear();
         _pages.Clear();
         _byToken.Clear();
+        _cardGrids.Clear();
         _countries.Clear();
+        _portrait = IsPortrait();
         FieldsHost.Children.Clear();
         TabBar.Children.Clear();
         var service = AppComposition.Services?.GetService<IBackOfficeListingService>();
@@ -90,7 +98,7 @@ public partial class SettingsPage : UserControl
         _tab = tabs.FirstOrDefault() ?? string.Empty;
         foreach (var tab in tabs)
         {
-            var page = BuildPage(groups[tab]);
+            var page = BuildPage(tab, groups[tab]);
             page.IsHitTestVisible = tab == _tab;
             page.Opacity = tab == _tab ? 1 : 0;
             _pages[tab] = page;
@@ -104,49 +112,213 @@ public partial class SettingsPage : UserControl
 
         BuildTabs(tabs);
         TouchFields.Attach(FieldsHost);
+        AttachPasswordReveal();
+        AttachCompanyPostal();
     }
 
-    private Grid BuildPage(IReadOnlyList<ListingRow> rows)
+    private void AttachCompanyPostal()
     {
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*") };
-        var half = (int)Math.Ceiling(rows.Count / 2d);
-        for (var index = 0; index < half; index++)
+        if (_byToken.TryGetValue("COMPANY_POSTALCODE", out var postal) == false || postal is not TextBox postalBox || postalBox.Parent is not Panel postalHost)
         {
-            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
-            AddField(grid, rows[index], index, 0);
-            if (index + half < rows.Count)
-            {
-                AddField(grid, rows[index + half], index, 1);
-            }
+            return;
         }
 
-        return grid;
+        var address = _byToken.TryGetValue("COMPANY_ADDRESS", out var addressInput) ? addressInput as TextBox : null;
+        var city = _byToken.TryGetValue("COMPANY_CITY", out var cityInput) ? cityInput as TextBox : null;
+        var region = _byToken.TryGetValue("COMPANY_REGION", out var regionInput) ? regionInput as TextBox : null;
+        void ApplyMatch(PostalLocalityMatch match) => PostalZipSuggest.Apply(match, postalBox, address, null, city, region);
+        PostalZipSuggest.Attach(postalBox, postalHost, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        if (address?.Parent is Panel addressHost)
+        {
+            PostalZipSuggest.Attach(address, addressHost, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        }
+
+        if (city?.Parent is Panel cityHost)
+        {
+            PostalZipSuggest.Attach(city, cityHost, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        }
     }
 
-    private void AddField(Grid grid, ListingRow row, int rowIndex, int column)
+    /// <summary>One tab as section cards from <see cref="SettingsLayout"/>: a field grid, then the Sim/Não toggles.</summary>
+    private Control BuildPage(string tab, IReadOnlyList<ListingRow> rows)
     {
-        var stack = new StackPanel { Margin = new Avalonia.Thickness(8, 6) };
+        // OID interno: sincronizado pelo País; não mostrar GUID na ficha.
+        foreach (var hidden in rows.Where(IsHiddenCompanyField))
+        {
+            RegisterHiddenField(hidden);
+        }
+
+        var shown = rows
+            .Where(row => IsHiddenCompanyField(row) == false)
+            .OrderBy(row => ParseOrder(row["Order"]))
+            .ThenBy(row => row["Code"], StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var byToken = shown.ToLookup(row => row["Token"], StringComparer.OrdinalIgnoreCase);
+        var tokens = shown.Select(row => row["Token"]).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var root = new StackPanel { Classes = { "bo_article_sections" } };
+        foreach (var (card, cardTokens) in SettingsLayout.CardsFor(tab, tokens))
+        {
+            var blocks = new List<(Control Block, bool Wide)>();
+            var toggles = new List<(Control Block, bool Wide)>();
+            foreach (var row in cardTokens.SelectMany(token => byToken[token]))
+            {
+                var input = AddField(row);
+                if (input is ToggleSwitch toggle)
+                {
+                    toggles.Add((ToggleRow(LabelOf(row), toggle), false));
+                    continue;
+                }
+
+                var caption = new TextBlock { Classes = { "bo_new_doc_caption" }, Text = LabelOf(row) };
+                var wide = AgtFePrivateKeyBox.IsToken(row["Token"]) || row["InputType"].Contains("Multi", StringComparison.OrdinalIgnoreCase);
+                blocks.Add((CompanySetupWindow.Labelled(caption, SettingsLayout.FieldIcon(row["Token"]), input), wide));
+            }
+
+            var body = new StackPanel { Classes = { "bo_settings_card_body" } };
+            AddCardGrid(body, "bo_entity_columns", card.Columns, blocks);
+            AddCardGrid(body, "bo_settings_toggles", Math.Min(2, card.Columns), toggles);
+            root.Children.Add(EntityListing.ArticleSection(card.Title, card.Icon, body));
+        }
+
+        return root;
+    }
+
+    private void AddCardGrid(Panel body, string classes, int columns, List<(Control Block, bool Wide)> blocks)
+    {
+        if (blocks.Count == 0)
+        {
+            return;
+        }
+
+        var grid = new Grid { Classes = { classes } };
+        body.Children.Add(grid);
+        _cardGrids.Add((grid, columns, blocks));
+        ArrangeCardGrid(grid, columns, blocks);
+    }
+
+    /// <summary>Card grid left to right in <paramref name="columns"/> (one in portrait); wide fields take a full row.</summary>
+    private void ArrangeCardGrid(Grid grid, int columns, IReadOnlyList<(Control Block, bool Wide)> blocks)
+    {
+        var count = _portrait ? 1 : columns;
+        grid.Children.Clear();
+        grid.RowDefinitions.Clear();
+        grid.ColumnDefinitions.Clear();
+        for (var index = 0; index < count; index++)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(1, GridUnitType.Star)));
+        }
+
+        var row = 0;
+        var column = 0;
+        foreach (var (block, wide) in blocks)
+        {
+            if (wide && column > 0)
+            {
+                column = 0;
+                row++;
+            }
+
+            if (grid.RowDefinitions.Count <= row)
+            {
+                grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            }
+
+            Grid.SetRow(block, row);
+            Grid.SetColumn(block, column);
+            Grid.SetColumnSpan(block, wide ? count : 1);
+            grid.Children.Add(block);
+            column = wide ? count : column + 1;
+            if (column >= count)
+            {
+                column = 0;
+                row++;
+            }
+        }
+    }
+
+    private bool IsPortrait()
+        => TopLevel.GetTopLevel(this) is { } top && top.ClientSize.Height > top.ClientSize.Width;
+
+    private void RelayoutCards()
+    {
+        var portrait = IsPortrait();
+        if (portrait == _portrait)
+        {
+            return;
+        }
+
+        _portrait = portrait;
+        foreach (var (grid, columns, blocks) in _cardGrids)
+        {
+            ArrangeCardGrid(grid, columns, blocks);
+        }
+    }
+
+    private static Control ToggleRow(string label, ToggleSwitch toggle)
+    {
+        var text = new TextBlock { Classes = { "bo_settings_toggle_label" }, Text = label };
+        text.Tapped += (_, _) => toggle.IsChecked = toggle.IsChecked != true;
+        var row = new Grid { Classes = { "bo_settings_toggle_row" }, ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(toggle, 1);
+        row.Children.Add(text);
+        row.Children.Add(toggle);
+        return row;
+    }
+
+    private static int ParseOrder(string? text)
+        => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var order)
+            ? order
+            : int.MaxValue;
+
+    private static bool IsHiddenCompanyField(ListingRow row)
+        => row["Token"].Equals("COMPANY_COUNTRY_OID", StringComparison.OrdinalIgnoreCase);
+
+    private void RegisterHiddenField(ListingRow row)
+    {
+        var input = CreateInput(row);
+        _byToken[row["Token"]] = input;
+        _fields.Add((row.Id, row["Token"], row["Order"], row["Code"], row["Notes"], () => ReadInput(input)));
+    }
+
+    private Control AddField(ListingRow row)
+    {
+        var input = CreateInput(row);
+        _byToken[row["Token"]] = input;
+        _fields.Add((row.Id, row["Token"], row["Order"], row["Code"], row["Notes"], () => ReadInput(input)));
+        return input;
+    }
+
+    private static string LabelOf(ListingRow row)
+    {
         var translated = row["ResourceStringValue"];
         var label = string.IsNullOrWhiteSpace(translated) || translated.StartsWith("prefparam_", StringComparison.OrdinalIgnoreCase)
             ? PreferenceLabels.Get(row["ResourceString"], row["Token"])
             : translated;
-        stack.Children.Add(new TextBlock { Classes = { "bo_doc_label" }, Text = PreferenceLabels.Title(label) });
-        var input = CreateInput(row);
-        stack.Children.Add(input);
-        _byToken[row["Token"]] = input;
-        Grid.SetRow(stack, rowIndex);
-        Grid.SetColumn(stack, column);
-        grid.Children.Add(stack);
-        _fields.Add((row.Id, row["Token"], row["Order"], row["Code"], row["Notes"], () => ReadInput(input)));
+        return PreferenceLabels.Title(label);
     }
 
     private Control CreateInput(ListingRow row)
     {
-        var value = row["Value"];
         var token = row["Token"];
+        var value = row["Value"];
+        if (token.Equals("CULTURE", StringComparison.OrdinalIgnoreCase))
+        {
+            value = UiCulture.LanguageSetting(value);
+        }
         if (token.Equals("COMPANY_COUNTRY", StringComparison.OrdinalIgnoreCase))
         {
             return CreateCountryField(value);
+        }
+
+        if (token.Equals(GlassButtonTheme.PreferenceToken, StringComparison.OrdinalIgnoreCase))
+        {
+            return CreateGlossField(value);
+        }
+
+        if (token.Equals("APP_SCREEN_SIZE", StringComparison.OrdinalIgnoreCase))
+        {
+            return CreateScreenSizeField(value);
         }
 
         var kind = row["InputType"];
@@ -155,29 +327,46 @@ public partial class SettingsPage : UserControl
             return CreateLogoField(value);
         }
 
-        if (kind.Contains("Check", StringComparison.OrdinalIgnoreCase))
+        if (kind.Contains("Check", StringComparison.OrdinalIgnoreCase) || LooksBoolean(value))
         {
-            return new CheckBox
-            {
-                Classes = { "bo_entity_input" },
-                IsChecked = value is "1" or "true" or "True" or "Sim"
-            };
+            return CreateBooleanField(value);
         }
 
+        if (AgtFePrivateKeyBox.IsToken(token))
+        {
+            return AgtFePrivateKeyBox.Create(value);
+        }
+
+        var multiline = kind.Contains("Multi", StringComparison.OrdinalIgnoreCase);
         var box = new TextBox
         {
-            Classes = { kind.Contains("Multi", StringComparison.OrdinalIgnoreCase) ? "bo_entity_multiline" : "bo_entity_input" },
+            Classes = { multiline ? "bo_entity_multiline" : "bo_entity_input" },
             Text = value,
-            AcceptsReturn = kind.Contains("Multi", StringComparison.OrdinalIgnoreCase),
+            AcceptsReturn = multiline,
             IsReadOnly = token.Equals("COMPANY_COUNTRY_CODE2", StringComparison.OrdinalIgnoreCase)
                 || token.Equals("COMPANY_COUNTRY_OID", StringComparison.OrdinalIgnoreCase)
         };
-        if (kind.Contains("Password", StringComparison.OrdinalIgnoreCase))
+        if (PreferenceParameterFieldMetadata.IsPasswordToken(token) || kind.Contains("Password", StringComparison.OrdinalIgnoreCase))
         {
-            box.PasswordChar = '*';
+            // Masked by default; eye toggle attached after TouchFields in AttachPasswordReveal.
+            box.PasswordChar = PasswordRevealState.Mask;
+            box.Classes.Add("bo_password_field");
         }
 
         return box;
+    }
+
+    private void AttachPasswordReveal()
+    {
+        foreach (var box in FieldsHost.GetVisualDescendants().OfType<TextBox>())
+        {
+            if (box.Classes.Contains("bo_password_field")
+                || PreferenceParameterFieldMetadata.IsPasswordToken(box.Name)
+                || PasswordRevealState.IsHidden(box.PasswordChar))
+            {
+                PasswordReveal.Attach(box);
+            }
+        }
     }
 
     private Control CreateCountryField(string designation)
@@ -205,12 +394,12 @@ public partial class SettingsPage : UserControl
 
         void Show(bool all)
         {
-            var term = Fold(box.Text);
+            var term = TextSearch.Fold(box.Text?.Trim());
             var matches = all || term.Length == 0
                 ? _countries
                 : _countries.Where(item =>
-                    Fold(item.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-                    || Fold(item.Meta).Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
+                    TextSearch.Fold(item.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
+                    || TextSearch.Fold(item.Meta).Contains(term, StringComparison.OrdinalIgnoreCase)).ToList();
             list.ItemsSource = matches;
             list.IsVisible = matches.Count > 0;
         }
@@ -259,18 +448,6 @@ public partial class SettingsPage : UserControl
         return stack;
     }
 
-    private static string Fold(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return string.Empty;
-        }
-
-        var form = value.Trim().Normalize(NormalizationForm.FormD);
-        var chars = form.Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark);
-        return string.Concat(chars);
-    }
-
     private sealed class CountryPick
     {
         public LookupOption? Country { get; set; }
@@ -300,6 +477,11 @@ public partial class SettingsPage : UserControl
             return logo.Value;
         }
 
+        if (input is ToggleSwitch toggle)
+        {
+            return toggle.IsChecked == true ? "True" : "False";
+        }
+
         if (input is CheckBox check)
         {
             return check.IsChecked == true ? "1" : "0";
@@ -321,7 +503,122 @@ public partial class SettingsPage : UserControl
             return ListingFilters.SelectedLookup(search)?.Id.ToString() ?? string.Empty;
         }
 
+        if (AgtFePrivateKeyBox.TryRead(input, out var pem))
+        {
+            return pem;
+        }
+
+        if (input is ComboBox combo)
+        {
+            if (combo.SelectedItem is ComboBoxItem item && item.Tag is string tagged)
+            {
+                return tagged;
+            }
+
+            return combo.SelectedItem?.ToString()?.Trim() ?? string.Empty;
+        }
+
         return input is TextBox box ? box.Text ?? string.Empty : string.Empty;
+    }
+
+    private static bool LooksBoolean(string? value)
+        => value is "True" or "False" or "true" or "false" or "TRUE" or "FALSE";
+
+    private static bool IsTruthy(string? value)
+        => value is "1" or "true" or "True" or "TRUE"
+            or "Sim" or "Yes" or "Oui" or "Sí" or "Si";
+
+    private static Control CreateBooleanField(string value)
+        => new ToggleSwitch
+        {
+            Classes = { "bo_settings_toggle" },
+            IsChecked = IsTruthy(value),
+            OnContent = null,
+            OffContent = null
+        };
+
+    private static Control CreateGlossField(string value)
+    {
+        var level = GlassButtonTheme.ParseLevel(value);
+        var options = new (string Value, string Label)[]
+        {
+            ("0", "Desligado (0)"),
+            ("25", "Suave (25)"),
+            ("50", "Padrão (50)"),
+            ("75", "Alto (75)"),
+            ("100", "Máximo (100)"),
+        };
+
+        var box = new ComboBox
+        {
+            Classes = { "bo_entity_input" },
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+        };
+        ComboBoxItem? selected = null;
+        foreach (var (optionValue, label) in options)
+        {
+            var item = new ComboBoxItem { Content = label, Tag = optionValue };
+            box.Items.Add(item);
+            if (optionValue == level.ToString())
+            {
+                selected = item;
+            }
+        }
+
+        if (selected is null)
+        {
+            selected = new ComboBoxItem { Content = $"Personalizado ({level})", Tag = level.ToString() };
+            box.Items.Insert(0, selected);
+        }
+
+        box.SelectedItem = selected;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (box.SelectedItem is ComboBoxItem item && item.Tag is string raw)
+            {
+                GlassButtonTheme.ApplyFromPreference(raw);
+            }
+        };
+        return box;
+    }
+
+    private static Control CreateScreenSizeField(string value)
+    {
+        var current = string.IsNullOrWhiteSpace(value) ? "0,0" : value.Trim();
+        var options = new (string Value, string Label)[]
+        {
+            ("0,0", "Automático"),
+            ("1024,768", "1024 × 768"),
+            ("1280,800", "1280 × 800"),
+            ("1366,768", "1366 × 768"),
+            ("1600,900", "1600 × 900"),
+            ("1920,1080", "1920 × 1080"),
+        };
+
+        var box = new ComboBox
+        {
+            Classes = { "bo_entity_input" },
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+        };
+        ComboBoxItem? selected = null;
+        foreach (var (optionValue, label) in options)
+        {
+            var item = new ComboBoxItem { Content = label, Tag = optionValue };
+            box.Items.Add(item);
+            if (string.Equals(optionValue, current, StringComparison.OrdinalIgnoreCase))
+            {
+                selected = item;
+            }
+        }
+
+        if (selected is null)
+        {
+            selected = new ComboBoxItem { Content = current, Tag = current };
+            box.Items.Insert(0, selected);
+        }
+
+        box.SelectedItem = selected;
+        return box;
     }
 
     private Control CreateLogoField(string value)
@@ -458,7 +755,7 @@ public partial class SettingsPage : UserControl
             var button = new Button
             {
                 Classes = { "bo_entity_tab" },
-                Content = tab
+                Content = TabContent(tab, tab == _tab)
             };
             if (tab == _tab)
             {
@@ -481,6 +778,18 @@ public partial class SettingsPage : UserControl
         }
     }
 
+    private static Control TabContent(string tab, bool on)
+    {
+        var content = new StackPanel { Classes = { "bo_article_tab_content" } };
+        content.Children.Add(new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+        {
+            Classes = { "bo_article_tab_icon" },
+            Path = $"avares://LogicPOS.App/Assets/Images/Articles/icon_{SettingsLayout.TabIcon(tab)}_{(on ? "g" : "b")}.svg"
+        });
+        content.Children.Add(new TextBlock { Text = tab, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        return content;
+    }
+
     private async void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         var service = AppComposition.Services?.GetService<IBackOfficeListingService>();
@@ -501,9 +810,13 @@ public partial class SettingsPage : UserControl
             if (result.Succeeded == false)
             {
                 Notice.Text = result.Error ?? "Não foi possível gravar.";
-                Toast.Error(this, Notice.Text);
                 return;
             }
+        }
+
+        if (_byToken.TryGetValue(GlassButtonTheme.PreferenceToken, out var glossInput))
+        {
+            GlassButtonTheme.ApplyFromPreference(ReadInput(glossInput));
         }
 
         Notice.Text = string.Empty;
@@ -535,7 +848,7 @@ public partial class SettingsPage : UserControl
             return "Outros";
         }
 
-        if (key.StartsWith("COMPANY") || key == "SYSTEM_CURRENCY")
+        if (key.StartsWith("COMPANY") || key.StartsWith("AGT_FE") || key == "SYSTEM_CURRENCY")
         {
             return "Empresa";
         }
@@ -580,7 +893,12 @@ public partial class SettingsPage : UserControl
             return "Notificações";
         }
 
-        if (key.StartsWith("APP") || key == "CULTURE" || key.StartsWith("USE_") || key.StartsWith("SPLIT_"))
+        if (key is "APP_SCREEN_SIZE" or "APP_BUTTON_GLOSS")
+        {
+            return "Aparência";
+        }
+
+        if (key.StartsWith("POS_") || key.StartsWith("APP") || key == "CULTURE" || key.StartsWith("USE_") || key.StartsWith("SPLIT_"))
         {
             return "Geral";
         }

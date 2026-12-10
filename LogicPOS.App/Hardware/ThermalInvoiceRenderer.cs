@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using LogicPOS.Core.FrontOffice;
 
@@ -10,7 +10,7 @@ namespace LogicPOS.App.Hardware;
 internal sealed class ThermalInvoiceRenderer
 {
     private const int TablePadding = 2;
-    private static readonly HashSet<string> InvoiceTypes = new(StringComparer.OrdinalIgnoreCase) { "FT", "FS", "FR", "FC" };
+    private static readonly HashSet<string> InvoiceTypes = new(StringComparer.OrdinalIgnoreCase) { "FT", "FS", "FR", "FC", "NC" };
 
     private readonly List<byte> _buffer = [];
     private readonly Encoding _encoding;
@@ -25,8 +25,7 @@ internal sealed class ThermalInvoiceRenderer
 
     private ThermalInvoiceRenderer(ThermalInvoiceJob job, bool isSecondCopy)
     {
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-        _encoding = Encoding.GetEncoding(860, new EncoderReplacementFallback("?"), new DecoderReplacementFallback("?"));
+        _encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         _job = job;
         _isSecondCopy = isSecondCopy || job.IsSecondCopy;
         _columns = job.Printer.ColumnsNormal > 0 ? job.Printer.ColumnsNormal : ThermalPrinterSettings.DefaultColumnsNormal;
@@ -51,7 +50,8 @@ internal sealed class ThermalInvoiceRenderer
     private void Print()
     {
         Raw(0x1B, 0x40);
-        Raw(0x1B, 0x74, 0x03);
+        Raw(0x1C, 0x2E);
+        Raw(0x1B, 0x74, 0xFF);
         PrintCompanyHeader();
         PrintExtendedHeader();
         PrintDocumentMaster();
@@ -60,6 +60,7 @@ internal sealed class ThermalInvoiceRenderer
         PrintTotals();
         PrintTaxResume();
         PrintPayments();
+        PrintCreditNote();
         PrintTypeFooter();
         PrintQrCode();
         PrintFooterExtended();
@@ -124,9 +125,7 @@ internal sealed class ThermalInvoiceRenderer
         Center();
         Bold(document.Number);
         Center();
-        Line(_isSecondCopy
-            ? L("global_print_copy_title2", "2ª Via")
-            : L("global_print_copy_title1", "Original"));
+        Line(_isSecondCopy ? "2.ª Via" : L("global_print_copy_title1", "Original"));
         if (_isSecondCopy)
         {
             Center();
@@ -145,9 +144,10 @@ internal sealed class ThermalInvoiceRenderer
         Line($"{L("global_address", "Morada")}: {document.CustomerAddress}");
         var place = string.Join(" ", new[] { document.CustomerZipCode, document.CustomerCity }.Where(item => string.IsNullOrWhiteSpace(item) == false));
         Line(string.IsNullOrWhiteSpace(place) ? document.CustomerCountry : $"{place} - {document.CustomerCountry}");
-        if (string.IsNullOrWhiteSpace(document.CustomerFiscalNumber) == false)
+        var faceNif = PosDocumentRules.ThermalCustomerFiscalNumber(document.CustomerFiscalNumber);
+        if (string.IsNullOrWhiteSpace(faceNif) == false)
         {
-            Line($"{L("global_fiscal_number", "NIF")}: {document.CustomerFiscalNumber}");
+            Line($"{L("global_fiscal_number", "NIF")}: {faceNif}");
         }
 
         Feed();
@@ -274,7 +274,9 @@ internal sealed class ThermalInvoiceRenderer
         })
         {
             var text = value.ToString("F2", CultureInfo.CurrentCulture);
-            var labelWidth = Math.Max(1, _columns - text.Length);
+            // 60 mm rolls wrap a 36-column bold line and drop the amount.
+            var width = _narrow ? Math.Min(_columns, 32) : _columns;
+            var labelWidth = Math.Max(1, width - text.Length);
             Bold((label.Length > labelWidth ? label[..labelWidth] : label).PadRight(labelWidth) + text);
         }
 
@@ -331,6 +333,27 @@ internal sealed class ThermalInvoiceRenderer
         Line($"{label.Trim().TrimEnd(':').Trim()}: {value}");
     }
 
+    private void PrintCreditNote()
+    {
+        var document = _job.Document;
+        if (PosDocumentRules.IsCreditNote(document.Type) == false)
+        {
+            return;
+        }
+
+        Line($"Documento de origem: {document.OriginNumber}");
+        Line($"Motivo: {document.Notes}");
+        if (_isSecondCopy)
+        {
+            Feed();
+            Line("Assinatura do cliente");
+            Feed();
+            Line("______________________________");
+        }
+
+        Feed();
+    }
+
     private void PrintTypeFooter()
     {
         var key = InvoiceTypes.Contains(_job.Document.Type)
@@ -345,21 +368,6 @@ internal sealed class ThermalInvoiceRenderer
     {
         var document = _job.Document;
 
-        // GTK prints ATCUD before QR when the document ATCUD has a real validation prefix.
-        if (AtcudFormat.ShouldPrint(document.Atcud))
-        {
-            Center();
-            Small();
-            Line($"ATCUD: {document.Atcud}");
-            Normal();
-            Feed();
-        }
-
-        if (_job.PrintQrCode == false)
-        {
-            return;
-        }
-
         if (string.IsNullOrWhiteSpace(document.FiscalCodeLine) == false)
         {
             Center();
@@ -367,11 +375,24 @@ internal sealed class ThermalInvoiceRenderer
             Feed();
         }
 
-        var content = string.IsNullOrWhiteSpace(document.AtQrCode) ? document.Number : document.AtQrCode;
-        if (string.IsNullOrWhiteSpace(content))
+        // Normal font, immediately above the QR. Font B (Small) is dropped by some 60 mm printers.
+        var atcud = AtcudFormat.ForPrint(document.Atcud, document.AtQrCode);
+        if (atcud is not null)
+        {
+            Center();
+            Line($"ATCUD: {atcud}");
+            Feed();
+        }
+
+        if (ThermalFiscalPrintRules.ShouldPrintQrImage(
+                _job.PrintQrCode,
+                document.AtQrCode,
+                _job.PortugalCertifiedFiscalEdition) == false)
         {
             return;
         }
+
+        var content = document.AtQrCode;
 
         Center();
         // QRCODE_METHOD: 0 = native ESC/POS, 1 = bitmap (default in seeds; works on Generic/60mm).
@@ -449,9 +470,9 @@ internal sealed class ThermalInvoiceRenderer
         Line(_job.TerminalName);
         Line($"{L("global_printed_on_date", "Impresso em")}: {DateTime.Now.ToString(CultureInfo.CurrentCulture)}");
         Line("LogicPOS");
-        if (_isSecondCopy)
+        if (_isSecondCopy && PosDocumentRules.IsCreditNote(_job.Document.Type) == false)
         {
-            Bold("2ª Via — conteúdo idêntico ao original");
+            Bold("2.ª Via - conteúdo idêntico ao original");
         }
 
         Normal();

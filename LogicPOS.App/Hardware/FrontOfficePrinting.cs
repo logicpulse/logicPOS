@@ -1,5 +1,7 @@
-using System.Text;
+﻿using System.Text;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core;
+using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Core.Licensing;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +35,12 @@ internal static class FrontOfficePrinting
             : null;
     }
 
+    private static async Task<bool> IsBackOfficeOnlyAsync()
+    {
+        var mode = AppComposition.Services?.GetService<IOperationMode>();
+        return mode is not null && await mode.IsBackOfficeOnlyAsync();
+    }
+
     /// <summary>
     /// Prints the issued document on the terminal thermal printer (GTK ThermalPrintingService.PrintInvoice).
     /// Returns an error message, or null when printed or when the terminal has no thermal printer.
@@ -49,6 +57,18 @@ internal static class FrontOfficePrinting
             return (false, blocked);
         }
 
+        var circulation = await TryTransportCirculationBlockAsync(documentId);
+        if (circulation is not null)
+        {
+            return (true, circulation);
+        }
+
+        if (await IsBackOfficeOnlyAsync())
+        {
+            // BackOffice mode always prints A4 via the Windows spooler — never thermal.
+            return (false, null);
+        }
+
         var source = AppComposition.Services?.GetService<IThermalPrintSource>();
         if (source is null || documentId == Guid.Empty)
         {
@@ -60,7 +80,7 @@ internal static class FrontOfficePrinting
             var job = await source.GetInvoiceJobAsync(documentId);
             if (job is null)
             {
-                return (true, "Impressora térmica do terminal não configurada.");
+                return (true, "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.");
             }
 
             var count = Math.Max(1, copies);
@@ -75,7 +95,7 @@ internal static class FrontOfficePrinting
                 var motive = string.IsNullOrWhiteSpace(reason)
                     ? (isSecondCopy ? "Segunda via" : "Reimpressão")
                     : reason.Trim();
-                await source.RegisterReprintAsync(documentId, count, motive);
+                await source.RegisterReprintAsync(documentId, count, motive, secondPrint: isSecondCopy);
             }
             catch
             {
@@ -92,25 +112,183 @@ internal static class FrontOfficePrinting
 
     public static async Task<string?> PrintInvoiceAsync(Guid documentId)
     {
-        var (_, error) = await TryPrintInvoiceAsync(documentId);
-        return error;
+        if (await ShouldUseA4PrintAsync(documentId) && await IssuedSaleUsesA4Async(documentId))
+        {
+            return await PrintA4OriginalAsync(documentId);
+        }
+
+        var attempt = await TryPrintInvoiceAsync(documentId);
+        return attempt.Error;
     }
 
-    /// <summary>
-    /// Same as <see cref="PrintInvoiceAsync"/>, but also tells whether a thermal printer handled the document.
-    /// </summary>
-    public static async Task<(bool Handled, string? Error)> TryPrintInvoiceAsync(Guid documentId)
+    /// <summary>First copy on the Windows A4 printer. Records the print as not thermal.</summary>
+    public static async Task<string?> PrintA4OriginalAsync(Guid documentId)
     {
         var blocked = PrintBlockedMessage();
         if (blocked is not null)
         {
-            return (false, blocked);
+            return blocked;
+        }
+
+        var circulation = await TryTransportCirculationBlockAsync(documentId);
+        if (circulation is not null)
+        {
+            return circulation;
+        }
+
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null || documentId == Guid.Empty)
+        {
+            return "Não foi possível gerar o PDF.";
+        }
+
+        try
+        {
+            var path = await documents.CreateA4FileAsync(documentId);
+            if (path is null)
+            {
+                return "Não foi possível gerar o PDF.";
+            }
+
+            var printer = await DefaultWindowsPrinterAsync(thermalDocument: false);
+            var ok = await Task.Run(() => PdfWindowsPrint.PrintOrOpen(path, printer));
+            if (ok == false)
+            {
+                return "Não foi possível enviar o documento para a impressora.";
+            }
+
+            var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+            var second = source is not null && await source.WasPrintedAsync(documentId);
+            await TryRegisterA4PrintAsync(documentId, secondPrint: second);
+            return null;
+        }
+        catch (PrintCancelledException)
+        {
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    private static async Task<bool> IssuedSaleUsesA4Async(Guid documentId)
+    {
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        var job = source is null ? null : await source.GetInvoiceJobAsync(documentId);
+        var type = job?.Document.Type;
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return false;
+        }
+
+        return PosDocumentRules.IssuedDocumentUsesA4(type, ticketPaper: false);
+    }
+
+    /// <summary>
+    /// Windows name of the terminal thermal printer, when that name is installed.
+    /// A4 documents use <see cref="PdfPrinterMemory.LastA4Printer"/>, the last choice in Imprimir como or the PDF preview.
+    /// </summary>
+    public static async Task<string?> DefaultWindowsPrinterAsync(bool thermalDocument)
+    {
+        if (thermalDocument && await IsBackOfficeOnlyAsync() == false)
+        {
+            var thermal = await TerminalThermalWindowsNameAsync();
+            if (string.IsNullOrWhiteSpace(thermal) == false)
+            {
+                return thermal;
+            }
+        }
+
+        return PdfPrinterMemory.LastA4Printer();
+    }
+
+    public static async Task<bool> NamesTerminalThermalPrinterAsync(string? printerName)
+    {
+        if (string.IsNullOrWhiteSpace(printerName))
+        {
+            return false;
+        }
+
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        var settings = source is null ? null : await source.GetTerminalPrinterAsync();
+        if (settings is null)
+        {
+            return false;
+        }
+
+        return string.Equals(settings.Designation, printerName.Trim(), StringComparison.OrdinalIgnoreCase)
+            || string.Equals(settings.NetworkName, printerName.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<string?> TerminalThermalWindowsNameAsync()
+    {
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        var settings = source is null ? null : await source.GetTerminalPrinterAsync();
+        if (settings is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<string> installed;
+        try
+        {
+            installed = WindowsPrinters.Installed();
+        }
+        catch
+        {
+            return null;
+        }
+
+        return MatchInstalled(installed, settings.Designation) ?? MatchInstalled(installed, settings.NetworkName);
+    }
+
+    private static string? MatchInstalled(IReadOnlyList<string> installed, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        return installed.FirstOrDefault(item => string.Equals(item, name.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Thermal attempt. <see cref="Unavailable"/> is the PDF fallback flag, independent of the message language.</summary>
+    internal readonly record struct ThermalPrintAttempt(bool Handled, string? Error, bool Unavailable);
+
+    /// <summary>
+    /// The PDF preview prints A4 when thermal did not take the job, or when the terminal has no usable thermal printer.
+    /// </summary>
+    public static bool YieldsToPdfPrint(ThermalPrintAttempt attempt)
+        => attempt.Handled == false || attempt.Unavailable;
+
+    /// <summary>
+    /// Same as <see cref="PrintInvoiceAsync"/>, but also tells whether a thermal printer handled the document.
+    /// </summary>
+    public static async Task<ThermalPrintAttempt> TryPrintInvoiceAsync(Guid documentId)
+    {
+        var blocked = PrintBlockedMessage();
+        if (blocked is not null)
+        {
+            return new ThermalPrintAttempt(false, blocked, false);
+        }
+
+        var circulation = await TryTransportCirculationBlockAsync(documentId);
+        if (circulation is not null)
+        {
+            return new ThermalPrintAttempt(true, circulation, false);
+        }
+
+        if (await IsBackOfficeOnlyAsync())
+        {
+            // BackOffice mode always prints A4 via the Windows spooler — never thermal.
+            return new ThermalPrintAttempt(false, null, false);
         }
 
         var source = AppComposition.Services?.GetService<IThermalPrintSource>();
         if (source is null || documentId == Guid.Empty)
         {
-            return (false, null);
+            return new ThermalPrintAttempt(false, null, false);
         }
 
         try
@@ -118,10 +296,35 @@ internal static class FrontOfficePrinting
             var job = await source.GetInvoiceJobAsync(documentId);
             if (job is null)
             {
-                return (true, "Impressora térmica do terminal não configurada.");
+                return new ThermalPrintAttempt(
+                    true,
+                    "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.",
+                    true);
             }
 
-            await ThermalPrinterOutput.SendAsync(job.Printer, job.Document.Number, ThermalInvoiceRenderer.Render(job));
+            if (PosDocumentRules.IssuedDocumentUsesA4(job.Document.Type, ticketPaper: false)
+                && await ShouldUseA4PrintAsync(documentId))
+            {
+                return new ThermalPrintAttempt(false, null, false);
+            }
+
+            var alreadyPrinted = await source.WasPrintedAsync(documentId);
+            if (PosDocumentRules.IsCreditNote(job.Document.Type))
+            {
+                await ThermalPrinterOutput.SendAsync(job.Printer, job.Document.Number, ThermalInvoiceRenderer.Render(job));
+                await ThermalPrinterOutput.SendAsync(
+                    job.Printer,
+                    job.Document.Number,
+                    ThermalInvoiceRenderer.Render(job, isSecondCopy: true));
+            }
+            else
+            {
+                await ThermalPrinterOutput.SendAsync(
+                    job.Printer,
+                    job.Document.Number,
+                    ThermalInvoiceRenderer.Render(job, isSecondCopy: alreadyPrinted));
+            }
+
             if (job.OpenDrawer)
             {
                 try
@@ -136,19 +339,170 @@ internal static class FrontOfficePrinting
 
             try
             {
-                await source.RegisterPrintAsync(documentId);
+                if (alreadyPrinted && PosDocumentRules.IsCreditNote(job.Document.Type) == false)
+                {
+                    await source.RegisterReprintAsync(documentId, 1, "Segunda via", secondPrint: true);
+                }
+                else
+                {
+                    await source.RegisterPrintAsync(documentId);
+                }
             }
             catch
             {
                 // The ticket is already on paper; a failed print record must not report a print error
             }
 
-            return (true, null);
+            return new ThermalPrintAttempt(true, null, false);
+        }
+        catch (ThermalPrinterNotFoundException exception)
+        {
+            return new ThermalPrintAttempt(true, exception.Message, true);
         }
         catch (Exception exception)
         {
-            return (true, exception.Message);
+            return new ThermalPrintAttempt(true, exception.Message, false);
         }
+    }
+
+    /// <summary>Records a successful A4/PDF spooler job (not used for save-to-file or e-mail).</summary>
+    public static async Task TryRegisterA4PrintAsync(Guid documentId, bool secondPrint = false)
+    {
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        if (source is null || documentId == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            if (secondPrint)
+            {
+                await source.RegisterReprintAsync(
+                    documentId,
+                    1,
+                    "Segunda via",
+                    isThermalPrint: false,
+                    secondPrint: true);
+            }
+            else
+            {
+                await source.RegisterPrintAsync(documentId, isThermalPrint: false);
+            }
+        }
+        catch
+        {
+            // The document is already on paper; a failed audit must not surface as a print error.
+        }
+    }
+
+    /// <summary>Reprints via the Windows A4/PDF path (BackOffice and non-ticket documents).</summary>
+    public static async Task<(bool Handled, string? Error, bool Cancelled)> TryReprintA4Async(
+        Guid documentId,
+        int copies,
+        string reason,
+        bool isSecondCopy,
+        string? printer)
+    {
+        var blocked = PrintBlockedMessage();
+        if (blocked is not null)
+        {
+            return (false, blocked, false);
+        }
+
+        var circulation = await TryTransportCirculationBlockAsync(documentId);
+        if (circulation is not null)
+        {
+            return (true, circulation, false);
+        }
+
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null || documentId == Guid.Empty)
+        {
+            return (true, "Não foi possível gerar o PDF.", false);
+        }
+
+        try
+        {
+            var path = await documents.CreateA4FileAsync(documentId);
+            if (path is null)
+            {
+                return (true, "Não foi possível gerar o PDF.", false);
+            }
+
+            var count = Math.Max(1, copies);
+            var copiesSent = 0;
+            var cancelled = false;
+            for (var copy = 0; copy < count; copy++)
+            {
+                try
+                {
+                    var ok = await Task.Run(() => PdfWindowsPrint.PrintOrOpen(path, printer));
+                    if (ok == false)
+                    {
+                        throw new InvalidOperationException("Não foi possível enviar o documento para a impressora.");
+                    }
+
+                    copiesSent++;
+                }
+                catch (PrintCancelledException)
+                {
+                    cancelled = true;
+                    break;
+                }
+            }
+
+            if (copiesSent == 0)
+            {
+                return (true, null, cancelled);
+            }
+
+            var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+            if (source is not null)
+            {
+                try
+                {
+                    var wasPrinted = await source.WasPrintedAsync(documentId);
+                    var motive = string.IsNullOrWhiteSpace(reason)
+                        ? (isSecondCopy ? "Segunda via" : "Reimpressão")
+                        : reason.Trim();
+                    await source.RegisterReprintAsync(
+                        documentId,
+                        copiesSent,
+                        motive,
+                        isThermalPrint: false,
+                        secondPrint: wasPrinted);
+                }
+                catch
+                {
+                    // Copies are already on paper.
+                }
+            }
+
+            return (true, null, cancelled);
+        }
+        catch (Exception exception)
+        {
+            return (true, exception.Message, false);
+        }
+    }
+
+    public static async Task<bool> ShouldUseA4PrintAsync(string? acronymOrNumber)
+    {
+        var backOfficeOnly = await IsBackOfficeOnlyAsync();
+        return PosDocumentRules.ChoosePrintPaper(acronymOrNumber, null, null, false, backOfficeOnly).Ticket == false;
+    }
+
+    /// <summary>Paper of a stored document, including a credit note that follows its source.</summary>
+    public static async Task<bool> ShouldUseA4PrintAsync(Guid documentId)
+    {
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null || documentId == Guid.Empty)
+        {
+            return true;
+        }
+
+        return await documents.UsesTicketPaperAsync(documentId) == false;
     }
 
     /// <summary>
@@ -172,7 +526,7 @@ internal static class FrontOfficePrinting
         var printer = await source.GetTerminalPrinterAsync();
         if (printer is null)
         {
-            return null;
+            return "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
         }
 
         try
@@ -184,6 +538,55 @@ internal static class FrontOfficePrinting
         {
             return exception.Message;
         }
+    }
+
+    public static async Task<string?> PrintParkingPaymentTicketAsync(decimal total, string paymentToken)
+    {
+        var blocked = PrintBlockedMessage();
+        if (blocked is not null)
+        {
+            return blocked;
+        }
+
+        var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+        if (source is null)
+        {
+            return "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
+        }
+
+        var printer = await source.GetTerminalPrinterAsync();
+        if (printer is null)
+        {
+            return "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
+        }
+
+        try
+        {
+            var payload = RenderParkingPaymentTicket(total, paymentToken, printer.ColumnsNormal);
+            await ThermalPrinterOutput.SendAsync(printer, "Pagamento", payload);
+            return null;
+        }
+        catch (Exception exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    private static byte[] RenderParkingPaymentTicket(decimal total, string paymentToken, int columns)
+    {
+        var width = Math.Max(16, columns);
+        var text = new StringBuilder();
+        text.AppendLine("TALÃO DE PAGAMENTO");
+        text.AppendLine(new string('-', width));
+        text.AppendLine(DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
+        text.AppendLine($"Total: {MoneyFormat.Format(total)}");
+        text.AppendLine($"Método: {paymentToken}");
+        text.AppendLine(new string('-', width));
+        text.AppendLine();
+        var payload = new List<byte> { 0x1B, 0x40, 0x1B, 0x74, 0x03 };
+        payload.AddRange(Cp860.GetBytes(text.ToString()));
+        payload.AddRange([0x1B, 0x64, 0x04, 0x1D, 0x56, 0x00]);
+        return payload.ToArray();
     }
 
     private static byte[] RenderOrderTicket(string table, IReadOnlyList<PosTicketLine> lines, int columns)
@@ -214,20 +617,22 @@ internal static class FrontOfficePrinting
 
     /// <summary>
     /// ESC/POS cash-drawer pulse (ESC p 0 25 250) on the terminal thermal printer.
-    /// Returns null when there is no printer or the pulse was sent.
+    /// Returns an error when there is no printer; null when the pulse was sent.
     /// </summary>
     public static async Task<string?> OpenDrawerAsync()
     {
+        const string missingPrinter =
+            "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
         var source = AppComposition.Services?.GetService<IThermalPrintSource>();
         if (source is null)
         {
-            return null;
+            return missingPrinter;
         }
 
         var printer = await source.GetTerminalPrinterAsync();
         if (printer is null)
         {
-            return null;
+            return missingPrinter;
         }
 
         try
@@ -255,7 +660,7 @@ internal static class FrontOfficePrinting
         var printer = await TerminalPrinterAsync();
         if (printer is null)
         {
-            return "Impressora térmica do terminal não configurada.";
+            return "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
         }
 
         var width = Math.Max(16, printer.ColumnsNormal);
@@ -286,10 +691,30 @@ internal static class FrontOfficePrinting
         var printer = await TerminalPrinterAsync();
         if (printer is null)
         {
-            return "Impressora térmica do terminal não configurada.";
+            return "Não há impressora térmica configurada neste terminal. Configure-a em Configuração → Terminais / Impressoras.";
         }
 
         return await SendAsync(printer, report.Title, RenderCashReport(report, printer.ColumnsNormal));
+    }
+
+    public static async Task<string?> PrintTestAsync(ThermalPrinterSettings printer)
+    {
+        var blocked = PrintBlockedMessage();
+        if (blocked is not null)
+        {
+            return blocked;
+        }
+
+        var width = Math.Max(16, printer.ColumnsNormal);
+        var payload = RenderLines(lines =>
+        {
+            lines.Add("TESTE DE IMPRESSÃO");
+            lines.Add(new string('-', width));
+            lines.Add(printer.Designation ?? string.Empty);
+            lines.Add(Pair("Papel", $"{printer.PaperWidthMm} mm", width));
+            lines.Add(DateTime.Now.ToString("dd/MM/yyyy HH:mm"));
+        });
+        return await SendAsync(printer, "Teste", payload);
     }
 
     private static async Task<ThermalPrinterSettings?> TerminalPrinterAsync()
@@ -370,6 +795,23 @@ internal static class FrontOfficePrinting
         payload.AddRange(Cp860.GetBytes(text.ToString()));
         payload.AddRange([0x1B, 0x64, 0x04, 0x1D, 0x56, 0x00]);
         return payload.ToArray();
+    }
+
+    private static async Task<string?> TryTransportCirculationBlockAsync(Guid documentId)
+    {
+        if (documentId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var scopes = AppComposition.Services?.GetService<IServiceScopeFactory>();
+        if (scopes is null)
+        {
+            return null;
+        }
+
+        var system = AppComposition.Services?.GetService<ISystemInformationService>();
+        return await TransportGuideCirculationGate.TryGetRefusalForPortugalAsync(scopes, system, documentId);
     }
 
     private static string Pair(string left, string right, int width)

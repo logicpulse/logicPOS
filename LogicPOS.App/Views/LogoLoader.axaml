@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="LogicPOS.App.Views.LogoLoader"
+             Classes="logo_loader"
+             ClipToBounds="False"
+             Width="56"
+             Height="56">
+    <Grid x:Name="Tiles" ColumnDefinitions="*,*" RowDefinitions="*,*" ClipToBounds="False">
+        <Panel x:Name="Tile0">
+            <Border Classes="logo_tile" />
+            <Border Classes="logo_tile_on" />
+        </Panel>
+        <Panel x:Name="Tile1" Grid.Column="1">
+            <Border Classes="logo_tile" />
+            <Border Classes="logo_tile_on" />
+        </Panel>
+        <Panel x:Name="Tile2" Grid.Row="1">
+            <Border Classes="logo_tile" />
+            <Border Classes="logo_tile_on" />
+        </Panel>
+        <Panel x:Name="Tile3" Grid.Row="1" Grid.Column="1">
+            <Border Classes="logo_tile" />
+            <Border Classes="logo_tile_on" />
+        </Panel>
+    </Grid>
+</UserControl>

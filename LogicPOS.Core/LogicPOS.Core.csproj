@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="LogicPOS.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.11" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" Version="9.0.11" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.11" />
@@ -28,6 +32,7 @@
     <ProjectReference Include="..\src\Persistence\Migrators\LogicPOS.Persistence.Migrators.SQLite\LogicPOS.Persistence.Migrators.SQLite.csproj" />
     <ProjectReference Include="..\src\Persistence\Migrators\LogicPOS.Persistence.Migrators.MySQL\LogicPOS.Persistence.Migrators.MySQL.csproj" />
     <ProjectReference Include="..\src\Persistence\Migrators\LogicPOS.Persistence.Migrators.SQLServer\LogicPOS.Persistence.Migrators.SQLServer.csproj" />
+    <ProjectReference Include="..\src\Persistence\Migrators\LogicPOS.Persistence.Migrators.PostgreSQL\LogicPOS.Persistence.Migrators.PostgreSQL.csproj" />
   </ItemGroup>
 
 </Project>

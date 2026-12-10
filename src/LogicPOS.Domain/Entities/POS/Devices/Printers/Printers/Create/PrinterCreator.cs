@@ -1,4 +1,4 @@
-using LogicPOS.Domain.Entities.Common.Utilities;
+﻿using LogicPOS.Domain.Entities.Common.Utilities;
 using LogicPOS.Domain.Entities.Dtos;
 using LogicPOS.Domain.Repositories;
 using LogicPOS.Domain.Results;
@@ -43,6 +43,7 @@ internal class PrinterCreator : EntityCreator<Printer>
 
     protected override async Task<Result> CheckForConflictsAsync(CancellationToken ct = default)
     {
+        // Windows spooler name lives in NetworkName and may be shared. Uniqueness is Designation.
         return await CheckForDesignationConflictAsync(_repository, _dto.Designation, ct);
     }
 

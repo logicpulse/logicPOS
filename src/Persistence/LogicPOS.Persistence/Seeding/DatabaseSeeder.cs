@@ -12,6 +12,7 @@ using LogicPOS.Persistence.Entities.Articles.Types;
 using LogicPOS.Persistence.Entities.Articles.Units.Measurement;
 using LogicPOS.Persistence.Entities.Articles.Units.Size;
 using LogicPOS.Persistence.Entities.Finance.Countries;
+using LogicPOS.Persistence.Entities.Finance.Countries.PostalLocalities;
 using LogicPOS.Persistence.Entities.Finance.Currencies;
 using LogicPOS.Persistence.Entities.Finance.Customers.Customers;
 using LogicPOS.Persistence.Entities.Finance.Customers.Types;
@@ -66,6 +67,13 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
     private void Initialize()
     {
         _dbSettings = DatabaseSettings.GetFromConfiguration(_configuration);
+        if (_dbSettings.UseCloud)
+        {
+            var tenantModule = _systemInformationService.GetModule();
+            if (string.IsNullOrWhiteSpace(tenantModule) == false)
+                _dbSettings.Module = tenantModule;
+        }
+
         _systemCountryCode2 = _systemInformationService.GetCountryCode2().ToLower();
         _logger.LogInformation("Using country code: {CountryCode}", _systemCountryCode2);
 
@@ -105,8 +113,58 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
         TablesSeeder.SeedData(_database, _dbSettings, _logger);
         CustomerTypesSeeder.SeedData(_database, _dbSettings, _logger);
         CustomersSeeder.SeedData(_database, _dbSettings, _systemCountryCode2, _logger);
+        PostalLocalitiesSeeder.SeedData(_database, _dbSettings, _systemCountryCode2, _logger);
 
         _logger.LogInformation("Additional data seeded successfully");
+    }
+
+    /// <summary>
+    /// Demo sample of the configured module only (articles, places, tables, customers).
+    /// Unlike <see cref="ApplyAdditionalSeed"/> it does not repeat profiles or lookups from birth,
+    /// and it reports failure so the caller can roll back.
+    /// </summary>
+    public void PrepareConfirmedEntry(string operationMode, string? countryCode2)
+    {
+        _dbSettings.Module = ModuleSeedFiles.NormalizeModule(operationMode);
+        if (string.IsNullOrWhiteSpace(countryCode2) == false)
+            _systemCountryCode2 = countryCode2.Trim().ToLowerInvariant();
+
+        _logger.LogInformation(
+            "First entry confirmed for module {Module} and country {Country}.",
+            _dbSettings.Module,
+            _systemCountryCode2);
+
+        if (_database.VatRates.Any() == false)
+            VatRatesSeeder.SeedData(_database, _dbSettings, _systemCountryCode2, _logger);
+
+        if (_database.DocumentTypes.Any() == false)
+            DocumentTypesSeeder.SeedData(_database, _dbSettings, _systemCountryCode2, _logger);
+
+        if (_database.PaymentMethods.Any() == false)
+            PaymentMethodsSeeder.SeedData(_database, _dbSettings, _logger);
+
+        var portugal = string.Equals(_systemCountryCode2, "pt", StringComparison.OrdinalIgnoreCase);
+        PaymentMethodsSeeder.EnsureMultibancoAndMbWay(_database, portugal, _logger);
+        if (portugal)
+            SdrDepositArticleSeeder.EnsureConfigured(_database, _logger);
+    }
+
+    public bool ApplyDemoSample()
+    {
+        _logger.LogInformation("Applying demo sample for module {Module}", _dbSettings.Module);
+        if (_database.Articles.Any())
+        {
+            _logger.LogInformation("Demo sample left in place because articles already exist.");
+            return true;
+        }
+
+        return ArticleFamiliesSeeder.SeedData(_database, _dbSettings, _logger)
+            && ArticleTypesSeeder.SeedData(_database, _dbSettings, _logger)
+            && ArticleSubfamiliesSeeder.SeedData(_database, _dbSettings, _logger)
+            && ArticlesSeeder.SeedData(_database, _dbSettings, _logger)
+            && PlacesSeeder.SeedData(_database, _dbSettings, _logger)
+            && TablesSeeder.SeedData(_database, _dbSettings, _logger)
+            && CustomersSeeder.SeedData(_database, _dbSettings, _systemCountryCode2, _logger);
     }
 
     public bool ApplyRequiredSeed()
@@ -158,6 +216,9 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
         MovementTypesSeeder.SeedData(_database, _dbSettings, _logger);
         DiscountGroupsSeeder.SeedData(_database, _dbSettings, _logger);
 
+        // A failed seeder leaves its entities tracked; every later SaveChanges would retry and fail on them.
+        _database.ChangeTracker.Clear();
+
         // Mandatory auxiliary lookups for customer/document UI — always load (fallback to default module).
         if (CustomerTypesSeeder.SeedData(_database, _dbSettings, _logger) == false)
         {
@@ -201,6 +262,11 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
         if (documentTypes == false)
         {
             _logger.LogCritical("New document types seeding failed. Skipping seeding process.");
+        }
+
+        if (PostalLocalitiesSeeder.SeedData(_database, _dbSettings!, _systemCountryCode2!, _logger) == false)
+        {
+            _logger.LogCritical("Postal localities seeding failed. Skipping seeding process.");
         }
     }
 
@@ -258,6 +324,10 @@ public sealed class DatabaseSeeder : IDatabaseSeeder
 
     public void EnsureCountrySpecificConfiguration()
     {
+        PaymentMethodsSeeder.EnsureMultibancoAndMbWay(
+            _database,
+            _systemInformationService.IsPortugal(),
+            _logger);
         if (!_systemInformationService.IsPortugal())
         {
             return;

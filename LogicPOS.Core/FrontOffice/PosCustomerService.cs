@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text;
+using LogicPOS.Core;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
@@ -26,40 +25,42 @@ public sealed class PosCustomerService : IPosCustomerService
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
 
-        var customer = await database.Customers
-            .AsNoTracking()
-            .Where(item => item.IsDeleted == false && item.Name == FinalConsumerName)
-            .Select(item => new
-            {
-                item.Id,
-                item.Name,
-                item.FiscalNumber,
-                item.CardNumber,
-                item.Discount,
-                item.Address,
-                item.Locality,
-                item.ZipCode,
-                item.City,
-                Country = item.Country != null ? item.Country.Designation : null
-            })
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (customer is null)
+        var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+        var tracked = await database.Customers
+            .FirstOrDefaultAsync(item => item.IsDeleted == false && item.Name == FinalConsumerName, cancellationToken);
+        if (tracked is null)
         {
             return null;
         }
 
+        if (preferred is { } country && tracked.CountryId != country.Id)
+        {
+            tracked.CountryId = country.Id;
+            tracked.UpdatedAt = DateTime.Now;
+            await database.SaveChangesAsync(cancellationToken);
+            InvalidateSearch();
+        }
+
+        var countryName = preferred?.Designation;
+        if (string.IsNullOrWhiteSpace(countryName))
+        {
+            countryName = await database.Countries.AsNoTracking()
+                .Where(item => item.Id == tracked.CountryId)
+                .Select(item => item.Designation)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         return new PosCustomer(
-            customer.Id,
-            customer.Name,
-            customer.FiscalNumber,
-            customer.CardNumber,
-            customer.Discount,
-            customer.Address,
-            customer.Locality,
-            customer.ZipCode,
-            customer.City,
-            customer.Country,
+            tracked.Id,
+            tracked.Name,
+            tracked.FiscalNumber,
+            tracked.CardNumber,
+            tracked.Discount,
+            tracked.Address,
+            tracked.Locality,
+            tracked.ZipCode,
+            tracked.City,
+            countryName,
             true);
     }
 
@@ -95,17 +96,19 @@ public sealed class PosCustomerService : IPosCustomerService
     public async Task<IReadOnlyList<PosCustomer>> SearchAsync(string text, CancellationToken cancellationToken = default)
     {
         var term = text.Trim();
+        var customers = await CachedAsync(cancellationToken);
         if (term.Length == 0)
         {
-            return [];
+            return customers
+                .OrderBy(item => item.Customer.Name)
+                .Select(item => item.Customer)
+                .ToList();
         }
 
-        var folded = Fold(term);
-        var customers = await CachedAsync(cancellationToken);
         return customers
-            .Where(item => item.Name.Contains(folded, StringComparison.Ordinal)
-                || item.FiscalNumber.Contains(folded, StringComparison.Ordinal)
-                || item.CardNumber.Contains(folded, StringComparison.Ordinal))
+            .Where(item => TextSearch.Contains(item.Name, term)
+                || TextSearch.Contains(item.FiscalNumber, term)
+                || TextSearch.Contains(item.CardNumber, term))
             .OrderBy(item => item.Customer.Name)
             .Take(20)
             .Select(item => item.Customer)
@@ -158,9 +161,9 @@ public sealed class PosCustomerService : IPosCustomerService
         var rows = customers
             .Select(item => new CachedCustomer(
                 Map(item.Id, item.Name, item.FiscalNumber, item.CardNumber, item.Discount, item.Address, item.Locality, item.ZipCode, item.City, item.Country),
-                Fold(item.Name),
-                Fold(item.FiscalNumber),
-                Fold(item.CardNumber)))
+                TextSearch.Fold(item.Name),
+                TextSearch.Fold(item.FiscalNumber),
+                TextSearch.Fold(item.CardNumber)))
             .ToList();
 
         lock (_cacheGate)
@@ -172,26 +175,6 @@ public sealed class PosCustomerService : IPosCustomerService
 
             return _cache?.Rows ?? rows;
         }
-    }
-
-    private static string Fold(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        var decomposed = value.Normalize(NormalizationForm.FormD);
-        var builder = new StringBuilder(decomposed.Length);
-        foreach (var character in decomposed)
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark)
-            {
-                builder.Append(character);
-            }
-        }
-
-        return builder.ToString().ToLowerInvariant();
     }
 
     private sealed class CachedCustomers(List<CachedCustomer> rows)

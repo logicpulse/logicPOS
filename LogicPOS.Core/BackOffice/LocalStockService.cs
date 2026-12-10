@@ -1,14 +1,11 @@
 ﻿using System.Globalization;
+using LogicPOS.Core;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Enums;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
-using SkiaSharp;
 
 namespace LogicPOS.Core.BackOffice;
 
@@ -29,23 +26,33 @@ public sealed class LocalStockService : IStockManagementService
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var query = database.Articles.AsNoTracking()
             .Include(item => item.MeasurementUnit)
+            .Include(item => item.Subfamily)!.ThenInclude(sub => sub!.Family)
             .Where(item => item.IsDeleted == false);
-        if (string.IsNullOrWhiteSpace(request.Search) == false)
-        {
-            var search = request.Search.Trim();
-            query = query.Where(item =>
-                (item.Code != null && item.Code.Contains(search)) ||
-                (item.Designation != null && item.Designation.Contains(search)));
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
         var pageSize = Math.Max(1, request.PageSize);
         var page = Math.Max(1, request.Page);
-        var articles = await query
-            .OrderBy(item => item.Code)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        List<Article> articles;
+        int totalCount;
+        if (string.IsNullOrWhiteSpace(request.Search))
+        {
+            totalCount = await query.CountAsync(cancellationToken);
+            articles = await query
+                .OrderBy(item => item.Code)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var search = request.Search.Trim();
+            var matched = (await query.OrderBy(item => item.Code).ToListAsync(cancellationToken))
+                .Where(item => TextSearch.ContainsAny(search, item.Code, item.Designation))
+                .ToList();
+            totalCount = matched.Count;
+            articles = matched
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+        }
 
         var ids = articles.Select(item => item.Id).ToList();
         var totals = await database.StockMovements.AsNoTracking()
@@ -65,6 +72,7 @@ public sealed class LocalStockService : IStockManagementService
                 Id = item.Id,
                 Code = item.Code ?? string.Empty,
                 Designation = item.Designation ?? string.Empty,
+                Family = item.Subfamily?.Family?.Designation ?? string.Empty,
                 MinimumStock = item.MinimumStock,
                 TotalStock = byId.TryGetValue(item.Id, out var quantity) ? quantity : 0m,
                 Unit = item.MeasurementUnit?.Designation ?? string.Empty,
@@ -146,7 +154,7 @@ public sealed class LocalStockService : IStockManagementService
 
         if (request.EndDate is DateTime end)
         {
-            var until = end.Date.AddDays(1);
+            var until = DefaultPeriods.ExclusiveEnd(end);
             query = query.Where(item => item.Date < until);
         }
 
@@ -160,25 +168,40 @@ public sealed class LocalStockService : IStockManagementService
             query = query.Where(item => item.CustomerId == customerId);
         }
 
-        if (string.IsNullOrWhiteSpace(request.Search) == false)
-        {
-            var search = request.Search.Trim();
-            query = query.Where(item =>
-                (item.DocumentNumber != null && item.DocumentNumber.Contains(search)) ||
-                (item.Article != null && item.Article.Designation != null && item.Article.Designation.Contains(search)) ||
-                (item.SerialNumber != null && item.SerialNumber.Contains(search)) ||
-                (item.Customer != null && item.Customer.Name != null && item.Customer.Name.Contains(search)));
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
         var pageSize = Math.Max(1, request.PageSize);
         var page = Math.Max(1, request.Page);
-        var items = await query
-            .OrderByDescending(item => item.Date)
-            .ThenByDescending(item => item.CreatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        List<StockMovement> items;
+        int totalCount;
+        if (string.IsNullOrWhiteSpace(request.Search))
+        {
+            totalCount = await query.CountAsync(cancellationToken);
+            items = await query
+                .OrderByDescending(item => item.Date)
+                .ThenByDescending(item => item.CreatedAt)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var search = request.Search.Trim();
+            var matched = (await query
+                .OrderByDescending(item => item.Date)
+                .ThenByDescending(item => item.CreatedAt)
+                .ToListAsync(cancellationToken))
+                .Where(item => TextSearch.ContainsAny(
+                    search,
+                    item.DocumentNumber,
+                    item.Article?.Designation,
+                    item.SerialNumber,
+                    item.Customer?.Name))
+                .ToList();
+            totalCount = matched.Count;
+            items = matched
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+        }
 
         return new StockPageResult<StockMovementRow>
         {
@@ -377,6 +400,22 @@ public sealed class LocalStockService : IStockManagementService
         return document is null ? null : await _documents.CreateA4FileAsync(document.Id, cancellationToken);
     }
 
+    public async Task<Guid?> ResolveSaleDocumentIdAsync(string documentNumber, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(documentNumber))
+        {
+            return null;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var id = await database.Documents.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.Number == documentNumber)
+            .Select(item => item.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+        return id == Guid.Empty ? null : id;
+    }
+
     public async Task<StockPageResult<StockHistoryRow>> GetHistoryAsync(StockPageRequest request, CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
@@ -391,28 +430,39 @@ public sealed class LocalStockService : IStockManagementService
             query = query.Where(item => item.ArticleId == articleId);
         }
 
-        if (string.IsNullOrWhiteSpace(request.Search) == false)
-        {
-            var search = request.Search.Trim();
-            query = query.Where(item =>
-                (item.SerialNumber != null && item.SerialNumber.Contains(search)) ||
-                (item.Article != null && item.Article.Designation != null && item.Article.Designation.Contains(search)));
-        }
-
         if (string.IsNullOrWhiteSpace(request.Status) == false &&
             Enum.TryParse<ArticleSerialNumberStatus>(request.Status, true, out var status))
         {
             query = query.Where(item => item.Status == status);
         }
 
-        var totalCount = await query.CountAsync(cancellationToken);
         var pageSize = Math.Max(1, request.PageSize);
         var page = Math.Max(1, request.Page);
-        var items = await query
-            .OrderByDescending(item => item.UpdatedAt)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        List<WarehouseArticle> items;
+        int totalCount;
+        if (string.IsNullOrWhiteSpace(request.Search))
+        {
+            totalCount = await query.CountAsync(cancellationToken);
+            items = await query
+                .OrderByDescending(item => item.UpdatedAt)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var search = request.Search.Trim();
+            var matched = (await query
+                .OrderByDescending(item => item.UpdatedAt)
+                .ToListAsync(cancellationToken))
+                .Where(item => TextSearch.ContainsAny(search, item.SerialNumber, item.Article?.Designation))
+                .ToList();
+            totalCount = matched.Count;
+            items = matched
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+        }
 
         var serials = items.Select(item => item.SerialNumber!).ToList();
         var movements = await database.StockMovements.AsNoTracking()
@@ -460,7 +510,7 @@ public sealed class LocalStockService : IStockManagementService
         };
     }
 
-    public async Task<string?> GenerateBarcodeLabelsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)
+    public async Task<BarcodeLabelPrintResult?> GenerateBarcodeLabelsAsync(IReadOnlyList<Guid> ids, CancellationToken cancellationToken = default)
     {
         if (ids.Count == 0)
         {
@@ -469,17 +519,110 @@ public sealed class LocalStockService : IStockManagementService
 
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var serials = await database.WarehouseArticles.AsNoTracking()
-            .Where(item => ids.Contains(item.Id) && item.SerialNumber != null)
-            .Select(item => item.SerialNumber!)
+        var rows = await database.WarehouseArticles.AsNoTracking()
+            .Where(item => ids.Contains(item.Id) && item.SerialNumber != null && item.SerialNumber != "")
+            .Select(item => new
+            {
+                Serial = item.SerialNumber!,
+                ArticleId = item.ArticleId,
+                Code = item.Article != null ? item.Article.Code : null,
+                Designation = item.Article != null ? item.Article.Designation : null,
+                PrintModel = item.Article != null ? item.Article.BarcodeLabelPrintModel : null
+            })
             .ToListAsync(cancellationToken);
-        return serials.Count == 0 ? null : WriteBarcodePdf(serials);
+        if (rows.Count == 0)
+        {
+            return null;
+        }
+
+        var labels = rows.Select(item => new BarcodeLabelLine(
+            item.Serial,
+            item.Code ?? string.Empty,
+            item.Designation ?? string.Empty,
+            item.PrintModel)).ToList();
+        var printer = await ResolveLabelPrinterAsync(database, rows.Select(item => item.ArticleId).Distinct().ToList(), cancellationToken);
+        var template = BarcodeLabelPdf.NormalizeModel(labels.FirstOrDefault()?.PrintModel);
+        return new BarcodeLabelPrintResult
+        {
+            Path = BarcodeLabelPdf.Write(labels, template),
+            PreferredPrinter = printer,
+            PreferredTemplate = template,
+            Labels = labels
+        };
     }
 
-    public Task<string?> GenerateBarcodeLabelsBySerialAsync(IReadOnlyList<string> serialNumbers, CancellationToken cancellationToken = default)
+    public async Task<BarcodeLabelPrintResult?> GenerateBarcodeLabelsBySerialAsync(IReadOnlyList<string> serialNumbers, CancellationToken cancellationToken = default)
     {
         var serials = serialNumbers.Where(item => string.IsNullOrWhiteSpace(item) == false).Distinct().ToList();
-        return Task.FromResult(serials.Count == 0 ? null : WriteBarcodePdf(serials));
+        if (serials.Count == 0)
+        {
+            return null;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var rows = await database.WarehouseArticles.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.SerialNumber != null && serials.Contains(item.SerialNumber))
+            .Select(item => new
+            {
+                Serial = item.SerialNumber!,
+                ArticleId = item.ArticleId,
+                Code = item.Article != null ? item.Article.Code : null,
+                Designation = item.Article != null ? item.Article.Designation : null,
+                PrintModel = item.Article != null ? item.Article.BarcodeLabelPrintModel : null
+            })
+            .ToListAsync(cancellationToken);
+        var bySerial = rows.GroupBy(item => item.Serial, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var labels = serials.Select(serial =>
+        {
+            if (bySerial.TryGetValue(serial, out var row))
+            {
+                return new BarcodeLabelLine(
+                    row.Serial,
+                    row.Code ?? string.Empty,
+                    row.Designation ?? string.Empty,
+                    row.PrintModel);
+            }
+
+            return new BarcodeLabelLine(serial);
+        }).ToList();
+        var articleIds = rows.Select(item => item.ArticleId).Distinct().ToList();
+        var printer = await ResolveLabelPrinterAsync(database, articleIds, cancellationToken);
+        var template = BarcodeLabelPdf.NormalizeModel(labels.FirstOrDefault()?.PrintModel);
+        return new BarcodeLabelPrintResult
+        {
+            Path = BarcodeLabelPdf.Write(labels, template),
+            PreferredPrinter = printer,
+            PreferredTemplate = template,
+            Labels = labels
+        };
+    }
+
+    private static async Task<string?> ResolveLabelPrinterAsync(
+        LogicPOSDbContext database,
+        IReadOnlyList<Guid> articleIds,
+        CancellationToken cancellationToken)
+    {
+        if (articleIds.Count == 0)
+        {
+            return null;
+        }
+
+        var association = await database.PrinterAssociations.AsNoTracking()
+            .Where(item => item.IsDeleted == false && articleIds.Contains(item.EntityId))
+            .Select(item => new { item.EntityId, item.PrinterId, Network = item.Printer != null ? item.Printer.NetworkName : null, Name = item.Printer != null ? item.Printer.Designation : null })
+            .ToListAsync(cancellationToken);
+        if (association.Count == 0)
+        {
+            return null;
+        }
+
+        // Prefer the printer of the first selected article when several differ.
+        var preferred = association.FirstOrDefault(item => item.EntityId == articleIds[0]) ?? association[0];
+        return string.IsNullOrWhiteSpace(preferred.Network) == false
+            ? preferred.Network!.Trim()
+            : (string.IsNullOrWhiteSpace(preferred.Name) ? null : preferred.Name!.Trim());
     }
 
     public async Task<StockDashboardSnapshot> LoadDashboardAsync(int year, CancellationToken cancellationToken = default)
@@ -495,8 +638,17 @@ public sealed class LocalStockService : IStockManagementService
             .ToListAsync(cancellationToken);
         var byArticle = totals.ToDictionary(item => item.ArticleId, item => item.Quantity);
         var minimums = await database.Articles.AsNoTracking()
+            .Include(item => item.Subfamily)!.ThenInclude(sub => sub!.Family)
             .Where(item => item.IsDeleted == false && item.MinimumStock > 0)
-            .Select(item => new { item.Id, item.MinimumStock })
+            .Select(item => new
+            {
+                item.Id,
+                item.Designation,
+                item.MinimumStock,
+                Family = item.Subfamily != null && item.Subfamily.Family != null
+                    ? item.Subfamily.Family.Designation
+                    : string.Empty
+            })
             .ToListAsync(cancellationToken);
         var serials = await database.WarehouseArticles.AsNoTracking()
             .Where(item => item.IsDeleted == false && item.SerialNumber != null && item.SerialNumber != "")
@@ -542,6 +694,7 @@ public sealed class LocalStockService : IStockManagementService
             .Where(item => item.IsDeleted == false && item.Quantity != 0)
             .Select(item => new
             {
+                item.ArticleId,
                 Warehouse = item.WarehouseLocation != null && item.WarehouseLocation.Warehouse != null
                     ? item.WarehouseLocation.Warehouse.Designation
                     : string.Empty,
@@ -556,17 +709,90 @@ public sealed class LocalStockService : IStockManagementService
                 Quantity = -item.Quantity
             })
             .ToListAsync(cancellationToken);
+        var yearMovementRows = await database.StockMovements.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.Date >= from && item.Date < to)
+            .Select(item => new
+            {
+                item.Date,
+                item.Quantity,
+                Article = item.Article != null ? item.Article.Designation ?? string.Empty : string.Empty
+            })
+            .ToListAsync(cancellationToken);
+        var yearMovements = yearMovementRows
+            .Select(item => new StockMovementRow
+            {
+                Date = item.Date,
+                Quantity = item.Quantity,
+                Article = item.Article
+            })
+            .ToList();
+
+        var warehouseRows = StockDashboard.Rank(positions.Select(item => (Label: item.Warehouse, Value: item.Quantity)), int.MaxValue);
+        var warehouseByArticle = positions
+            .GroupBy(item => item.ArticleId)
+            .ToDictionary(
+                group => group.Key,
+                group => group.OrderByDescending(item => item.Quantity).Select(item => item.Warehouse).FirstOrDefault(w => !string.IsNullOrWhiteSpace(w)) ?? "—");
+
+        var belowRows = minimums
+            .Where(item => byArticle.GetValueOrDefault(item.Id) < item.MinimumStock)
+            .OrderBy(item => byArticle.GetValueOrDefault(item.Id) - item.MinimumStock)
+            .Take(8)
+            .Select(item => new StockDashboardBelowMinimumRow
+            {
+                Article = item.Designation ?? string.Empty,
+                CurrentStock = byArticle.GetValueOrDefault(item.Id),
+                MinimumStock = item.MinimumStock,
+                Warehouse = warehouseByArticle.GetValueOrDefault(item.Id, "—")
+            })
+            .ToList();
+
+        var articleMeta = await database.Articles.AsNoTracking()
+            .Include(item => item.Subfamily)!.ThenInclude(sub => sub!.Family)
+            .Where(item => item.IsDeleted == false)
+            .Select(item => new
+            {
+                item.Id,
+                Family = item.Subfamily != null && item.Subfamily.Family != null
+                    ? item.Subfamily.Family.Designation ?? string.Empty
+                    : string.Empty,
+                Price = item.Price1 != null ? item.Price1.Value : 0m
+            })
+            .ToListAsync(cancellationToken);
+        var familyById = articleMeta.ToDictionary(item => item.Id, item => item.Family);
+        var priceById = articleMeta.ToDictionary(item => item.Id, item => item.Price);
+        var familyValues = StockDashboard.Rank(
+            positions.Select(item =>
+            {
+                var family = familyById.GetValueOrDefault(item.ArticleId);
+                if (string.IsNullOrWhiteSpace(family))
+                    family = "—";
+                return (Label: family!, Value: item.Quantity * priceById.GetValueOrDefault(item.ArticleId));
+            }),
+            8,
+            includeCountSuffix: false);
+
+        var entries = yearMovements.Where(item => item.Quantity > 0).Sum(item => item.Quantity);
 
         return new StockDashboardSnapshot
         {
             Year = year,
-            BelowMinimum = minimums.Count(item => byArticle.GetValueOrDefault(item.Id) < item.MinimumStock),
+            BelowMinimum = belowRows.Count == 0
+                ? minimums.Count(item => byArticle.GetValueOrDefault(item.Id) < item.MinimumStock)
+                : minimums.Count(item => byArticle.GetValueOrDefault(item.Id) < item.MinimumStock),
             UniqueInStock = inStock.Count,
             UniqueSoldInYear = soldInYear,
             UniqueComposedInStock = inStock.Count(item => item.Composed),
             StockValue = stockValue,
-            Warehouses = StockDashboard.Rank(positions.Select(item => (Label: item.Warehouse, Value: item.Quantity)), int.MaxValue),
-            TopSold = StockDashboard.Rank(sales.Select(item => (Label: item.Article, Value: item.Quantity)), 8)
+            StockEntriesInYear = entries,
+            RotationLabel = StockDashboard.RotationLabel(inStock.Count, soldInYear),
+            WarehouseTotalQuantity = (decimal)warehouseRows.Sum(item => item.Value),
+            FamilyTotalValue = (decimal)familyValues.Sum(item => item.Value),
+            Warehouses = warehouseRows,
+            TopSold = StockDashboard.Rank(sales.Select(item => (Label: item.Article, Value: item.Quantity)), 8),
+            MonthlyMovements = StockDashboard.BuildMonthly(yearMovements),
+            BelowMinimumRows = belowRows,
+            FamilyValues = familyValues
         };
     }
 
@@ -825,17 +1051,9 @@ public sealed class LocalStockService : IStockManagementService
                 && item.Status == ArticleSerialNumberStatus.Available
                 && item.SerialNumber != null
                 && item.SerialNumber != "");
-        if (string.IsNullOrWhiteSpace(term) == false)
-        {
-            query = query.Where(item =>
-                item.SerialNumber!.Contains(term)
-                || (item.Article != null && item.Article.Code.Contains(term))
-                || (item.Article != null && item.Article.Designation != null && item.Article.Designation.Contains(term)));
-        }
-
-        return await query
+        var rows = await query
+            .Include(item => item.Article)
             .OrderBy(item => item.SerialNumber)
-            .Take(80)
             .Select(item => new StockSerialChoice
             {
                 ArticleId = item.ArticleId,
@@ -844,6 +1062,14 @@ public sealed class LocalStockService : IStockManagementService
                 SerialNumber = item.SerialNumber ?? string.Empty
             })
             .ToListAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(term) == false)
+        {
+            rows = rows
+                .Where(item => TextSearch.ContainsAny(term, item.SerialNumber, item.Code, item.Designation))
+                .ToList();
+        }
+
+        return rows.Take(80).ToList();
     }
 
     public async Task<IReadOnlyList<LookupOption>> GetAvailableSerialsAsync(Guid articleId, CancellationToken cancellationToken = default)
@@ -879,23 +1105,37 @@ public sealed class LocalStockService : IStockManagementService
             query = query.Where(item => item.ArticleId == articleId);
         }
 
-        if (string.IsNullOrWhiteSpace(request.Search) == false)
-        {
-            var search = request.Search.Trim();
-            query = query.Where(item =>
-                (item.Article != null && item.Article.Designation != null && item.Article.Designation.Contains(search)) ||
-                (item.SerialNumber != null && item.SerialNumber.Contains(search)) ||
-                (item.WarehouseLocation != null && item.WarehouseLocation.Designation.Contains(search)));
-        }
-
-        var totalCount = await query.CountAsync(cancellationToken);
         var pageSize = Math.Max(1, request.PageSize);
         var page = Math.Max(1, request.Page);
-        var items = await query
-            .OrderBy(item => item.Article!.Designation)
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync(cancellationToken);
+        List<WarehouseArticle> items;
+        int totalCount;
+        if (string.IsNullOrWhiteSpace(request.Search))
+        {
+            totalCount = await query.CountAsync(cancellationToken);
+            items = await query
+                .OrderBy(item => item.Article!.Designation)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var search = request.Search.Trim();
+            var matched = (await query
+                .OrderBy(item => item.Article!.Designation)
+                .ToListAsync(cancellationToken))
+                .Where(item => TextSearch.ContainsAny(
+                    search,
+                    item.Article?.Designation,
+                    item.SerialNumber,
+                    item.WarehouseLocation?.Designation))
+                .ToList();
+            totalCount = matched.Count;
+            items = matched
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToList();
+        }
 
         return new StockPageResult<StockWarehouseRow>
         {
@@ -945,10 +1185,10 @@ public sealed class LocalStockService : IStockManagementService
         var rows = await database.Articles.AsNoTracking()
             .Where(item => item.IsDeleted == false)
             .OrderBy(item => item.Code)
-            .Select(item => new { item.Id, item.Code, item.Designation, item.Barcode })
+            .Select(item => new { item.Id, item.Code, item.Designation, item.Barcode, item.SubfamilyId })
             .ToListAsync(cancellationToken);
         return rows
-            .Select(item => LookupOption.FromArticle(item.Id, item.Code, item.Designation, item.Barcode))
+            .Select(item => LookupOption.FromArticle(item.Id, item.Code, item.Designation, item.Barcode, item.SubfamilyId))
             .ToList();
     }
 
@@ -1090,49 +1330,4 @@ public sealed class LocalStockService : IStockManagementService
         _ => "Nenhum"
     };
 
-    private static string WriteBarcodePdf(IReadOnlyList<string> serials)
-    {
-        QuestPDF.Settings.License = LicenseType.Community;
-        var writer = new ZXing.BarcodeWriter<SKBitmap>
-        {
-            Format = ZXing.BarcodeFormat.CODE_128,
-            Options = new ZXing.Common.EncodingOptions
-            {
-                Width = 320,
-                Height = 90,
-                Margin = 2,
-                PureBarcode = true
-            }
-        };
-
-        var images = serials.Select(serial =>
-        {
-            using var bitmap = writer.Write(serial);
-            using var data = bitmap.Encode(SKEncodedImageFormat.Png, 100);
-            return (serial, bytes: data.ToArray());
-        }).ToList();
-
-        var path = Path.Combine(Path.GetTempPath(), "logicpos-labels-" + Guid.NewGuid().ToString("N") + ".pdf");
-        QuestPDF.Fluent.Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(24);
-                page.Content().Column(column =>
-                {
-                    column.Spacing(16);
-                    foreach (var (serial, bytes) in images)
-                    {
-                        column.Item().Column(label =>
-                        {
-                            label.Item().AlignCenter().Width(220).Image(bytes);
-                            label.Item().AlignCenter().Text(serial);
-                        });
-                    }
-                });
-            });
-        }).GeneratePdf(path);
-        return path;
-    }
 }

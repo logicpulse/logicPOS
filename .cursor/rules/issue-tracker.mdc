@@ -1,0 +1,8 @@
+﻿---
+description: Issue tracker local em docs/specs (specs, issues, triagem)
+globs: docs/specs/**
+alwaysApply: false
+---
+
+@docs/agents/issue-tracker.md
+@docs/agents/triage-labels.md

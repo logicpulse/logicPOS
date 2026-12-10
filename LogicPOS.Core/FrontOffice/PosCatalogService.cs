@@ -55,7 +55,7 @@ public sealed class PosCatalogService : IPosCatalogService
 
         var articles = await database.Articles
             .AsNoTracking()
-            .Where(article => article.IsDeleted == false)
+            .Where(article => article.IsDeleted == false && article.Disabled == false)
             .OrderBy(article => article.Order)
             .ThenBy(article => article.Designation)
             .Select(article => new
@@ -73,6 +73,7 @@ public sealed class PosCatalogService : IPosCatalogService
                 Price = article.Price1.Value,
                 article.VatDirectSellingId,
                 article.VatExemptionReasonId,
+                ClassAcronym = article.Class != null ? article.Class.Acronym : "P",
                 Vat = article.VatDirectSelling != null ? article.VatDirectSelling.Value : 0m,
                 Label = article.Button != null ? article.Button.Label : null
             })
@@ -105,7 +106,8 @@ public sealed class PosCatalogService : IPosCatalogService
                 item.VatDirectSellingId,
                 imageBase64: null,
                 item.PVPVariable,
-                item.VatExemptionReasonId)).ToList());
+                item.VatExemptionReasonId,
+                item.ClassAcronym)).ToList());
     }
 
     public async Task<string?> GetButtonImageAsync(ButtonImageKind kind, Guid id, CancellationToken cancellationToken = default)
@@ -162,7 +164,7 @@ public sealed class PosCatalogService : IPosCatalogService
                 {
                     var rows = await database.Articles.AsNoTracking()
                         .Where(item => articles.Contains(item.Id))
-                        .Select(item => new { item.Id, item.Button.Image })
+                        .Select(item => new { item.Id, Image = item.Button == null ? null : item.Button.Image })
                         .ToListAsync(cancellationToken);
                     Remember(ButtonImageKind.Article, rows.Select(item => (item.Id, item.Image)), articles);
                 }
@@ -257,7 +259,7 @@ public sealed class PosCatalogService : IPosCatalogService
                 ButtonImageKind.Article => await database.Articles
                     .AsNoTracking()
                     .Where(a => a.Id == id)
-                    .Select(a => a.Button.Image)
+                    .Select(a => a.Button == null ? null : a.Button.Image)
                     .FirstOrDefaultAsync(cancellationToken),
 
                 _ => null

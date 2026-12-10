@@ -1,18 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:views="using:LogicPOS.App.Views"
              x:Class="LogicPOS.App.Views.DashboardView"
              Classes="dash_root">
-    <Border Classes="bo_doc_page">
+    <Border Classes="bo_doc_page dash_surface">
+    <Panel>
     <ScrollViewer Classes="dash_scroll">
         <StackPanel Classes="dash_page">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel>
-                    <TextBlock Classes="dash_eyebrow" Text="DASHBOARD" />
-                    <TextBlock Classes="dash_title" Text="Faturação" />
-                    <TextBlock Classes="dash_subtitle" Text="Resumo diário, trimestral e anual da empresa." />
+            <StackPanel>
+                <TextBlock Classes="dash_eyebrow" Text="DASHBOARD" />
+                <TextBlock Classes="dash_title" Text="Faturação" />
+                <TextBlock Classes="dash_subtitle" Text="Resumo diário, trimestral e anual da empresa." />
+            </StackPanel>
+
+            <Grid Classes="dash_filters" ColumnDefinitions="*,Auto">
+                <StackPanel Classes="dash_period_chips" Orientation="Horizontal" VerticalAlignment="Bottom">
+                    <Button x:Name="PeriodToday" Classes="dash_chip active" Content="Hoje" Tag="today" Click="OnPeriodClick" />
+                    <Button x:Name="Period7" Classes="dash_chip" Content="7 dias" Tag="last7" Click="OnPeriodClick" />
+                    <Button x:Name="Period30" Classes="dash_chip" Content="30 dias" Tag="last30" Click="OnPeriodClick" />
+                    <Button x:Name="PeriodMonth" Classes="dash_chip" Content="Mês" Tag="month" Click="OnPeriodClick" />
+                    <Button x:Name="PeriodYear" Classes="dash_chip" Content="Ano" Tag="year" Click="OnPeriodClick" />
                 </StackPanel>
-                <StackPanel Grid.Column="1" Classes="dash_controls" Orientation="Horizontal">
+
+                <StackPanel Grid.Column="1" Classes="dash_filters_right" Orientation="Horizontal" HorizontalAlignment="Right">
                     <StackPanel Classes="dash_control_group">
                         <TextBlock Classes="dash_control_label" Text="APRESENTAÇÃO DOS VALORES" />
                         <Border Classes="dash_segmented">
@@ -22,84 +33,277 @@
                             </StackPanel>
                         </Border>
                     </StackPanel>
-                    <StackPanel Classes="dash_control_group">
-                        <TextBlock Classes="dash_control_label" Text="ANO" />
-                        <ComboBox x:Name="YearBox" Classes="dash_year" SelectionChanged="OnYearChanged" />
+
+                    <StackPanel Classes="dash_selects" Orientation="Horizontal">
+                        <StackPanel Classes="dash_control_group">
+                            <StackPanel Classes="dash_control_label_row" Orientation="Horizontal">
+                                <svg:Svg Classes="dash_filter_label_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_outras_tabelas_locais_b.svg" />
+                                <TextBlock Classes="dash_control_label" Text="LOCAL" />
+                            </StackPanel>
+                            <ComboBox x:Name="PlaceBox" Classes="dash_filter" SelectionChanged="OnFilterChanged" />
+                        </StackPanel>
+                        <StackPanel Classes="dash_control_group">
+                            <StackPanel Classes="dash_control_label_row" Orientation="Horizontal">
+                                <svg:Svg Classes="dash_filter_label_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_configuracoes_terminais_b.svg" />
+                                <TextBlock Classes="dash_control_label" Text="TERMINAL" />
+                            </StackPanel>
+                            <ComboBox x:Name="TerminalBox" Classes="dash_filter" SelectionChanged="OnFilterChanged" />
+                        </StackPanel>
+                        <StackPanel Classes="dash_control_group">
+                            <StackPanel Classes="dash_control_label_row" Orientation="Horizontal">
+                                <svg:Svg Classes="dash_filter_label_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_utilizadores_b.svg" />
+                                <TextBlock Classes="dash_control_label" Text="FUNCIONÁRIO" />
+                            </StackPanel>
+                            <ComboBox x:Name="UserBox" Classes="dash_filter" SelectionChanged="OnFilterChanged" />
+                        </StackPanel>
+                        <StackPanel Classes="dash_control_group">
+                            <StackPanel Classes="dash_control_label_row" Orientation="Horizontal">
+                                <svg:Svg Classes="dash_filter_label_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_anos_fiscais_b.svg" />
+                                <TextBlock Classes="dash_control_label" Text="ANO" />
+                            </StackPanel>
+                            <ComboBox x:Name="YearBox" Classes="dash_year" SelectionChanged="OnYearChanged" />
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </Grid>
 
             <TextBlock x:Name="StatusText" Classes="dash_status" IsVisible="False" />
 
-            <Grid Classes="dash_kpis" ColumnDefinitions="*,*,*,*">
-                <Border Classes="dash_kpi dash_kpi_today">
-                    <StackPanel>
-                        <TextBlock Classes="dash_kpi_label" Text="Faturação de hoje" />
-                        <TextBlock x:Name="TodayValue" Classes="dash_kpi_value" Text="0,00 €" />
-                        <TextBlock x:Name="TodayHint" Classes="dash_kpi_hint" />
+            <UniformGrid Classes="dash_kpis" Columns="6" Rows="1">
+                <Border Classes="dash_kpi dash_kpi_today" PointerPressed="OnDocumentsStubClick">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_vendas_de_hoje_b.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Faturação de hoje" />
+                                <TextBlock x:Name="TodayValue" Classes="dash_kpi_value" Text="0,00 €" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock x:Name="TodayDelta" Classes="dash_kpi_delta" Text="—" />
+                            <TextBlock x:Name="TodayVs" Classes="dash_kpi_trend_vs" Text="" />
+                            <TextBlock x:Name="TodayArrow" Classes="dash_kpi_arrow" Text="" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
-                <Border Grid.Column="1" Classes="dash_kpi dash_kpi_month">
-                    <StackPanel>
-                        <TextBlock Classes="dash_kpi_label" Text="Faturação do mês" />
-                        <TextBlock x:Name="MonthValue" Classes="dash_kpi_value" Text="0,00 €" />
-                        <TextBlock x:Name="MonthHint" Classes="dash_kpi_hint" />
+                <Border Classes="dash_kpi dash_kpi_month" PointerPressed="OnDocumentsStubClick">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_vendas_do_mes_b.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Faturação do mês" />
+                                <TextBlock x:Name="MonthValue" Classes="dash_kpi_value" Text="0,00 €" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock x:Name="MonthDelta" Classes="dash_kpi_delta" Text="—" />
+                            <TextBlock x:Name="MonthVs" Classes="dash_kpi_trend_vs" Text="" />
+                            <TextBlock x:Name="MonthArrow" Classes="dash_kpi_arrow" Text="" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
-                <Border Grid.Column="2" Classes="dash_kpi dash_kpi_year">
-                    <StackPanel>
-                        <TextBlock Classes="dash_kpi_label" Text="Faturação do ano" />
-                        <TextBlock x:Name="YearValue" Classes="dash_kpi_value" Text="0,00 €" />
-                        <TextBlock x:Name="YearHint" Classes="dash_kpi_hint" />
+                <Border Classes="dash_kpi dash_kpi_year" PointerPressed="OnDocumentsStubClick">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_vendas_do_ano_b.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Faturação do ano" />
+                                <TextBlock x:Name="YearValue" Classes="dash_kpi_value" Text="0,00 €" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock x:Name="YearDelta" Classes="dash_kpi_delta" Text="—" />
+                            <TextBlock x:Name="YearVs" Classes="dash_kpi_trend_vs" Text="" />
+                            <TextBlock x:Name="YearArrow" Classes="dash_kpi_arrow" Text="" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
-                <Border Grid.Column="3" Classes="dash_kpi dash_kpi_best">
+                <Border Classes="dash_kpi dash_kpi_docs" PointerPressed="OnDocumentsStubClick">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_numero_de_documentos_b.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Documentos" />
+                                <TextBlock x:Name="DocumentsValue" Classes="dash_kpi_value" Text="0" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Classes="dash_kpi_trend_vs" Text="No período selecionado" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Classes="dash_kpi dash_kpi_ticket">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_ticket_medio_b.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Ticket médio" />
+                                <TextBlock x:Name="TicketValue" Classes="dash_kpi_value" Text="0,00 €" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Classes="dash_kpi_trend_vs" Text="Por documento no período" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Border Classes="dash_kpi dash_kpi_best dash_kpi_trail">
+                    <StackPanel Classes="dash_kpi_body">
+                        <StackPanel Classes="dash_kpi_top" Orientation="Horizontal">
+                            <Border Classes="dash_kpi_icon">
+                                <Image Classes="dash_kpi_image" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_evolucao_de_vendas.png" />
+                            </Border>
+                            <StackPanel Classes="dash_kpi_main">
+                                <TextBlock Classes="dash_kpi_label" Text="Evolução" />
+                                <TextBlock x:Name="EvolutionValue" Classes="dash_kpi_value" Text="—" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Classes="dash_kpi_trend" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock x:Name="EvolutionVs" Classes="dash_kpi_trend_vs" Text="Vs período anterior" />
+                            <TextBlock x:Name="EvolutionArrow" Classes="dash_kpi_arrow" Text="" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <Grid Classes="dash_charts dash_charts_primary" ColumnDefinitions="*,*,*" RowDefinitions="Auto">
+                <Border Classes="dash_panel">
                     <StackPanel>
-                        <TextBlock x:Name="BestLabel" Classes="dash_kpi_label" Text="Melhor mês" />
-                        <TextBlock x:Name="BestValue" Classes="dash_kpi_value" Text="0,00 €" />
-                        <TextBlock x:Name="BestHint" Classes="dash_kpi_hint" Text="—" />
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel>
+                                <StackPanel Classes="dash_panel_title_row">
+                                    <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_faturacao_diaria_b.png" />
+                                    <TextBlock Classes="dash_panel_title" Text="Faturação diária" />
+                                </StackPanel>
+                                <TextBlock x:Name="DailyHint" Classes="dash_panel_hint" Text="Últimos 7 dias" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Classes="dash_mini_chips">
+                                <Button x:Name="Daily7" Classes="dash_mini_chip active" Content="7" Tag="7" Click="OnDailyDaysClick" />
+                                <Button x:Name="Daily15" Classes="dash_mini_chip" Content="15" Tag="15" Click="OnDailyDaysClick" />
+                                <Button x:Name="Daily30" Classes="dash_mini_chip" Content="30" Tag="30" Click="OnDailyDaysClick" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock x:Name="DailyEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                        <views:ColumnChart x:Name="DailyChart" Classes="dash_chart" />
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Classes="dash_legend">
+                            <Ellipse Classes="dash_legend_swatch dash_legend_billing" />
+                            <TextBlock Classes="dash_legend_text" Text="Faturação" />
+                            <Ellipse Classes="dash_legend_swatch dash_legend_trend" />
+                            <TextBlock Classes="dash_legend_text" Text="Tendência" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Classes="dash_panel dash_panel_mid">
+                    <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel>
+                                <StackPanel Classes="dash_panel_title_row">
+                                    <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_faturacao_mensal_b.png" />
+                                    <TextBlock Classes="dash_panel_title" Text="Faturação anual" />
+                                </StackPanel>
+                                <TextBlock x:Name="AnnualHint" Classes="dash_panel_hint" Text="Evolução mensal" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Classes="dash_total_caption" Text="TOTAL" />
+                                <TextBlock x:Name="AnnualTotal" Classes="dash_total_value" Text="0,00 €" />
+                            </StackPanel>
+                        </Grid>
+                        <Panel Grid.Row="1">
+                            <TextBlock x:Name="AnnualEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                            <views:ColumnChart x:Name="AnnualChart" Classes="dash_chart" />
+                        </Panel>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="2" Classes="dash_panel dash_panel_right">
+                    <StackPanel>
+                        <StackPanel Classes="dash_panel_title_row">
+                            <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_faturacao_trimestral_b.png" />
+                            <TextBlock Classes="dash_panel_title" Text="Faturação trimestral" />
+                        </StackPanel>
+                        <TextBlock x:Name="QuarterHint" Classes="dash_panel_hint" Text="Distribuição por trimestre" />
+                        <TextBlock x:Name="QuarterEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                        <ItemsControl x:Name="QuarterBars" Classes="dash_bar_list" />
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <Border Classes="dash_panel">
-                <StackPanel>
-                    <TextBlock Classes="dash_panel_title" Text="Faturação diária" />
-                    <TextBlock Classes="dash_panel_hint" Text="Últimos 7 dias" />
-                    <views:ColumnChart x:Name="DailyChart" Classes="dash_chart" />
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Classes="dash_legend">
-                        <Ellipse Classes="dash_legend_swatch dash_legend_billing" />
-                        <TextBlock Classes="dash_legend_text" Text="Faturação" />
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <Grid ColumnDefinitions="*,*" Classes="dash_charts">
+            <Grid Classes="dash_charts dash_charts_secondary" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto">
                 <Border Classes="dash_panel">
-                    <Grid RowDefinitions="Auto,*">
+                    <StackPanel>
+                        <StackPanel Classes="dash_panel_title_row">
+                            <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_top_10_artigos_mais_vendidos_b.png" />
+                            <TextBlock Classes="dash_panel_title" Text="Top 10 artigos" />
+                        </StackPanel>
+                        <TextBlock Classes="dash_panel_hint" Text="Mais faturados no período" />
+                        <TextBlock x:Name="ArticlesEmpty" Classes="dash_empty" Text="Sem artigos no período." IsVisible="False" />
+                        <ItemsControl x:Name="TopArticlesList" Classes="dash_articles" />
+                        <Button Classes="dash_link" Content="Ver relatório completo" Click="OnArticlesStubClick" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Classes="dash_panel dash_panel_mid">
+                    <StackPanel>
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel>
-                                <TextBlock Classes="dash_panel_title" Text="Faturação anual" />
-                                <TextBlock x:Name="AnnualHint" Classes="dash_panel_hint" Text="Evolução mensal em 2026" />
+                                <StackPanel Classes="dash_panel_title_row">
+                                    <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_vendas_por_metodo_de_pagamento_b.png" />
+                                    <TextBlock Classes="dash_panel_title" Text="Métodos de pagamento" />
+                                </StackPanel>
+                                <TextBlock Classes="dash_panel_hint" Text="Distribuição no período" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
-                                <TextBlock Classes="dash_total_caption" Text="TOTAL ILÍQUIDO" />
-                                <TextBlock x:Name="AnnualTotal" Classes="dash_total_value" Text="0,00 €" />
+                                <TextBlock Classes="dash_total_caption" Text="TOTAL" />
+                                <TextBlock x:Name="PaymentTotal" Classes="dash_total_value" Text="0,00 €" />
                             </StackPanel>
                         </Grid>
-                        <views:AreaChart x:Name="AnnualChart" Grid.Row="1" Classes="dash_chart" />
-                    </Grid>
+                        <TextBlock x:Name="PaymentEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                        <views:DonutChart x:Name="PaymentChart" Classes="dash_chart dash_chart_donut" />
+                        <StackPanel x:Name="PaymentLegend" Orientation="Horizontal" HorizontalAlignment="Center" Classes="dash_legend" />
+                    </StackPanel>
                 </Border>
-                <Border Grid.Column="1" Classes="dash_panel dash_panel_right">
+
+                <Border Grid.Column="2" Classes="dash_panel dash_panel_mid">
                     <StackPanel>
-                        <TextBlock Classes="dash_panel_title" Text="Faturação trimestral" />
-                        <TextBlock x:Name="QuarterHint" Classes="dash_panel_hint" Text="Distribuição por trimestre em 2026" />
-                        <views:DonutChart x:Name="QuarterChart" Classes="dash_chart dash_chart_donut" />
-                        <StackPanel x:Name="QuarterLegend" Orientation="Horizontal" HorizontalAlignment="Center" Classes="dash_legend" />
+                        <StackPanel Classes="dash_panel_title_row">
+                            <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_faturacao_por_hora_b.png" />
+                            <TextBlock Classes="dash_panel_title" Text="Faturação por hora" />
+                        </StackPanel>
+                        <TextBlock x:Name="HourlyHint" Classes="dash_panel_hint" Text="Ao longo do dia" />
+                        <TextBlock x:Name="HourlyEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                        <views:ColumnChart x:Name="HourlyChart" Classes="dash_chart" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="3" Classes="dash_panel dash_panel_right">
+                    <StackPanel>
+                        <StackPanel Classes="dash_panel_title_row">
+                            <Image Classes="dash_panel_title_icon" Source="avares://LogicPOS.App/Assets/Images/Dashboard/dashboard_faturacao_por_familia_b.png" />
+                            <TextBlock Classes="dash_panel_title" Text="Faturação por família" />
+                        </StackPanel>
+                        <TextBlock Classes="dash_panel_hint" Text="Top famílias no período" />
+                        <TextBlock x:Name="FamilyEmpty" Classes="dash_empty" Text="Sem dados para este gráfico." IsVisible="False" />
+                        <ItemsControl x:Name="FamilyBars" Classes="dash_bar_list" />
                     </StackPanel>
                 </Border>
             </Grid>
         </StackPanel>
     </ScrollViewer>
+    <views:ListingBusy x:Name="Busy" />
+    </Panel>
     </Border>
 </UserControl>

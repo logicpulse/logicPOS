@@ -251,7 +251,10 @@ public static class DatabaseStartup
     private static bool IsLocalGuidHardwareId(string? value)
         => value is { Length: 32 } && value.All(Uri.IsHexDigit);
 
-    public static string ResolveSeedPath(string? baseDirectory = null)
+    /// <summary>Binary-compatible entry used by LogicPOS.Host / Cloud (no-arg call sites).</summary>
+    public static string ResolveSeedPath() => ResolveSeedPath(baseDirectory: null);
+
+    public static string ResolveSeedPath(string? baseDirectory)
     {
         foreach (var root in SeedSearchRoots(baseDirectory))
         {
@@ -310,7 +313,9 @@ public static class DatabaseStartup
         using var scope = services.CreateScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var settings = scope.ServiceProvider.GetRequiredService<DatabaseSettings>();
-        if (database.Users.Any(user => user.IsDeleted == false))
+        // Users are created at first run; seed is considered applied when core lookups exist.
+        if (database.PreferenceParameters.Any(item => item.IsDeleted == false)
+            && database.UserProfiles.Any(item => item.IsDeleted == false))
         {
             return;
         }

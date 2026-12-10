@@ -1,4 +1,4 @@
-namespace LogicPOS.Core.FrontOffice;
+﻿namespace LogicPOS.Core.FrontOffice;
 
 /// <summary>
 /// Portuguese ATCUD: AT series validation code + sequential document number (GTK ProcessFinanceDocument).
@@ -52,6 +52,33 @@ public static class AtcudFormat
         return string.IsNullOrWhiteSpace(prefix) == false
                && prefix.Equals("0", StringComparison.Ordinal) == false
                && string.IsNullOrWhiteSpace(sequential) == false;
+    }
+
+    /// <summary>ATCUD to print: the stored value, or field H of the AT QR when the stored value is a placeholder.</summary>
+    public static string? ForPrint(string? atcud, string? qrPayload)
+    {
+        if (ShouldPrint(atcud))
+        {
+            return atcud!.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(qrPayload))
+        {
+            return null;
+        }
+
+        foreach (var part in qrPayload.Split('*'))
+        {
+            if (part.StartsWith("H:", StringComparison.OrdinalIgnoreCase) == false)
+            {
+                continue;
+            }
+
+            var value = part[2..].Trim();
+            return ShouldPrint(value) ? value : null;
+        }
+
+        return null;
     }
 
     private static string SequentialFromNumber(string? documentNumber)

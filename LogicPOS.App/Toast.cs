@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using LogicPOS.Core;
 
 namespace LogicPOS.App;
 
@@ -21,6 +22,7 @@ internal static class Toast
     private static readonly TimeSpan Duration = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(50);
     private static readonly Dictionary<TopLevel, StackPanel> Hosts = new();
+    private static readonly Dictionary<Border, Action> Restarts = new();
 
     public static void Success(Visual? source, string title) => Show(source, ToastKind.Success, title);
 
@@ -35,9 +37,19 @@ internal static class Toast
             return;
         }
 
+        title = UiCaption.Display(title);
+
         var host = ResolveHost(TopLevel.GetTopLevel(source));
         if (host is null)
         {
+            return;
+        }
+
+        var key = (kind, title);
+        if (host.Children.OfType<Border>().FirstOrDefault(item => Equals(item.Tag, key)) is { } shown
+            && Restarts.TryGetValue(shown, out var restart))
+        {
+            restart();
             return;
         }
 
@@ -56,17 +68,19 @@ internal static class Toast
         layout.Children.Add(progress);
         layout.Children.Add(body);
 
-        var card = new Border { Classes = { "app_toast", ToastClass(kind) }, Child = layout };
+        var card = new Border { Classes = { "app_toast", ToastClass(kind) }, Child = layout, Tag = key };
         host.Children.Add(card);
 
         var remaining = Duration;
         var paused = false;
         var timer = new DispatcherTimer { Interval = Tick };
+        Restarts.Add(card, () => remaining = Duration);
 
         void Dismiss()
         {
             timer.Stop();
             host.Children.Remove(card);
+            Restarts.Remove(card);
         }
 
         timer.Tick += (_, _) =>
@@ -109,7 +123,8 @@ internal static class Toast
             return null;
         }
 
-        var host = new StackPanel { Classes = { "app_toast_host" } };
+        // Sits over the page action bar. Clicks must reach those buttons while the toast stays visible.
+        var host = new StackPanel { Classes = { "app_toast_host" }, IsHitTestVisible = false };
         AdornerLayer.SetAdornedElement(host, content);
         layer.Children.Add(host);
         Hosts[topLevel] = host;

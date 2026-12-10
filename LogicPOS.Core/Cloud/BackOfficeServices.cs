@@ -2,7 +2,11 @@
 
 public interface IDashboardBillingService
 {
-    Task<DashboardSnapshot> LoadAsync(int year, CancellationToken cancellationToken = default);
+    Task<DashboardFilterOptions> LoadFilterOptionsAsync(CancellationToken cancellationToken = default);
+
+    Task<DashboardBillingOverview> GetOverviewAsync(
+        DashboardBillingQuery query,
+        CancellationToken cancellationToken = default);
 }
 
 public interface IBackOfficeListingService
@@ -18,6 +22,23 @@ public interface IBackOfficeListingService
     Task<IReadOnlyList<ListingField>> LoadFieldsAsync(string title, Guid? id, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<LookupOption>> LookupAsync(string typeName, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Código-postal auxiliar search for address prefill (ZipCode / Locality / City text).
+    /// </summary>
+    Task<IReadOnlyList<PostalLocalityMatch>> SearchPostalLocalitiesAsync(
+        Guid countryId,
+        string search,
+        int take = 25,
+        Finance.Postal.PostalSearchTrigger trigger = Finance.Postal.PostalSearchTrigger.Explicit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Same search, using the company country from the database.</summary>
+    Task<IReadOnlyList<PostalLocalityMatch>> SearchCompanyPostalLocalitiesAsync(
+        string search,
+        int take = 25,
+        Finance.Postal.PostalSearchTrigger trigger = Finance.Postal.PostalSearchTrigger.Explicit,
+        CancellationToken cancellationToken = default);
 
     Task<ListingSaveResult> SaveAsync(string title, Guid? id, IReadOnlyDictionary<string, string> fields, CancellationToken cancellationToken = default);
 

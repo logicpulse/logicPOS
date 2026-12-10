@@ -1561,7 +1561,7 @@ To continue press Yes to close all terminals, or press No and close all terminal
     <value>Financial template</value>
   </data>
   <data name="global_fiscal_number" xml:space="preserve">
-    <value>Fiscal Number</value>
+    <value>Tax ID</value>
   </data>
   <data name="global_fiscal_number_acronym" xml:space="preserve">
     <value>NIF</value>
@@ -1854,7 +1854,7 @@ To continue press Yes to close all terminals, or press No and close all terminal
     <value>Printers</value>
   </data>
   <data name="global_printer_thermal_cut_command" xml:space="preserve">
-    <value>Commando de Corte</value>
+    <value>Cut Command</value>
   </data>
   <data name="global_printer_thermal_encoding" xml:space="preserve">
     <value>Encoding</value>
@@ -2406,7 +2406,7 @@ To continue press Yes to close all terminals, or press No and close all terminal
     <value>Vat on table</value>
   </data>
   <data name="global_vat_rate" xml:space="preserve">
-    <value>Taxa </value>
+    <value>VAT </value>
   </data>
   <data name="global_vat_rates" xml:space="preserve">
     <value>Vat rates</value>
@@ -2776,6 +2776,9 @@ To continue press Yes to close all terminals, or press No and close all terminal
   <data name="pos_button_label_payment_type_money" xml:space="preserve">
     <value>Money</value>
   </data>
+  <data name="pos_button_label_payment_type_virtual_money" xml:space="preserve">
+    <value>Virtual Money</value>
+  </data>
   <data name="pos_button_label_payment_type_visa" xml:space="preserve">
     <value>Visa</value>
   </data>
@@ -2859,7 +2862,7 @@ To proceed you must change the old password!</value>
     <value>Type old password</value>
   </data>
   <data name="pos_pinpad_message_type_password" xml:space="preserve">
-    <value>Type user password</value>
+    <value>Enter PIN</value>
   </data>
   <data name="pos_ticketlist_label_designation" xml:space="preserve">
     <value>Designation</value>
@@ -2878,6 +2881,9 @@ To proceed you must change the old password!</value>
   </data>
   <data name="pos_ticketlist_label_vat" xml:space="preserve">
     <value>VAT</value>
+  </data>
+  <data name="prefparam_app_button_gloss" xml:space="preserve">
+    <value>Appearance :: Button gloss level</value>
   </data>
   <data name="prefparam_app_screen_size" xml:space="preserve">
     <value>Application :: Screen Resolution</value>
@@ -3067,16 +3073,16 @@ To proceed you must change the old password!</value>
     <value>Ticket :: QRCode printing method</value>
   </data>
   <data name="prefparam_track_api_url" xml:space="preserve">
-    <value>track.API :: track.API URL</value>
+    <value>access.track API :: access.track API URL</value>
   </data>
   <data name="prefparam_track_api_username" xml:space="preserve">
-    <value>track.API :: track.API Username</value>
+    <value>access.track API :: access.track API Username</value>
   </data>
   <data name="prefparam_track_api_password" xml:space="preserve">
-    <value>track.API :: track.API Password</value>
+    <value>access.track API :: access.track API Password</value>
   </data>
   <data name="prefparam_track_api_client_id" xml:space="preserve">
-    <value>track.API :: track.API Client ID</value>
+    <value>access.track API :: access.track API Client ID</value>
   </data>
   <data name="prefparam_use_cached_images" xml:space="preserve">
     <value>Application :: Use Cached Images</value>
@@ -3481,7 +3487,7 @@ To proceed you must change the old password!</value>
     <value>Change user</value>
   </data>
   <data name="window_title_dialog_clone_documents_confirmation" xml:space="preserve">
-    <value>Confirm clone folloing documents?
+    <value>Confirm clone following documents?
 
 {0}</value>
   </data>
@@ -3971,5 +3977,50 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   </data>
   <data name="global_warehouse_location" xml:space="preserve">
     <value>Location</value>
+  </data>
+  <data name="bo_field_SaftDocumentType" xml:space="preserve">
+    <value>SAFT document type</value>
+  </data>
+  <data name="bo_field_StockMode" xml:space="preserve">
+    <value>Stock movement</value>
+  </data>
+  <data name="enum_SaftDocumentType_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_SaftDocumentType_SalesInvoices" xml:space="preserve">
+    <value>Sales invoices</value>
+  </data>
+  <data name="enum_SaftDocumentType_MovementOfGoods" xml:space="preserve">
+    <value>Movement of goods</value>
+  </data>
+  <data name="enum_SaftDocumentType_WorkingDocuments" xml:space="preserve">
+    <value>Working documents</value>
+  </data>
+  <data name="enum_SaftDocumentType_Payments" xml:space="preserve">
+    <value>Payments</value>
+  </data>
+  <data name="enum_StockMode_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_StockMode_Out" xml:space="preserve">
+    <value>Out</value>
+  </data>
+  <data name="enum_StockMode_In" xml:space="preserve">
+    <value>In</value>
+  </data>
+  <data name="global_short_price" xml:space="preserve">
+    <value>Unit price</value>
+  </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Receipts list</value>
+    <comment>Receipts list report</comment>
+  </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Include FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Include cancelled</value>
+    <comment>Receipts list report option</comment>
   </data>
 </root>

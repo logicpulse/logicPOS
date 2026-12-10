@@ -31,11 +31,12 @@ public abstract record SaftDocument
     public string CustomerID { get; set; } = null!;
     public string SourceID { get; set; } = null!;
 
-    public decimal NetTotal { get; set; }
-    public decimal GrossTotal { get; set; }
+    // Required so every producer sets the document totals: a missing one exports as 0.
+    public required decimal NetTotal { get; set; }
+    public required decimal GrossTotal { get; set; }
     public string CurrencyCode { get; set; } = null!;
 
-    public decimal TaxPayable { get; set; }
+    public required decimal TaxPayable { get; set; }
 
     public string? EACCode { get; set; }
     public decimal? ExchangeRate { get; set; }

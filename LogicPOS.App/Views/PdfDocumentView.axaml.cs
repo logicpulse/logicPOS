@@ -1,9 +1,13 @@
-using Avalonia.Controls;
+﻿using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using LogicPOS.App;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core;
+using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
@@ -20,38 +24,251 @@ public partial class PdfDocumentView : UserControl
     }
 
     private readonly List<PdfPage> _pages = new();
+    private byte[]? _pdfBytes;
+    private int _pageCount;
+    private int _renderGeneration;
     private TaskCompletionSource<bool>? _closed;
     private string? _pdfPath;
     private string? _documentTitle;
+    private string? _preferredPrinter;
     private Guid? _documentId;
+    private bool _barcodeMode;
+    private string? _barcodeTemplate;
+    private IReadOnlyList<BarcodeLabelLine> _barcodeLabels = [];
+    private bool _suppressTemplateChange;
     private int _pageIndex;
     private double _zoom = 1;
     private ZoomMode _zoomMode = ZoomMode.Page;
+    private UiViewport _viewport;
+    private IInputElement? _reprintReturnFocus;
+    private bool _lastInputWasKeyboard;
+    private NavigationMethod _reprintFocusMethod;
 
     public PdfDocumentView()
     {
         InitializeComponent();
+        EnglishUi.Apply(this);
+        ListingNotice.BindToast(StatusText, this, skipProgress: true);
         PageScroll.SizeChanged += (_, _) => ApplyFit();
+        AttachedToVisualTree += (_, _) =>
+        {
+            RelayoutForViewport();
+            LayoutUpdated += OnPdfLayoutUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnPdfLayoutUpdated;
+        ReprintOverlay.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsVisibleProperty)
+            {
+                OnReprintOverlayVisibilityChanged(ReprintOverlay.IsVisible);
+            }
+        };
+        // A barcode-scanner Enter suffix must not toggle a copy checkbox; Space still toggles it.
+        ReprintOverlay.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter && e.Source is CheckBox)
+            {
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
+        // Last input kind decides whether the overlay shows a focus ring (keyboard) or not (mouse/touch).
+        AddHandler(KeyDownEvent, (_, _) => _lastInputWasKeyboard = true, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => _lastInputWasKeyboard = false, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
-    public Task ShowAsync(string path, string? title, Guid? documentId = null)
+    public Task ShowAsync(
+        string path,
+        string? title,
+        Guid? documentId = null,
+        string? preferredPrinter = null,
+        BarcodeLabelPrintResult? barcode = null)
     {
+        RelayoutForViewport();
         _pdfPath = path;
         _documentId = documentId;
+        _preferredPrinter = string.IsNullOrWhiteSpace(preferredPrinter) ? null : preferredPrinter.Trim();
+        _barcodeMode = barcode is not null && barcode.Labels.Count > 0;
+        _barcodeLabels = _barcodeMode ? barcode!.Labels : [];
+        _barcodeTemplate = _barcodeMode
+            ? BarcodeLabelPdf.NormalizeModel(barcode!.PreferredTemplate ?? barcode.Labels[0].PrintModel)
+            : null;
         _documentTitle = string.IsNullOrWhiteSpace(title) ? "Documento" : title;
         TitleText.Text = _documentTitle;
-        SetStatus("A carregar...");
+        Busy.Show();
         PageLabel.Text = string.Empty;
         ZoomLabel.Text = string.Empty;
         PreviousButton.IsEnabled = false;
         NextButton.IsEnabled = false;
         UpdateFitButtons();
+        LoadTemplateChoices();
+        LoadPrinterChoices(ResolvePreferredPrinter());
         _zoomMode = ZoomMode.Page;
         _pageIndex = 0;
+        _pdfBytes = null;
+        _pageCount = 0;
+        _renderGeneration++;
         ClearPages();
+        ReprintOverlay.IsVisible = false;
         _closed = new TaskCompletionSource<bool>();
-        _ = LoadAsync(path);
+        _ = OpenAsync(path);
         return _closed.Task;
+    }
+
+    private void LoadTemplateChoices()
+    {
+        _suppressTemplateChange = true;
+        try
+        {
+            if (_barcodeMode == false)
+            {
+                TemplateBox.IsVisible = false;
+                TemplateBox.ItemsSource = null;
+                TemplateBox.SelectedItem = null;
+                return;
+            }
+
+            var options = BarcodeLabelPdf.Models.Select(item => item.Label).ToList();
+            TemplateBox.ItemsSource = options;
+            TemplateBox.IsVisible = true;
+            TemplateBox.SelectedItem = BarcodeLabelPdf.LabelOf(_barcodeTemplate);
+        }
+        finally
+        {
+            _suppressTemplateChange = false;
+        }
+    }
+
+    private string? ResolvePreferredPrinter()
+    {
+        if (_barcodeMode)
+        {
+            return PdfPrinterMemory.PrinterForTemplate(_barcodeTemplate)
+                ?? _preferredPrinter
+                ?? PdfPrinterMemory.LastA4Printer();
+        }
+
+        return PdfPrinterMemory.LastA4Printer() ?? _preferredPrinter;
+    }
+
+    private async Task<string?> ResolvePreferredPrinterAsync()
+    {
+        if (_barcodeMode)
+        {
+            return ResolvePreferredPrinter();
+        }
+
+        var thermalDocument = await UsesTicketPrinterAsync();
+        return await FrontOfficePrinting.DefaultWindowsPrinterAsync(thermalDocument) ?? _preferredPrinter;
+    }
+
+    private async Task OpenAsync(string path)
+    {
+        try
+        {
+            LoadPrinterChoices(await ResolvePreferredPrinterAsync());
+        }
+        catch
+        {
+            LoadPrinterChoices(ResolvePreferredPrinter());
+        }
+
+        await LoadAsync(path);
+    }
+
+    private void LoadPrinterChoices(string? preferred)
+    {
+        IReadOnlyList<string> printers;
+        try
+        {
+            printers = WindowsPrinters.Installed();
+        }
+        catch
+        {
+            printers = [];
+        }
+
+        var items = printers.ToList();
+        if (string.IsNullOrWhiteSpace(preferred) == false
+            && items.Any(item => string.Equals(item, preferred, StringComparison.OrdinalIgnoreCase)) == false)
+        {
+            items.Insert(0, preferred);
+        }
+
+        PrinterBox.ItemsSource = items;
+        PrinterBox.IsVisible = items.Count > 0;
+        if (items.Count == 0)
+        {
+            PrinterBox.SelectedItem = null;
+            return;
+        }
+
+        var match = string.IsNullOrWhiteSpace(preferred)
+            ? null
+            : items.FirstOrDefault(item => string.Equals(item, preferred, StringComparison.OrdinalIgnoreCase));
+        PrinterBox.SelectedItem = match ?? items[0];
+    }
+
+    private string? SelectedPrinter()
+    {
+        if (PrinterBox.SelectedItem is string selected && string.IsNullOrWhiteSpace(selected) == false)
+        {
+            return selected.Trim();
+        }
+
+        return _preferredPrinter;
+    }
+
+    private string? SelectedTemplate()
+    {
+        if (TemplateBox.SelectedItem is string label)
+        {
+            return BarcodeLabelPdf.NormalizeModel(label);
+        }
+
+        return _barcodeTemplate;
+    }
+
+    private async void OnTemplateChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressTemplateChange || _barcodeMode == false || _barcodeLabels.Count == 0)
+        {
+            return;
+        }
+
+        var template = SelectedTemplate();
+        if (string.IsNullOrWhiteSpace(template)
+            || string.Equals(template, _barcodeTemplate, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _barcodeTemplate = template;
+        LoadPrinterChoices(ResolvePreferredPrinter());
+        try
+        {
+            SetStatus("A regenerar etiqueta...");
+            var path = await Task.Run(() => BarcodeLabelPdf.Write(_barcodeLabels, template));
+            _pdfPath = path;
+            ClearPages();
+            await LoadAsync(path);
+        }
+        catch (Exception exception)
+        {
+            SetStatus(exception.Message);
+        }
+    }
+
+    private void OnPdfLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+
+    private void RelayoutForViewport()
+    {
+        if (PortraitChrome.TryUpdate(this, ref _viewport, out var portrait) == false && PdfFrame.Bounds.Width > 0)
+        {
+            return;
+        }
+
+        var bottomReserve = portrait ? PortraitChrome.FloatingToolbarReserve : 0;
+        PortraitChrome.FitOverlay(PdfFrame, this, 1200, 860, bottomReserve: bottomReserve);
     }
 
     private async Task LoadAsync(string path)
@@ -59,39 +276,47 @@ public partial class PdfDocumentView : UserControl
         try
         {
             var bytes = await File.ReadAllBytesAsync(path);
-            var pngPages = await Task.Run(() => RenderPages(bytes));
-            ClearPages();
-            foreach (var png in pngPages)
+            _pdfBytes = bytes;
+            var dpi = _barcodeMode ? 220 : 130;
+            _pageCount = await Task.Run(() => PDFtoImage.Conversion.GetPageCount(bytes));
+            if (_pageCount <= 0)
             {
-                var bitmap = new Bitmap(new MemoryStream(png));
-                var view = new Image
-                {
-                    Source = bitmap,
-                    Classes = { "bo_pdf_page" }
-                };
-                var sheet = new Border
-                {
-                    Classes = { "bo_pdf_sheet" },
-                    Child = view
-                };
-                _pages.Add(new PdfPage(bitmap, view));
-                PagesHost.Children.Add(sheet);
+                Busy.Hide();
+                SetStatus("Não foi possível mostrar o documento.");
+                return;
             }
 
-            SetStatus(string.Empty);
-            ShowPage(0);
-            ApplyFit();
+            // Stock reports can run to well over a hundred pages. Rasterizing every
+            // page up front exhausts memory and the preview never appears.
+            if (_pageCount <= 8)
+            {
+                var pngPages = await Task.Run(() => RenderPages(bytes, dpi));
+                ClearPages();
+                foreach (var png in pngPages)
+                {
+                    AddPage(png);
+                }
+
+                Busy.Hide();
+                SetStatus(string.Empty);
+                ShowPage(0);
+                ApplyFit();
+                return;
+            }
+
+            await ShowSinglePageAsync(0);
         }
         catch (Exception)
         {
+            Busy.Hide();
             SetStatus("Não foi possível mostrar o documento.");
         }
     }
 
-    private static List<byte[]> RenderPages(byte[] pdf)
+    private static List<byte[]> RenderPages(byte[] pdf, int dpi = 130)
     {
         var pages = new List<byte[]>();
-        var options = new PDFtoImage.RenderOptions { Dpi = 130 };
+        var options = new PDFtoImage.RenderOptions { Dpi = Math.Clamp(dpi, 96, 300) };
         foreach (var image in PDFtoImage.Conversion.ToImages(pdf, password: null, options: options))
         {
             using (image)
@@ -104,20 +329,37 @@ public partial class PdfDocumentView : UserControl
         return pages;
     }
 
-    private void OnPreviousClick(object? sender, RoutedEventArgs e)
+    private async void OnPreviousClick(object? sender, RoutedEventArgs e)
     {
-        if (_pageIndex > 0)
+        if (_pageIndex <= 0)
         {
-            ShowPage(_pageIndex - 1);
+            return;
         }
+
+        if (_pdfBytes is not null && _pageCount > 8)
+        {
+            await ShowSinglePageAsync(_pageIndex - 1);
+            return;
+        }
+
+        ShowPage(_pageIndex - 1);
     }
 
-    private void OnNextClick(object? sender, RoutedEventArgs e)
+    private async void OnNextClick(object? sender, RoutedEventArgs e)
     {
-        if (_pageIndex < _pages.Count - 1)
+        var last = (_pdfBytes is not null && _pageCount > 8 ? _pageCount : _pages.Count) - 1;
+        if (_pageIndex >= last)
         {
-            ShowPage(_pageIndex + 1);
+            return;
         }
+
+        if (_pdfBytes is not null && _pageCount > 8)
+        {
+            await ShowSinglePageAsync(_pageIndex + 1);
+            return;
+        }
+
+        ShowPage(_pageIndex + 1);
     }
 
     private void OnZoomOutClick(object? sender, RoutedEventArgs e)
@@ -131,7 +373,7 @@ public partial class PdfDocumentView : UserControl
     private void OnZoomInClick(object? sender, RoutedEventArgs e)
     {
         _zoomMode = ZoomMode.Manual;
-        _zoom = Math.Min(3, _zoom + 0.1);
+        _zoom = Math.Min(_barcodeMode ? 10 : 3, _zoom + 0.1);
         UpdateFitButtons();
         ApplyZoom();
     }
@@ -190,45 +432,111 @@ public partial class PdfDocumentView : UserControl
             return;
         }
 
-        try
+        var printer = SelectedPrinter();
+        var thermalDocument = await UsesTicketPrinterAsync();
+        var selectedIsThermal = await FrontOfficePrinting.NamesTerminalThermalPrinterAsync(printer);
+        var backOfficeOnly = await IsBackOfficeOnlyAsync();
+        if (_documentId is Guid documentId && documentId != Guid.Empty)
         {
-            if (_documentId is Guid documentId && documentId != Guid.Empty)
+            var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+            if (source is not null && await source.WasPrintedAsync(documentId))
             {
-                var source = AppComposition.Services?.GetService<IThermalPrintSource>();
-                if (source is not null && await source.WasPrintedAsync(documentId))
-                {
-                    ReprintTitle.Text = string.Format(
-                        PreferenceLabels.Text("window_title_dialog_document_finance_print", "Doc.Nº: {0}"),
-                        string.IsNullOrWhiteSpace(_documentTitle) ? "—" : _documentTitle);
-                    await BuildReprintOptionsAsync(documentId);
-                    ReprintOverlay.IsVisible = true;
-                    return;
-                }
-
-                var (_, printError) = await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
-                if (printError is null)
-                {
-                    SetStatus(string.Empty);
-                    return;
-                }
-
-                if (printError.Contains("não configurada", StringComparison.OrdinalIgnoreCase) == false
-                    && printError.Contains("não encontrada", StringComparison.OrdinalIgnoreCase) == false)
-                {
-                    SetStatus(printError);
-                    return;
-                }
+                ReprintTitle.Text = string.Format(
+                    PreferenceLabels.Text("window_title_dialog_document_finance_print", "Doc.Nº: {0}"),
+                    string.IsNullOrWhiteSpace(_documentTitle) ? "—" : _documentTitle);
+                await BuildReprintOptionsAsync(documentId);
+                ReprintOverlay.IsVisible = true;
+                return;
             }
 
-            await Task.Run(() => PdfWindowsPrint.Print(_pdfPath));
-            SetStatus(string.Empty);
+            if (backOfficeOnly == false && thermalDocument && (string.IsNullOrWhiteSpace(printer) || selectedIsThermal))
+            {
+                Busy.Show("A imprimir...");
+                try
+                {
+                    var attempt = await FrontOfficePrinting.TryPrintInvoiceAsync(documentId);
+                    if (attempt.Handled && attempt.Error is null)
+                    {
+                        SetStatus(string.Empty);
+                        PrintUi.Success(this, "Documento enviado para a impressora.");
+                        return;
+                    }
+
+                    if (FrontOfficePrinting.YieldsToPdfPrint(attempt) == false)
+                    {
+                        SetStatus(string.Empty);
+                        PrintUi.Error(this, attempt.Error!);
+                        return;
+                    }
+                }
+                finally
+                {
+                    Busy.Hide();
+                }
+            }
         }
-        catch (Exception exception)
+
+        float? labelWidthMm = null;
+        float? labelHeightMm = null;
+        if (_barcodeMode)
         {
-            SetStatus(string.IsNullOrWhiteSpace(exception.Message)
-                ? "Não foi possível imprimir o documento."
-                : exception.Message);
+            var size = BarcodeLabelPdf.SizeMm(SelectedTemplate() ?? _barcodeTemplate);
+            labelWidthMm = size.WidthMm;
+            labelHeightMm = size.HeightMm;
         }
+
+        await PrintUi.RunAsync(this, Busy, async () =>
+        {
+            await Task.Run(() =>
+            {
+                if (PdfWindowsPrint.PrintOrOpen(_pdfPath, printer, labelWidthMm, labelHeightMm) == false)
+                {
+                    throw new InvalidOperationException("Não foi possível enviar o documento para a impressora.");
+                }
+            });
+            if (_barcodeMode)
+            {
+                PdfPrinterMemory.RememberTemplate(SelectedTemplate(), printer);
+            }
+            else if (thermalDocument == false || selectedIsThermal == false)
+            {
+                PdfPrinterMemory.RememberA4(printer);
+            }
+
+            if (_barcodeMode == false && _documentId is Guid documentId && documentId != Guid.Empty)
+            {
+                var printSource = AppComposition.Services?.GetService<IThermalPrintSource>();
+                var wasPrinted = printSource is not null && await printSource.WasPrintedAsync(documentId);
+                await FrontOfficePrinting.TryRegisterA4PrintAsync(documentId, secondPrint: wasPrinted);
+            }
+
+            SetStatus(string.Empty);
+        });
+    }
+
+    private async Task<bool> UsesTicketPrinterAsync()
+    {
+        if (_barcodeMode)
+        {
+            return false;
+        }
+
+        if (_documentId is Guid documentId && documentId != Guid.Empty)
+        {
+            var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+            if (documents is not null)
+            {
+                return await documents.UsesTicketPaperAsync(documentId);
+            }
+        }
+
+        return await FrontOfficePrinting.ShouldUseA4PrintAsync(_documentTitle) == false;
+    }
+
+    private static async Task<bool> IsBackOfficeOnlyAsync()
+    {
+        var mode = AppComposition.Services?.GetService<IOperationMode>();
+        return mode is not null && await mode.IsBackOfficeOnlyAsync();
     }
 
     private async Task BuildReprintOptionsAsync(Guid documentId)
@@ -283,6 +591,45 @@ public partial class PdfDocumentView : UserControl
 
     private void OnReprintSecondCopyChanged(object? sender, RoutedEventArgs e) => UpdateReprintMotiveState();
 
+    /// <summary>
+    /// Keeps keyboard focus inside the Segunda via overlay while it is shown (the viewer body is
+    /// disabled; the title bar stays enabled so the IsCancel close button still handles Escape)
+    /// and returns focus to the control that opened it when it closes.
+    /// </summary>
+    private void OnReprintOverlayVisibilityChanged(bool visible)
+    {
+        if (visible)
+        {
+            _reprintReturnFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            _reprintFocusMethod = _lastInputWasKeyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified;
+            ViewerBody.IsEnabled = false;
+            // First input control, never Ok: Enter must not reprint by accident.
+            Dispatcher.UIThread.Post(() => FirstReprintInput()?.Focus(_reprintFocusMethod), DispatcherPriority.Loaded);
+            return;
+        }
+
+        ViewerBody.IsEnabled = true;
+        if (_reprintReturnFocus is Control { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } target)
+        {
+            target.Focus(_lastInputWasKeyboard ? NavigationMethod.Tab : NavigationMethod.Unspecified);
+        }
+
+        _reprintReturnFocus = null;
+    }
+
+    private Control? FirstReprintInput()
+    {
+        if (ReprintOverlay.IsVisible == false)
+        {
+            return null;
+        }
+
+        return ReprintCopyChecks.Children.OfType<Control>()
+            .Append(ReprintSecondCopy)
+            .Append(ReprintMotive)
+            .FirstOrDefault(control => control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
+    }
+
     private void UpdateReprintMotiveState()
     {
         var secondCopy = ReprintSecondCopy.IsVisible == false || ReprintSecondCopy.IsChecked == true;
@@ -326,8 +673,44 @@ public partial class PdfDocumentView : UserControl
         }
 
         ReprintOverlay.IsVisible = false;
-        var (_, reprintError) = await FrontOfficePrinting.TryReprintInvoiceAsync(documentId, copies, reason, secondCopy);
-        SetStatus(reprintError ?? string.Empty);
+        Busy.Show("A imprimir...");
+        try
+        {
+            var useA4 = _documentId is Guid reprintId && reprintId != Guid.Empty
+                ? await FrontOfficePrinting.ShouldUseA4PrintAsync(reprintId)
+                : await FrontOfficePrinting.ShouldUseA4PrintAsync(_documentTitle);
+            string? reprintError;
+            if (useA4)
+            {
+                var printer = SelectedPrinter();
+                var (_, a4Error, cancelled) = await FrontOfficePrinting.TryReprintA4Async(
+                    documentId, copies, reason, secondCopy, printer);
+                reprintError = a4Error;
+                if (cancelled)
+                {
+                    SetStatus(string.Empty);
+                    return;
+                }
+            }
+            else
+            {
+                (_, reprintError) = await FrontOfficePrinting.TryReprintInvoiceAsync(documentId, copies, reason, secondCopy);
+            }
+
+            SetStatus(string.Empty);
+            if (reprintError is null)
+            {
+                PrintUi.Success(this, $"{copies} cópia(s) enviada(s) para a impressora.");
+            }
+            else
+            {
+                PrintUi.Error(this, reprintError);
+            }
+        }
+        finally
+        {
+            Busy.Hide();
+        }
     }
 
     private void OnReprintCancelClick(object? sender, RoutedEventArgs e)
@@ -337,7 +720,81 @@ public partial class PdfDocumentView : UserControl
 
     private void OnCloseClick(object? sender, RoutedEventArgs e)
     {
+        if (ReprintOverlay.IsVisible)
+        {
+            ReprintOverlay.IsVisible = false;
+            return;
+        }
+
+        _renderGeneration++;
+        Busy.Hide();
         _closed?.TrySetResult(true);
+    }
+
+    private async Task ShowSinglePageAsync(int index)
+    {
+        if (_pdfBytes is null || _pageCount <= 0)
+        {
+            return;
+        }
+
+        index = Math.Clamp(index, 0, _pageCount - 1);
+        var generation = ++_renderGeneration;
+        Busy.Show();
+        PreviousButton.IsEnabled = false;
+        NextButton.IsEnabled = false;
+        try
+        {
+            var dpi = _barcodeMode ? 220 : 130;
+            var png = await Task.Run(() => RenderPage(_pdfBytes, index, dpi));
+            if (generation != _renderGeneration)
+            {
+                return;
+            }
+
+            ClearPages();
+            AddPage(png);
+            _pageIndex = index;
+            PageLabel.Text = $"{_pageIndex + 1} / {_pageCount}";
+            PreviousButton.IsEnabled = _pageIndex > 0;
+            NextButton.IsEnabled = _pageIndex < _pageCount - 1;
+            Busy.Hide();
+            SetStatus(string.Empty);
+            ApplyFit();
+        }
+        catch (Exception)
+        {
+            if (generation == _renderGeneration)
+            {
+                Busy.Hide();
+                SetStatus("Não foi possível mostrar o documento.");
+            }
+        }
+    }
+
+    private void AddPage(byte[] png)
+    {
+        var bitmap = new Bitmap(new MemoryStream(png));
+        var view = new Image
+        {
+            Source = bitmap,
+            Classes = { "bo_pdf_page" }
+        };
+        var sheet = new Border
+        {
+            Classes = { "bo_pdf_sheet" },
+            Child = view
+        };
+        _pages.Add(new PdfPage(bitmap, view));
+        PagesHost.Children.Add(sheet);
+    }
+
+    private static byte[] RenderPage(byte[] pdf, int index, int dpi)
+    {
+        var options = new PDFtoImage.RenderOptions { Dpi = Math.Clamp(dpi, 96, 300) };
+        using var image = PDFtoImage.Conversion.ToImage(pdf, index, password: null, options: options);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
+        return data.ToArray();
     }
 
     private void ShowPage(int index)
@@ -374,9 +831,11 @@ public partial class PdfDocumentView : UserControl
         var page = _pages[0].Bitmap.Size;
         var fitWidth = availableWidth / page.Width;
         var fitHeight = availableHeight / page.Height;
+        // Label pages are small (40x30 / 100x50 mm); allow higher zoom so they fill the preview.
+        var maxZoom = _barcodeMode ? 10.0 : 3.0;
         _zoom = _zoomMode == ZoomMode.Width
-            ? Math.Clamp(fitWidth, 0.2, 3)
-            : Math.Clamp(Math.Min(fitWidth, fitHeight), 0.2, 3);
+            ? Math.Clamp(fitWidth, 0.2, maxZoom)
+            : Math.Clamp(Math.Min(fitWidth, fitHeight), 0.2, maxZoom);
         UpdateFitButtons();
         ApplyZoom();
     }
@@ -402,11 +861,7 @@ public partial class PdfDocumentView : UserControl
         return name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? name : name + ".pdf";
     }
 
-    private void SetStatus(string text)
-    {
-        StatusText.Text = text;
-        StatusText.IsVisible = string.IsNullOrEmpty(text) == false;
-    }
+    private void SetStatus(string text) => StatusText.Text = text;
 
     private void UpdateFitButtons()
     {

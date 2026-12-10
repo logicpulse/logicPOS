@@ -5255,7 +5255,7 @@ namespace LogicPOS.Globalization.Localization {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Commando de Corte.
+        ///   Looks up a localized string similar to Cut Command.
         /// </summary>
         public static string global_printer_thermal_cut_command {
             get {
@@ -7852,6 +7852,15 @@ namespace LogicPOS.Globalization.Localization {
         public static string pos_button_label_payment_type_money {
             get {
                 return ResourceManager.GetString("pos_button_label_payment_type_money", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Virtual Money.
+        /// </summary>
+        public static string pos_button_label_payment_type_virtual_money {
+            get {
+                return ResourceManager.GetString("pos_button_label_payment_type_virtual_money", resourceCulture);
             }
         }
         

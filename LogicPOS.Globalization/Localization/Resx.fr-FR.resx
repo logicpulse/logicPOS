@@ -657,7 +657,7 @@ Todas as séries relacionadas com os terminais selecionados vão ser apagadas e 
 
 Ao aceitar as condições está a responsabilizar-se pela criação das séries. Relembramos que ao abrigo da lei em vigor não pode usar séries que já foram usadas no passado.
 
- 
+
 
 
 </value>
@@ -2787,6 +2787,9 @@ Pour continuer, appuyez sur Oui pour fermer tous les terminaux, ou appuyez sur N
   <data name="pos_button_label_payment_type_money" xml:space="preserve">
     <value>Espèces</value>
   </data>
+  <data name="pos_button_label_payment_type_virtual_money" xml:space="preserve">
+    <value>Argent électronique</value>
+  </data>
   <data name="pos_button_label_payment_type_visa" xml:space="preserve">
     <value>Visa</value>
   </data>
@@ -2870,7 +2873,7 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
     <value>Type d'ancien mot de passe</value>
   </data>
   <data name="pos_pinpad_message_type_password" xml:space="preserve">
-    <value>Type de mot de passe utilisateur</value>
+    <value>Saisissez le code PIN</value>
   </data>
   <data name="pos_ticketlist_label_designation" xml:space="preserve">
     <value>Désignation</value>
@@ -2889,6 +2892,9 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
   </data>
   <data name="pos_ticketlist_label_vat" xml:space="preserve">
     <value>Impôt</value>
+  </data>
+  <data name="prefparam_app_button_gloss" xml:space="preserve">
+    <value>Apparence :: Niveau de brillance des boutons</value>
   </data>
   <data name="prefparam_app_screen_size" xml:space="preserve">
     <value>Application :: Résolution d'Écran</value>
@@ -3072,16 +3078,16 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
     <value>Ticket :: Méthode d'impression QRCode</value>
   </data>
   <data name="prefparam_track_api_url" xml:space="preserve">
-    <value>track.API :: URL de track.API</value>
+    <value>access.track API :: URL de access.track API</value>
   </data>
   <data name="prefparam_track_api_username" xml:space="preserve">
-    <value>track.API :: Nom d&apos;utilisateur track.API</value>
+    <value>access.track API :: Nom d&apos;utilisateur access.track API</value>
   </data>
   <data name="prefparam_track_api_password" xml:space="preserve">
-    <value>track.API :: Mot de passe track.API</value>
+    <value>access.track API :: Mot de passe access.track API</value>
   </data>
   <data name="prefparam_track_api_client_id" xml:space="preserve">
-    <value>track.API :: ID client track.API</value>
+    <value>access.track API :: ID client access.track API</value>
   </data>
   <data name="prefparam_print_qrcode" xml:space="preserve">
     <value>Documents :: Imprimer QRCode</value>
@@ -3987,5 +3993,47 @@ Veuillez entrer un autre numéro et réessayer.</value>
   </data>
   <data name="global_warehouse_location" xml:space="preserve">
     <value>Emplacement</value>
+  </data>
+  <data name="bo_field_SaftDocumentType" xml:space="preserve">
+    <value>SAFT document type</value>
+  </data>
+  <data name="bo_field_StockMode" xml:space="preserve">
+    <value>Stock movement</value>
+  </data>
+  <data name="enum_SaftDocumentType_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_SaftDocumentType_SalesInvoices" xml:space="preserve">
+    <value>Sales invoices</value>
+  </data>
+  <data name="enum_SaftDocumentType_MovementOfGoods" xml:space="preserve">
+    <value>Movement of goods</value>
+  </data>
+  <data name="enum_SaftDocumentType_WorkingDocuments" xml:space="preserve">
+    <value>Working documents</value>
+  </data>
+  <data name="enum_SaftDocumentType_Payments" xml:space="preserve">
+    <value>Payments</value>
+  </data>
+  <data name="enum_StockMode_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_StockMode_Out" xml:space="preserve">
+    <value>Out</value>
+  </data>
+  <data name="enum_StockMode_In" xml:space="preserve">
+    <value>In</value>
+  </data>
+  <data name="report_receipts_list" xml:space="preserve">
+    <value>Liste des reçus</value>
+    <comment>Receipts list report</comment>
+  </data>
+  <data name="report_receipts_include_invoice_receipts" xml:space="preserve">
+    <value>Inclure FS/FR</value>
+    <comment>Receipts list report option</comment>
+  </data>
+  <data name="report_receipts_include_cancelled" xml:space="preserve">
+    <value>Inclure les annulés</value>
+    <comment>Receipts list report option</comment>
   </data>
 </root>

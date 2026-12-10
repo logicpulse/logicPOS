@@ -1,24 +1,22 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:LogicPOS.App.Views"
         x:Class="LogicPOS.App.Views.StartupLoadingWindow"
         Title="logicpos"
         Icon="avares://LogicPOS.App/Assets/application.ico"
-        Width="220"
-        Height="250"
+        Width="240"
+        Height="270"
         CanResize="False"
         ShowInTaskbar="True"
         WindowDecorations="None"
         WindowStartupLocation="CenterScreen"
-        Background="#F5F5F5"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
         Topmost="True">
-    <Border Padding="16" Background="#F5F5F5">
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
-            <Image Width="120"
-                   Height="120"
-                   Stretch="Uniform"
-                   HorizontalAlignment="Center"
-                   Source="avares://LogicPOS.App/Assets/Images/Other/working.gif"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+    <!-- Só o cartão é visível. O branco é sólido; os cantos da janela não pintam um fundo preto. -->
+    <Border Classes="glass_card">
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+            <views:LogoLoader Width="172" Height="172" HorizontalAlignment="Center" />
             <TextBlock x:Name="StatusText"
                        Classes="startup_status"
                        Text="A carregar POS..." />
