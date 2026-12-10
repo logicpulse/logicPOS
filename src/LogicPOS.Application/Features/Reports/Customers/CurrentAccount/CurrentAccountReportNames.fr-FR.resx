@@ -6,4 +6,15 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="report_customer_balance_summary" xml:space="preserve"><value>Extrait de compte courant</value></data>
   <data name="report_customer_balance_details" xml:space="preserve"><value>Extrait de compte courant détaillé</value></data>
+  <data name="report_current_account_credit" xml:space="preserve"><value>Crédit</value></data>
+  <data name="report_current_account_document" xml:space="preserve"><value>Document</value></data>
+  <data name="report_current_account_debit" xml:space="preserve"><value>Débit</value></data>
+  <data name="report_current_account_opening_balance" xml:space="preserve"><value>Solde précédent</value></data>
+  <data name="report_current_account_number" xml:space="preserve"><value>Numéro</value></data>
+  <data name="report_current_account_final_balance" xml:space="preserve"><value>Solde final</value></data>
+  <data name="report_current_account_date" xml:space="preserve"><value>Date</value></data>
+  <data name="report_current_account_customer" xml:space="preserve"><value>Client</value></data>
+  <data name="report_current_account_total" xml:space="preserve"><value>Total</value></data>
+  <data name="report_current_account_cancelled" xml:space="preserve"><value>Annulé</value></data>
+  <data name="report_current_account_balance" xml:space="preserve"><value>Solde</value></data>
 </root>

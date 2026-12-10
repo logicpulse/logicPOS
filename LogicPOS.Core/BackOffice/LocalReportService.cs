@@ -182,7 +182,8 @@ public sealed class LocalReportService : IReportService
     {
         var database = services.GetRequiredService<LogicPOSDbContext>();
         var summary = services.GetRequiredService<ICustomersCurrentAccountSummaryReportDataBuilder>();
-        var rows = await ReadRowsAsync(database, summary, report, filters, cancellationToken);
+        var statement = services.GetService<ICurrentAccountReportDataBuilder>();
+        var rows = await ReadRowsAsync(database, summary, statement, report, filters, cancellationToken);
         if (rows.Count == 0)
         {
             rows.Add(Row(("Informação", "Sem registos. Verifique os filtros.")));
@@ -196,6 +197,7 @@ public sealed class LocalReportService : IReportService
     private static async Task<List<Dictionary<string, string>>> ReadRowsAsync(
         LogicPOSDbContext database,
         ICustomersCurrentAccountSummaryReportDataBuilder summary,
+        ICurrentAccountReportDataBuilder? statement,
         ReportDefinition report,
         ReportFilterRequest filters,
         CancellationToken cancellationToken)
@@ -216,7 +218,9 @@ public sealed class LocalReportService : IReportService
             "commissions" => await CommissionsAsync(database, filters, start, until, cancellationToken),
             "deleted-orders" => await DeletedOrdersAsync(database, start, until, cancellationToken),
             "customer-balance-summary" => await CustomerBalanceSummaryAsync(summary, filters, cancellationToken),
-            "customer-balance-details" => await CustomerBalanceDetailsAsync(database, filters, start, until, cancellationToken),
+            "customer-balance-details" => statement is null
+                ? await CustomerBalanceDetailsAsync(database, filters, start, until, cancellationToken)
+                : await CustomerBalanceDetailsFromStatementAsync(statement, filters, cancellationToken),
             "company-billing" => await CompanyBillingAsync(database, filters, start, until, cancellationToken),
             "sales-payment-method" or "sales-payment-method-detail" => await PaymentMethodsAsync(database, report, filters, start, until, cancellationToken),
             "sales-vat-type" or "sales-vat-class" or "sales-vat-group-detail"
@@ -625,6 +629,126 @@ public sealed class LocalReportService : IReportService
             ("Crédito", Money(item.TotalCredit)),
             ("Saldo do período", Money(item.PeriodBalance)),
             ("Saldo", Money(item.LifetimeBalance)))).ToList();
+    }
+
+    private static async Task<List<Dictionary<string, string>>> CustomerBalanceDetailsFromStatementAsync(
+        ICurrentAccountReportDataBuilder statement,
+        ReportFilterRequest filters,
+        CancellationToken cancellationToken)
+    {
+        var customerId = filters.CustomerId is Guid selected && selected != Guid.Empty ? selected : (Guid?)null;
+        var data = await statement.BuildAsync(
+            filters.Start,
+            filters.End,
+            customerId,
+            cancellationToken,
+            filters.IncludeInvoiceReceipts,
+            filters.IncludeCancelled);
+        if (data is null)
+        {
+            return [];
+        }
+
+        var showCustomer = data.ListsAllCustomers;
+        var rows = new List<Dictionary<string, string>>();
+        foreach (var section in data.Sections)
+        {
+            rows.Add(DetailRow(
+                showCustomer,
+                string.Empty,
+                section.CustomerName,
+                CurrentAccountReportNames.OpeningBalance,
+                string.Empty,
+                debit: null,
+                credit: null,
+                section.OpeningBalance));
+            foreach (var item in section.Transactions)
+            {
+                var document = item.IsCancelled
+                    ? $"{item.Designation} ({CurrentAccountReportNames.Cancelled})"
+                    : item.Designation;
+                rows.Add(DetailRow(
+                    showCustomer,
+                    DateText(item.Date),
+                    item.CustomerName,
+                    document,
+                    item.DocumentNumber,
+                    item.Debit,
+                    item.Credit,
+                    item.Balance));
+            }
+
+            rows.Add(DetailRow(
+                showCustomer,
+                string.Empty,
+                section.CustomerName,
+                CurrentAccountReportNames.Total,
+                string.Empty,
+                section.TotalDebit,
+                section.TotalCredit,
+                balance: null));
+            rows.Add(DetailRow(
+                showCustomer,
+                string.Empty,
+                section.CustomerName,
+                CurrentAccountReportNames.FinalBalance,
+                string.Empty,
+                debit: null,
+                credit: null,
+                section.FinalBalance));
+        }
+
+        if (showCustomer && data.Sections.Count > 1)
+        {
+            rows.Add(DetailRow(
+                showCustomer,
+                string.Empty,
+                string.Empty,
+                CurrentAccountReportNames.Total,
+                string.Empty,
+                data.PeriodTotalDebit,
+                data.PeriodTotalCredit,
+                balance: null));
+            rows.Add(DetailRow(
+                showCustomer,
+                string.Empty,
+                string.Empty,
+                CurrentAccountReportNames.FinalBalance,
+                string.Empty,
+                debit: null,
+                credit: null,
+                data.PeriodTotalBalance));
+        }
+
+        return rows;
+    }
+
+    private static Dictionary<string, string> DetailRow(
+        bool showCustomer,
+        string date,
+        string customer,
+        string document,
+        string number,
+        decimal? debit,
+        decimal? credit,
+        decimal? balance)
+    {
+        return showCustomer
+            ? Row(
+                (CurrentAccountReportNames.Date, date),
+                (CurrentAccountReportNames.Customer, customer),
+                (CurrentAccountReportNames.Document, document),
+                (CurrentAccountReportNames.Number, number),
+                (CurrentAccountReportNames.Debit, debit is decimal debitValue ? Money(debitValue) : string.Empty),
+                (CurrentAccountReportNames.Credit, credit is decimal creditValue ? Money(creditValue) : string.Empty),
+                (CurrentAccountReportNames.Balance, balance is decimal balanceValue ? Money(balanceValue) : string.Empty))
+            : Row(
+                (CurrentAccountReportNames.Date, date),
+                (CurrentAccountReportNames.Document, document),
+                (CurrentAccountReportNames.Number, number),
+                (CurrentAccountReportNames.Debit, debit is decimal singleDebit ? Money(singleDebit) : string.Empty),
+                (CurrentAccountReportNames.Credit, credit is decimal singleCredit ? Money(singleCredit) : string.Empty),
+                (CurrentAccountReportNames.Balance, balance is decimal singleBalance ? Money(singleBalance) : string.Empty));
     }
 
     private static async Task<List<Dictionary<string, string>>> CustomerBalanceDetailsAsync(
