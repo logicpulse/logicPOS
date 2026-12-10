@@ -1,3 +1,5 @@
+﻿using LogicPOS.Application.Features.Reports.Export;
+
 namespace LogicPOS.Application.Features.Reports;
 
 public sealed record LocalReportPdfRequest
@@ -39,4 +41,8 @@ public interface ILocalQuestPdfReportService
 {
     /// <summary>Returns PDF bytes for a known catalog key, or null if the key is unsupported.</summary>
     Task<byte[]?> TryGenerateAsync(LocalReportPdfRequest request, CancellationToken cancellationToken = default);
+
+    /// <summary>Tabular model for the same request, or null when this key has no spreadsheet yet.</summary>
+    Task<ExportableReport?> TryBuildTableAsync(LocalReportPdfRequest request, CancellationToken cancellationToken = default)
+        => Task.FromResult<ExportableReport?>(null);
 }

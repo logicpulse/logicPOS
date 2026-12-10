@@ -1513,6 +1513,12 @@ Para continuar y cerrar todas las terminales presione SI o NO y cierre todos los
   <data name="global_export" xml:space="preserve">
     <value>Exportar</value>
   </data>
+  <data name="report_export_pdf" xml:space="preserve">
+    <value>PDF</value>
+  </data>
+  <data name="report_export_excel" xml:space="preserve">
+    <value>Excel</value>
+  </data>
   <data name="global_export_articles" xml:space="preserve">
     <value>Exportar Artículos</value>
   </data>

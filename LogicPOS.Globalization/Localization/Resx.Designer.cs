@@ -4038,6 +4038,18 @@ namespace LogicPOS.Globalization.Localization {
                 return ResourceManager.GetString("global_export", resourceCulture);
             }
         }
+
+        public static string report_export_pdf {
+            get {
+                return ResourceManager.GetString("report_export_pdf", resourceCulture);
+            }
+        }
+
+        public static string report_export_excel {
+            get {
+                return ResourceManager.GetString("report_export_excel", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Export Articles.

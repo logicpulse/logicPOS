@@ -1,4 +1,7 @@
 ﻿using LogicPOS.Application.Features.Finance.Customers;
+using LogicPOS.Application.Features.Reports.Export;
+using LogicPOS.Application.Features.Reports.SalesByDate;
+using LogicPOS.Shared.Features.Company;
 using LogicPOS.Application.Features.Finance.Documents;
 using LogicPOS.Application.Features.Reports;
 using LogicPOS.Core;
@@ -32,7 +35,8 @@ public sealed class LocalReportService : IReportService
     public async Task<ListingSaveResult> GenerateAsync(
         string key,
         ReportFilterRequest filters,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ReportExportFormat format = ReportExportFormat.Pdf)
     {
         var report = ReportCatalog.All.FirstOrDefault(item => item.Key == key);
         if (report is null)
@@ -52,52 +56,63 @@ public sealed class LocalReportService : IReportService
             return ListingSaveResult.Fail(report.CustomerIsSupplier ? "Escolha um fornecedor." : "Escolha um cliente.");
         }
 
+        var request = new LocalReportPdfRequest
+        {
+            Key = report.Key,
+            Start = start,
+            End = end,
+            DocumentTypeAcronym = filters.DocumentTypeAcronym,
+            TerminalId = filters.TerminalId,
+            CustomerId = filters.CustomerId,
+            IncludeInvoiceReceipts = filters.IncludeInvoiceReceipts,
+            IncludeCancelled = filters.IncludeCancelled,
+            ArticleId = filters.ArticleId,
+            WarehouseId = filters.WarehouseId,
+            VatRateId = filters.VatRateId,
+            FamilyId = filters.FamilyId,
+            SubfamilyId = filters.SubfamilyId,
+            SerialNumber = string.IsNullOrWhiteSpace(filters.SerialNumber)
+                ? null
+                : filters.SerialNumber.Trim(),
+            DocumentNumber = string.IsNullOrWhiteSpace(filters.DocumentNumber)
+                ? null
+                : filters.DocumentNumber.Trim()
+        };
+
         await using var scope = _scopes.CreateAsyncScope();
         byte[] bytes;
+        var extension = ".pdf";
         try
         {
             var branded = scope.ServiceProvider.GetService<ILocalQuestPdfReportService>();
-            byte[]? brandedBytes = null;
-            if (branded is not null)
+            if (format == ReportExportFormat.Xlsx)
             {
-                brandedBytes = await branded.TryGenerateAsync(
-                    new LocalReportPdfRequest
-                    {
-                        Key = report.Key,
-                        Start = start,
-                        End = end,
-                        DocumentTypeAcronym = filters.DocumentTypeAcronym,
-                        TerminalId = filters.TerminalId,
-                        CustomerId = filters.CustomerId,
-                        IncludeInvoiceReceipts = filters.IncludeInvoiceReceipts,
-                        IncludeCancelled = filters.IncludeCancelled,
-                        ArticleId = filters.ArticleId,
-                        WarehouseId = filters.WarehouseId,
-                        VatRateId = filters.VatRateId,
-                        FamilyId = filters.FamilyId,
-                        SubfamilyId = filters.SubfamilyId,
-                        SerialNumber = string.IsNullOrWhiteSpace(filters.SerialNumber)
-                            ? null
-                            : filters.SerialNumber.Trim(),
-                        DocumentNumber = string.IsNullOrWhiteSpace(filters.DocumentNumber)
-                            ? null
-                            : filters.DocumentNumber.Trim()
-                    },
-                    cancellationToken);
-            }
+                if (report.Key != "sales-day")
+                {
+                    return ListingSaveResult.Fail("Este relatório ainda não exporta Excel.");
+                }
 
-            if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" or "receipts-list" && brandedBytes is null)
-            {
-                return ListingSaveResult.Fail(NoRecordsError);
-            }
-
-            if (brandedBytes is not null)
-            {
-                bytes = brandedBytes;
+                var table = branded is null
+                    ? null
+                    : await branded.TryBuildTableAsync(request, cancellationToken);
+                table ??= await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
+                bytes = ListingTableExport.ToExcel(table);
+                extension = ".xlsx";
             }
             else
             {
-                bytes = await BuildTablePdfAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                byte[]? brandedBytes = null;
+                if (branded is not null)
+                {
+                    brandedBytes = await branded.TryGenerateAsync(request, cancellationToken);
+                }
+
+                if (report.Key is "stock-article" or "stock-supplier" or "stock-gain" or "receipts-list" && brandedBytes is null)
+                {
+                    return ListingSaveResult.Fail(NoRecordsError);
+                }
+
+                bytes = brandedBytes ?? await BuildTablePdfAsync(scope.ServiceProvider, report, filters, cancellationToken);
             }
         }
         catch (Exception exception)
@@ -105,9 +120,43 @@ public sealed class LocalReportService : IReportService
             return ListingSaveResult.Fail(exception.Message);
         }
 
-        var path = Path.Combine(Path.GetTempPath(), $"logicpos-report-{report.Key}-{DateTime.Now:yyyyMMddHHmmss}.pdf");
+        var path = Path.Combine(Path.GetTempPath(), $"logicpos-report-{report.Key}-{DateTime.Now:yyyyMMddHHmmss}{extension}");
         await File.WriteAllBytesAsync(path, bytes, cancellationToken);
         return ListingSaveResult.Ok(Guid.Empty, path);
+    }
+
+    private static async Task<ExportableReport> BuildSalesDayTableAsync(
+        IServiceProvider services,
+        ReportFilterRequest filters,
+        CancellationToken cancellationToken)
+    {
+        var database = services.GetRequiredService<LogicPOSDbContext>();
+        var start = filters.Start.Date;
+        var until = filters.End.Date.AddDays(1);
+        var sales = await LoadSalesAsync(database, filters, start, until, customerId: null, cancellationToken);
+        var data = new SalesByDateReportData
+        {
+            Company = new CompanyInformation(),
+            StartDate = DateOnly.FromDateTime(start),
+            EndDate = DateOnly.FromDateTime(filters.End.Date),
+            Sales = sales.Select(item => new Sale
+            {
+                Date = item.CreatedAt,
+                DocumentNumber = item.Number,
+                MovementStartTime = item.CreatedAt,
+                Customer = item.Customer,
+                CustomerFiscalNumber = item.FiscalNumber,
+                FinalTotal = item.SignedTotal,
+                NetTotal = item.SignedNet,
+                TaxTotal = item.SignedTax,
+                DiscountTotal = 0
+            }).ToList(),
+            NetTotal = sales.Sum(item => item.SignedNet),
+            TaxTotal = sales.Sum(item => item.SignedTax),
+            DiscountTotal = 0,
+            FinalTotal = sales.Sum(item => item.SignedTotal)
+        };
+        return SalesByDateExportTable.Create(data);
     }
 
     private static async Task<byte[]> BuildTablePdfAsync(

@@ -64,7 +64,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         ArticleDashboardHost.OpenStockRequested += (_, _) => ShowPage("Gestão de Stocks");
         NewDocumentHost.PreviewRequested += async (path, title, documentId) =>
             await ShowPdfAsync(path, title, documentId);
-        ReportsHost.PreviewRequested += async (path, title) => await ShowPdfAsync(path, title);
+        ReportsHost.PreviewRequested += async (path, title, exports) => await ShowPdfAsync(path, title, exports: exports);
         ReportsHost.Closed += (_, _) => ReportsOverlay.IsVisible = false;
         MarkFlag(UiCulture.Read(null));
         ApplySidebarTexts();
@@ -373,7 +373,8 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         string? title,
         Guid? documentId = null,
         string? preferredPrinter = null,
-        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null)
+        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null,
+        ReportPreviewExports? exports = null)
     {
         var reportsOpen = ReportsOverlay.IsVisible;
         var newDocOpen = NewDocumentOverlay.IsVisible;
@@ -381,7 +382,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         // PDF por cima do Novo documento (senão o preview fica tapado).
         NewDocumentOverlay.IsVisible = false;
         PdfOverlay.IsVisible = true;
-        await PdfHost.ShowAsync(path, title, documentId, preferredPrinter, barcode);
+        await PdfHost.ShowAsync(path, title, documentId, preferredPrinter, barcode, exports);
         PdfOverlay.IsVisible = false;
         NewDocumentOverlay.IsVisible = newDocOpen;
         ReportsOverlay.IsVisible = reportsOpen;

@@ -12,7 +12,8 @@ public interface IOfficeSurface
         string? title,
         Guid? documentId = null,
         string? preferredPrinter = null,
-        BarcodeLabelPrintResult? barcode = null);
+        BarcodeLabelPrintResult? barcode = null,
+        ReportPreviewExports? exports = null);
 
     Task ShowNewDocumentAsync(
         Guid? draftId = null,
