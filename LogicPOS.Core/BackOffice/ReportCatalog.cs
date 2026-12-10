@@ -8,7 +8,8 @@ namespace LogicPOS.Core.BackOffice;
 /// </summary>
 public static class ReportCatalog
 {
-    private const string GSum = "Financeiros (Sumário)";
+    public const string SummaryGroup = "Financeiros (Sumário)";
+    private const string GSum = SummaryGroup;
     private const string GDet = "Financeiros (Detalhado)";
     private const string GAux = "Tabelas Auxiliares";
     private const string GOth = "Outros Relatórios";
