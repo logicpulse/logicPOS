@@ -1,3 +1,4 @@
+﻿using LogicPOS.Application.Features.System;
 using LogicPOS.Core.Authentication;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Domain.Entities;
@@ -50,7 +51,7 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
                         item.ThermalPrinter.ThermalMaxCharsPerLineNormalBold,
                         item.ThermalPrinter.ThermalMaxCharsPerLineSmall
                     },
-                Fallback = item.Printer == null || item.Printer.IsDeleted
+                Fallback = item.Printer == null || item.Printer.IsDeleted || item.Printer.Type!.ThermalPrinter == false
                     ? null
                     : new
                     {
@@ -91,7 +92,7 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
                 CustomerZipCode = doc.Customer.ZipCode,
                 CustomerCity = doc.Customer.City,
                 CustomerCountry = doc.Customer.Country,
-                CustomerFiscalNumber = doc.Customer.FiscalNumber,
+                CustomerFiscalNumber = PosDocumentRules.ThermalCustomerFiscalNumber(doc.Customer.FiscalNumber),
                 PaymentCondition = doc.PaymentConditionId != null ? doc.PaymentCondition!.Designation : null,
                 PaymentMethods = doc.PaymentMethods!.Select(payment => payment.PaymentMethod!.Designation).ToList(),
                 Lines = doc.Details!.OrderBy(detail => detail.CreatedAt).Select(detail => new ThermalDocumentLine
@@ -111,6 +112,12 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
                 TotalNet = doc.TotalNet,
                 TotalTax = doc.TotalTax,
                 TotalFinal = doc.TotalFinal,
+                WithholdingTaxAmount = doc.WithholdingTaxAmount,
+                CurrencyAcronym = doc.Currency!.Acronym,
+                ExchangeRate = doc.ExchangeRate,
+                Notes = doc.Notes,
+                Hash = doc.Hash,
+                Status = doc.Status,
                 Atcud = doc.ATCUD,
                 AtQrCode = doc.ATQRCode
             })
@@ -125,28 +132,25 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             .Where(item => item.Id == documentId)
             .Select(item => item.Series!.ATDocCodeValidationSeries)
             .FirstOrDefaultAsync(cancellationToken);
+        document.AtDocCodeId = seriesValidation;
         document.Atcud = AtcudFormat.OrFallback(document.Atcud, seriesValidation, document.Number);
+        if (PosDocumentRules.IsCreditNote(document.Type))
+        {
+            var parentId = await database.Documents
+                .AsNoTracking()
+                .Where(item => item.Id == documentId)
+                .Select(item => item.ParentId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (parentId is Guid id && id != Guid.Empty)
+            {
+                document.OriginNumber = await database.Documents
+                    .AsNoTracking()
+                    .Where(item => item.Id == id)
+                    .Select(item => item.Number)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
 
-        var mark = FiscalMarks.Read(scope.ServiceProvider.GetService<IFiscalModule>(), new FiscalDocument
-        {
-            Type = document.Type,
-            Number = document.Number,
-            QrPayload = document.AtQrCode,
-            TotalNet = document.TotalNet,
-            TotalTax = document.TotalTax,
-            TotalFinal = document.TotalFinal,
-            Date = document.Date,
-            CustomerFiscalNumber = document.CustomerFiscalNumber,
-            CountryCode = document.CustomerCountry
-        });
-        if (string.IsNullOrWhiteSpace(mark.CodeLine) == false)
-        {
-            document.FiscalCodeLine = mark.CodeLine;
-        }
-
-        if (string.IsNullOrWhiteSpace(mark.QrPayload) == false)
-        {
-            document.AtQrCode = mark.QrPayload;
+            ApplyCreditNotePaperAmounts(document);
         }
 
         var parameters = await database.PreferenceParameters
@@ -155,9 +159,67 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             .ToListAsync(cancellationToken);
         string? Value(string token) => parameters.FirstOrDefault(item => item.Token == token)?.Value;
 
-        var openDrawer = await database.DocumentTypes
-            .AsNoTracking()
-            .AnyAsync(item => item.IsDeleted == false && item.Acronym == document.Type && item.PrintOpenDrawer, cancellationToken);
+        var storedCustomerFiscal = await database.Documents.AsNoTracking()
+            .Where(item => item.Id == documentId)
+            .Select(item => item.Customer.FiscalNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var storedAtQr = document.AtQrCode;
+        var fiscalModule = scope.ServiceProvider.GetService<IFiscalModule>();
+        var fiscalDocument = new FiscalDocument
+        {
+            Type = document.Type,
+            Number = document.Number,
+            Hash = document.Hash,
+            Status = document.Status,
+            Atcud = document.Atcud,
+            QrPayload = storedAtQr,
+            WithholdingTaxAmount = document.WithholdingTaxAmount,
+            CurrencyAcronym = document.CurrencyAcronym,
+            ExchangeRate = document.ExchangeRate,
+            TotalNet = document.TotalNet,
+            TotalTax = document.TotalTax,
+            TotalFinal = document.TotalFinal,
+            Date = document.Date,
+            CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(storedCustomerFiscal),
+            CustomerCountry = document.CustomerCountry,
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(Value("COMPANY_FISCALNUMBER")),
+            CountryCode = document.CustomerCountry
+        };
+        FiscalQrOnPrint.ResolveForPrint(
+            storedAtQr,
+            fiscalModule,
+            fiscalDocument,
+            out var fiscalCodeLine,
+            out var atQrForPrint);
+        var system = scope.ServiceProvider.GetRequiredService<ISystemInformationService>();
+        var portugalCertified = ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(
+            fiscalModule,
+            system.IsPortugal());
+        fiscalCodeLine = PortugalAtFiscalMarks.CertificationLine(fiscalCodeLine, document.Hash, portugalCertified);
+        if (portugalCertified && PortugalAtFiscalMarks.IsAtPayload(atQrForPrint) == false)
+        {
+            var rebuilt = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, atQrForPrint);
+            if (PortugalAtFiscalMarks.IsAtPayload(rebuilt))
+            {
+                atQrForPrint = rebuilt;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(fiscalCodeLine) == false)
+        {
+            document.FiscalCodeLine = fiscalCodeLine;
+        }
+
+        if (string.IsNullOrWhiteSpace(atQrForPrint) == false)
+        {
+            document.AtQrCode = atQrForPrint;
+        }
+
+        var openDrawer = PosDocumentRules.IsCreditNote(document.Type) == false
+            && await database.DocumentTypes
+                .AsNoTracking()
+                .AnyAsync(item => item.IsDeleted == false && item.Acronym == document.Type && item.PrintOpenDrawer, cancellationToken);
 
         var qrMethod = int.TryParse(Value("QRCODE_METHOD"), out var parsedMethod) ? parsedMethod : 1;
 
@@ -168,6 +230,7 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             TerminalName = terminal!.Designation,
             OpenDrawer = openDrawer,
             PrintQrCode = bool.TryParse(Value("PRINT_QRCODE"), out var printQr) == false || printQr,
+            PortugalCertifiedFiscalEdition = portugalCertified,
             QrCodeMethod = qrMethod,
             Company = new ThermalCompany
             {
@@ -204,7 +267,9 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             .Select(item => new
             {
                 Thermal = item.ThermalPrinter == null || item.ThermalPrinter.IsDeleted ? null : item.ThermalPrinter,
-                Fallback = item.Printer == null || item.Printer.IsDeleted ? null : item.Printer
+                Fallback = item.Printer == null || item.Printer.IsDeleted || item.Printer.Type!.ThermalPrinter == false
+                    ? null
+                    : item.Printer
             })
             .FirstOrDefaultAsync(cancellationToken);
         var chosen = row?.Thermal ?? row?.Fallback;
@@ -258,6 +323,21 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
         };
     }
 
+    private static void ApplyCreditNotePaperAmounts(ThermalDocument document)
+    {
+        document.TotalNet = PosDocumentRules.CreditNotePaperAmount(document.TotalNet);
+        document.TotalTax = PosDocumentRules.CreditNotePaperAmount(document.TotalTax);
+        document.TotalFinal = PosDocumentRules.CreditNotePaperAmount(document.TotalFinal);
+        foreach (var line in document.Lines)
+        {
+            line.Quantity = PosDocumentRules.CreditNotePaperAmount(line.Quantity);
+            line.UnitPrice = PosDocumentRules.CreditNotePaperAmount(line.UnitPrice);
+            line.TotalNet = PosDocumentRules.CreditNotePaperAmount(line.TotalNet);
+            line.TotalTax = PosDocumentRules.CreditNotePaperAmount(line.TotalTax);
+            line.TotalFinal = PosDocumentRules.CreditNotePaperAmount(line.TotalFinal);
+        }
+    }
+
     public async Task<bool> IsOrderTicketEnabledAsync(CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
@@ -270,9 +350,9 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
         return IsOn(value);
     }
 
-    public async Task RegisterPrintAsync(Guid documentId, CancellationToken cancellationToken = default)
+    public async Task RegisterPrintAsync(Guid documentId, bool isThermalPrint = true, CancellationToken cancellationToken = default)
     {
-        await AddPrintAsync(documentId, 1, null, secondPrint: false, cancellationToken);
+        await AddPrintAsync(documentId, 1, null, secondPrint: false, isThermalPrint, cancellationToken);
     }
 
     public async Task<bool> WasPrintedAsync(Guid documentId, CancellationToken cancellationToken = default)
@@ -283,10 +363,22 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             .AnyAsync(item => item.IsDeleted == false && item.DocumentId == documentId, cancellationToken);
     }
 
-    public Task RegisterReprintAsync(Guid documentId, int copies, string reason, CancellationToken cancellationToken = default)
-        => AddPrintAsync(documentId, Math.Max(1, copies), reason, secondPrint: true, cancellationToken);
+    public Task RegisterReprintAsync(
+        Guid documentId,
+        int copies,
+        string reason,
+        bool isThermalPrint = true,
+        bool secondPrint = true,
+        CancellationToken cancellationToken = default)
+        => AddPrintAsync(documentId, Math.Max(1, copies), reason, secondPrint, isThermalPrint, cancellationToken);
 
-    private async Task AddPrintAsync(Guid documentId, int copies, string? reason, bool secondPrint, CancellationToken cancellationToken)
+    private async Task AddPrintAsync(
+        Guid documentId,
+        int copies,
+        string? reason,
+        bool secondPrint,
+        bool isThermalPrint,
+        CancellationToken cancellationToken)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
@@ -296,7 +388,7 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             PrintCopies = copies,
             PrintMotive = reason,
             SecondPrint = secondPrint,
-            IsThermalPrint = true,
+            IsThermalPrint = isThermalPrint,
             Designation = secondPrint ? "Segunda via" : "Original"
         });
         await database.SaveChangesAsync(cancellationToken);

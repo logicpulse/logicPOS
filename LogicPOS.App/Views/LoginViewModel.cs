@@ -7,7 +7,7 @@ namespace LogicPOS.App.Views;
 
 public sealed class LoginViewModel : INotifyPropertyChanged
 {
-    private const string PromptPassword = "Introduza a palavra-passe";
+    private const string PromptPassword = "Introduza o PIN";
     private const string PromptNewPassword = "Introduza a nova palavra-passe";
     private const string PromptConfirmPassword = "Confirme a nova palavra-passe";
     private const string WrongPinText = "Palavra-passe errada!";
@@ -29,8 +29,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
     private bool _alertVisible;
     private string _alertTitle = string.Empty;
     private string _alertMessage = string.Empty;
-    private double _alertWidth = 600;
-    private double _alertHeight = 400;
+    private double _alertWidth = 480;
     private bool _alertIsQuestion;
     private bool _alertIsError;
     private bool _alertIsInformation;
@@ -169,12 +168,6 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         private set => SetField(ref _alertWidth, value);
     }
 
-    public double AlertHeight
-    {
-        get => _alertHeight;
-        private set => SetField(ref _alertHeight, value);
-    }
-
     public bool AlertIsQuestion
     {
         get => _alertIsQuestion;
@@ -256,7 +249,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
 
             if (string.IsNullOrWhiteSpace(_startupError) == false)
             {
-                ShowAlert("Erro", _startupError, AlertKind.Error, 600, 400, false, null);
+                ShowAlert("Erro", _startupError, AlertKind.Error, 520, false, null);
             }
             else if (_chooseTerminalAfterLogin == false && _terminalId is null && lookup.NeedsSelection == false)
             {
@@ -264,7 +257,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
             }
             else if (_users.Count == 0)
             {
-                StatusMessage = "Não há utilizadores activos.";
+                StatusMessage = "Não há utilizadores ativos.";
             }
             else
             {
@@ -295,7 +288,8 @@ public sealed class LoginViewModel : INotifyPropertyChanged
 
         var choice = TerminalChoices.FirstOrDefault(item => item.Id == terminalId);
         _loginService.RememberTerminal(terminalId, choice?.Designation ?? "Terminal");
-        var claimed = await _loginService.ClaimTerminalAsync(terminalId);
+        var claimed = await Task.Run(() => _loginService.ClaimTerminalAsync(terminalId))
+            .ConfigureAwait(true);
         if (claimed.Succeeded == false)
         {
             return claimed.Message;
@@ -432,7 +426,9 @@ public sealed class LoginViewModel : INotifyPropertyChanged
             return;
         }
 
-        var result = await _loginService.SignInAsync(_selectedUser.Id, Pin);
+        var userId = _selectedUser.Id;
+        var pin = Pin;
+        var result = await Task.Run(() => _loginService.SignInAsync(userId, pin)).ConfigureAwait(true);
         if (result.Succeeded == false)
         {
             ShowLoginFailure(result.Message);
@@ -446,7 +442,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
 
     public void RequestQuit()
     {
-        ShowAlert("Sair", "Sair da Aplicação?", AlertKind.Question, 400, 300, true, () =>
+        ShowAlert("Sair", "Sair da Aplicação?", AlertKind.Question, 420, true, () =>
         {
             QuitConfirmed?.Invoke(this, EventArgs.Empty);
         });
@@ -470,15 +466,13 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         string title,
         string message,
         AlertKind kind,
-        double width,
-        double height,
+        double maxWidth,
         bool yesNo,
         Action? onConfirm)
     {
         AlertTitle = title;
         AlertMessage = message;
-        AlertWidth = width;
-        AlertHeight = height;
+        AlertWidth = maxWidth;
         AlertIsQuestion = kind == AlertKind.Question;
         AlertIsError = kind == AlertKind.Error;
         AlertIsInformation = kind == AlertKind.Information;
@@ -495,7 +489,10 @@ public sealed class LoginViewModel : INotifyPropertyChanged
             return;
         }
 
-        var result = await _loginService.SignInAsync(_selectedUser.Id, Pin);
+        var userId = _selectedUser.Id;
+        var pin = Pin;
+        // Auth (EF + hash) fora do UI thread para não congelar o ecrã de login.
+        var result = await Task.Run(() => _loginService.SignInAsync(userId, pin)).ConfigureAwait(true);
         if (result.Succeeded == false)
         {
             ShowLoginFailure(result.Message);
@@ -520,7 +517,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         if (Pin == "0000")
         {
             Pin = string.Empty;
-            ShowAlert(ChangePasswordTitle, EqualPasswordText, AlertKind.Error, 600, 400, false, null);
+            ShowAlert(ChangePasswordTitle, EqualPasswordText, AlertKind.Error, 520, false, null);
             return;
         }
 
@@ -539,16 +536,20 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         {
             _pendingNewPin = null;
             SetMode(PinMode.PasswordNew);
-            ShowAlert(ChangePasswordTitle, PinsDoNotMatchText, AlertKind.Error, 600, 400, false, null);
+            ShowAlert(ChangePasswordTitle, PinsDoNotMatchText, AlertKind.Error, 520, false, null);
             return;
         }
 
-        var result = await _loginService.ReplaceDefaultPinAsync(_selectedUser.Id, Pin, _previousPin);
+        var userId = _selectedUser.Id;
+        var pin = Pin;
+        var previous = _previousPin;
+        var result = await Task.Run(() => _loginService.ReplaceDefaultPinAsync(userId, pin, previous))
+            .ConfigureAwait(true);
         if (result.Succeeded == false)
         {
             _pendingNewPin = null;
             SetMode(result.RequiresNormalLogin ? PinMode.Password : PinMode.PasswordNew);
-            ShowAlert("Erro", result.Message, AlertKind.Error, 600, 400, false, null);
+            ShowAlert("Erro", result.Message, AlertKind.Error, 520, false, null);
             return;
         }
 
@@ -558,7 +559,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         _pendingNewPin = null;
         SetMode(PinMode.Password);
         var userName = _selectedUser.Name;
-        ShowAlert(ChangePasswordTitle, PasswordChangedText, AlertKind.Information, 600, 400, false, () =>
+        ShowAlert(ChangePasswordTitle, PasswordChangedText, AlertKind.Information, 480, false, () =>
         {
             EnterApplication(userName);
         });

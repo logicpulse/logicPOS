@@ -33,6 +33,9 @@ public partial class FiscalYearWizard : UserControl
     public FiscalYearWizard()
     {
         InitializeComponent();
+        EnglishUi.Apply(this);
+        TouchFields.Attach(this);
+        ListingNotice.BindToast(Notice, this);
         CreateSeries.IsCheckedChanged += (_, _) => SelectAllSeries();
         Communicate.IsCheckedChanged += (_, _) => AtPanel.IsVisible = Communicate.IsChecked == true;
     }
@@ -71,7 +74,7 @@ public partial class FiscalYearWizard : UserControl
         NotesBox.Text = string.Empty;
         CloseRow.IsVisible = _draft.ActiveYearId is not null;
         CloseCurrent.IsChecked = _draft.ActiveYearId is not null;
-        CloseCurrent.Content = $"Fechar o ano fiscal activo ({_draft.ActiveYearDesignation})";
+        CloseCurrent.Content = $"Fechar o ano fiscal ativo ({_draft.ActiveYearDesignation})";
         CreateSeries.IsChecked = true;
         PerTerminal.IsChecked = _draft.Portugal;
         Communicate.IsChecked = _draft.Portugal;
@@ -230,12 +233,16 @@ public partial class FiscalYearWizard : UserControl
         {
             var tab = new Button
             {
-                Classes = { "bo_entity_tab" },
-                Content = steps[index]
+                Classes = { "bo_fiscal_wizard_tab" },
+                Content = $"{index + 1}. {steps[index]}"
             };
             if (index == _step)
             {
-                tab.Classes.Add("bo_entity_tab_on");
+                tab.Classes.Add("bo_fiscal_wizard_tab_on");
+            }
+            else if (index < _step)
+            {
+                tab.Classes.Add("bo_fiscal_wizard_tab_done");
             }
 
             var target = index;
@@ -289,7 +296,7 @@ public partial class FiscalYearWizard : UserControl
 
         if (_draft.ActiveYearId is not null && CloseCurrent.IsChecked != true)
         {
-            return "Confirme o fecho do ano fiscal activo.";
+            return "Confirme o fecho do ano fiscal ativo.";
         }
 
         if (SelectedSeries().Count > 0 && PerTerminal.IsChecked == true && SelectedTerminals().Count == 0)

@@ -1,13 +1,19 @@
 ﻿using System.Reflection;
 using System.Net;
 using System.Net.Mail;
+using System.Net.Mime;
+using LogicPOS.Application.Features.Company;
 using LogicPOS.Application.Features.System;
+using LogicPOS.Core;
+using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.Licensing;
 using LogicPOS.Domain.Entities.Finance.Calculations;
+using LogicPOS.Domain.Entities.Finance.Documents.Documents.Create;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Entities.Documents;
 using LogicPOS.Domain.Entities.Dtos;
+using LogicPOS.Domain.Enums;
 using LogicPOS.Domain.Repositories;
 using LogicPOS.Domain.Services;
 using LogicPOS.Domain.ValueObjects;
@@ -108,7 +114,9 @@ public sealed class PosLookupItem
         string? fiscalNumber = null,
         DateTime? createdAt = null)
     {
-        var label = $"{type} {number}".Trim();
+        // Document.Number already includes the series/type token (e.g. "FT 2026A864/1008").
+        // Do not prefix Type again or the picker shows "FT FT …".
+        var label = DocumentLabel(type, number);
         if (string.IsNullOrWhiteSpace(label))
         {
             label = id.ToString();
@@ -127,10 +135,32 @@ public sealed class PosLookupItem
 
         if (createdAt is DateTime when)
         {
-            parts.Add(when.ToString("dd/MM/yyyy"));
+            parts.Add(UiDateTimeFormat.FormatShortDate(when));
         }
 
         return new PosLookupItem(id, label, type, parts.Count == 0 ? null : string.Join(" · ", parts));
+    }
+
+    public static string DocumentLabel(string? type, string? number)
+    {
+        var typeToken = (type ?? string.Empty).Trim();
+        var numberToken = (number ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(numberToken))
+        {
+            return typeToken;
+        }
+
+        if (string.IsNullOrWhiteSpace(typeToken)
+            || numberToken.Equals(typeToken, StringComparison.OrdinalIgnoreCase)
+            || numberToken.StartsWith(typeToken + " ", StringComparison.OrdinalIgnoreCase)
+            || (numberToken.StartsWith(typeToken, StringComparison.OrdinalIgnoreCase)
+                && numberToken.Length > typeToken.Length
+                && char.IsLetter(numberToken[typeToken.Length]) == false))
+        {
+            return numberToken;
+        }
+
+        return $"{typeToken} {numberToken}";
     }
 }
 
@@ -152,6 +182,19 @@ public sealed class PosVatOption
     public override string ToString() => Label;
 }
 
+public sealed class PosDocumentPaymentMethod
+{
+    public PosDocumentPaymentMethod(Guid paymentMethodId, decimal amount)
+    {
+        PaymentMethodId = paymentMethodId;
+        Amount = amount;
+    }
+
+    public Guid PaymentMethodId { get; }
+
+    public decimal Amount { get; }
+}
+
 public sealed class PosDocumentHeader
 {
     public Guid? PaymentConditionId { get; init; }
@@ -162,9 +205,21 @@ public sealed class PosDocumentHeader
 
     public string? PaymentToken { get; init; }
 
+    /// <summary>Explicit payment lines for FS/FR (and similar). When set, preferred over <see cref="PaymentToken"/>.</summary>
+    public IReadOnlyList<PosDocumentPaymentMethod>? PaymentMethods { get; init; }
+
     public string? Notes { get; init; }
 
+    /// <summary>Desconto global em percentagem (ecrã de pagamento).</summary>
+    public decimal DiscountPercent { get; init; }
+
     public bool IsDraft { get; init; }
+
+    /// <summary>
+    /// Credit-note preview only. <see cref="PosDocumentService.IssueDocumentAsync"/> does not insert a draft
+    /// and does not reserve the source document quantity. Ignored for every other document type.
+    /// </summary>
+    public bool PreviewOnly { get; init; }
 
     public PosShipAddress? ShipTo { get; init; }
 
@@ -218,15 +273,525 @@ public static class PosDocumentRules
 {
     public const string Unknown = "Desconhecido";
 
+    /// <summary>
+    /// GTK FrameworkUtils.GetDocumentTypeValidSourceDocuments — types that may appear as
+    /// Documento de origem for at least one target document type.
+    /// </summary>
+    private static readonly HashSet<string> AllSourceDocumentTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GR", "GT", "GA", "GC", "GD",
+        "CM", "DC",
+        "FC",
+        "OR", "PF", "PP", "FP",
+        "FT", "FS", "FR"
+    };
+
     public static bool IsWayBill(string? acronym)
     {
         return string.IsNullOrWhiteSpace(acronym) == false && new DocumentTypeAnalyzer(acronym).IsWayBill();
     }
 
-    public static bool RequiresNamedCustomer(string? acronym)
+    /// <summary>
+    /// GTK: Budget / Proforma disable the source-document picker entirely.
+    /// </summary>
+    public static bool AllowsSourceDocumentPicker(string? targetAcronym)
     {
-        return acronym is "FT" or "FR" or "NC" or "ND";
+        var type = NormalizeAcronym(targetAcronym);
+        return type is not ("OR" or "PF" or "PP" or "FP");
     }
+
+    /// <summary>GTK: Credit notes require a source document.</summary>
+    public static bool RequiresSourceDocument(string? targetAcronym)
+        => NormalizeAcronym(targetAcronym) == "NC";
+
+    /// <summary>
+    /// GTK GetDocumentTypeValidSourceDocuments mapped to acronyms for the selected target type.
+    /// </summary>
+    public static IReadOnlyList<string> ValidSourceTypesFor(string? targetAcronym)
+    {
+        var type = NormalizeAcronym(targetAcronym);
+        return type switch
+        {
+            // Invoice, SimplifiedInvoice, InvoiceAndPayment, CurrentAccountInput
+            "FT" or "FS" or "FR" or "CC" =>
+            [
+                "GR", "GT", "GA", "GC", "GD",
+                "CM", "DC",
+                "FC",
+                "OR", "PF", "PP", "FP"
+            ],
+            // CreditNote — FT / FS / FR (InvoiceWayBill omitted: no Avalonia acronym)
+            "NC" => ["FT", "FS", "FR"],
+            // MovementOfGoods + WorkingDocuments (conference / consignation)
+            "GR" or "GT" or "GA" or "GC" or "GD" or "CM" or "DC" or "FC" =>
+            [
+                "FT", "FS", "FR",
+                "CM", "DC",
+                "OR", "PF", "PP", "FP"
+            ],
+            _ => []
+        };
+    }
+
+    /// <summary>
+    /// GTK source filter: not disabled/draft, DocumentStatusStatus not A (cancelled) or F (invoiced),
+    /// and type can be a parent for some target.
+    /// </summary>
+    public static bool CanUseAsSourceDocument(string? sourceType, string? statusCode, bool isDraft)
+    {
+        if (isDraft)
+        {
+            return false;
+        }
+
+        var status = (statusCode ?? string.Empty).Trim();
+        if (status is "A" or "F"
+            || string.Equals(status, "Anulado", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(status, "Faturado", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(status, "Rascunho", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var type = NormalizeAcronym(sourceType);
+        return string.IsNullOrEmpty(type) == false && AllSourceDocumentTypes.Contains(type);
+    }
+
+    public static bool IsValidSourceForTarget(string? sourceType, string? targetAcronym)
+    {
+        var source = NormalizeAcronym(sourceType);
+        if (string.IsNullOrEmpty(source) || AllowsSourceDocumentPicker(targetAcronym) == false)
+        {
+            return false;
+        }
+
+        return ValidSourceTypesFor(targetAcronym)
+            .Any(item => string.Equals(item, source, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Target document types that may use <paramref name="sourceType"/> as Documento de origem
+    /// (inverse of <see cref="ValidSourceTypesFor"/>). Order: NC first for invoices, then FT family, then guias.
+    /// </summary>
+    public static IReadOnlyList<string> ValidTargetTypesForSource(string? sourceType)
+    {
+        var source = NormalizeAcronym(sourceType);
+        if (string.IsNullOrEmpty(source) || AllSourceDocumentTypes.Contains(source) == false)
+        {
+            return [];
+        }
+
+        // Prefer credit note for invoice-family sources; otherwise sales invoice, then guias / working docs.
+        string[] candidates =
+        [
+            "NC",
+            "FT", "FS", "FR", "CC",
+            "GR", "GT", "GA", "GC", "GD",
+            "CM", "DC", "FC"
+        ];
+
+        return candidates
+            .Where(target => IsValidSourceForTarget(source, target))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Default target when opening Novo documento from a listing row (first of
+    /// <see cref="ValidTargetTypesForSource"/>: NC for FT/FS/FR; FT otherwise when compatible).
+    /// </summary>
+    public static string? PreferredTargetTypeForSource(string? sourceType)
+        => ValidTargetTypesForSource(sourceType).FirstOrDefault();
+
+    private static string NormalizeAcronym(string? acronym)
+        => (acronym ?? string.Empty).Trim().ToUpperInvariant();
+
+    public static bool RequiresNamedCustomer(string? acronym, bool isAngola = false)
+    {
+        _ = isAngola;
+        // FR may use consumidor final (CIVA art. 40.º). NC uses the origin customer, including consumidor final.
+        return acronym is "FT" or "ND";
+    }
+
+    /// <summary>FS e FR abrem com Consumidor Final. A fatura (FT) e os restantes tipos abrem sem cliente.</summary>
+    public static bool DefaultsToFinalConsumer(string? acronym)
+    {
+        var token = NormalizeAcronym(acronym);
+        return token is "FS" or "FR";
+    }
+
+    public const string FinalConsumerName = "Consumidor Final";
+
+    /// <summary>
+    /// Mesma identificação do portal: nome «Consumidor Final» ou NIF 999999990.
+    /// </summary>
+    public static bool IsFinalConsumerBuyer(string? name, string? fiscalNumber)
+    {
+        if (string.Equals(name?.Trim(), FinalConsumerName, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(fiscalNumber))
+        {
+            return false;
+        }
+
+        var digits = new string(fiscalNumber.Where(char.IsDigit).ToArray());
+        return digits == FinalConsumerFiscalNumber;
+    }
+
+    /// <summary>Texto pt-PT de <c>dialog_message_cant_create_cc_document_with_default_entity</c>.</summary>
+    public const string FinalConsumerInvoiceRefusal =
+        "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.";
+
+    /// <summary>
+    /// Recusa só FT. FS e FR continuam a poder usar consumidor final. Null: o documento pode ser gravado.
+    /// </summary>
+    public static string? RefuseFinalConsumerInvoice(string? documentType, string? customerName, string? fiscalNumber)
+    {
+        if (NormalizeAcronym(documentType) != "FT")
+        {
+            return null;
+        }
+
+        return IsFinalConsumerBuyer(customerName, fiscalNumber) ? FinalConsumerInvoiceRefusal : null;
+    }
+
+    public const decimal ServiceSimplifiedInvoiceCap = 100m;
+
+    public const decimal RetailSimplifiedInvoiceCap = 1000m;
+
+    public const string ProductsClassAcronym = "P";
+
+    public const string FinalConsumerFiscalNumber = "999999990";
+
+    public sealed record SettledSaleContext(
+        string? Module,
+        decimal InvoiceTotal,
+        bool IsAngola,
+        bool RegimeArtigo53,
+        bool VendedorAmbulante,
+        bool AllLinesAreProducts,
+        string? BuyerFiscalNumber);
+
+    /// <summary>Restauração, café e estacionamento — teto de 100 €.</summary>
+    public static bool UsesServiceHundredCap(string? module) => UsesServiceModeCap(module);
+
+    public static bool UsesServiceModeCap(string? module)
+    {
+        var token = NormalizeModule(module);
+        return token is "restaurant" or "cafe" or "parking";
+    }
+
+    public static bool UsesRetailMode(string? module)
+    {
+        var token = NormalizeModule(module);
+        return token is "retail" or "bakery" or "butchery" or "clothingstore" or "hardwarestore"
+            or "seafoodstore" or "shoestore";
+    }
+
+    public static bool ClosesWithPaymentTicketOnly(string? module) => NormalizeModule(module) == "parking";
+
+    public static bool IsSujeitoPassivo(string? fiscalNumber)
+    {
+        var digits = NormalizeFiscalDigits(fiscalNumber);
+        return digits.Length > 0 && (digits[0] is '5' or '6');
+    }
+
+    /// <summary>NIF do campo B do QR AT (dígitos; consumidor final usa 999999990).</summary>
+    public static string AtQrCustomerFiscalNumber(string? storedFiscalNumber)
+    {
+        var digits = NormalizeFiscalDigits(storedFiscalNumber);
+        return digits.Length == 0 ? FinalConsumerFiscalNumber : digits;
+    }
+
+    /// <summary>NIF do emitente no QR AT — apenas dígitos, sem espaços.</summary>
+    public static string AtQrIssuerFiscalNumber(string? issuerFiscalNumber)
+        => NormalizeFiscalDigits(issuerFiscalNumber);
+
+    /// <summary>NIF impresso na face; vazio ou consumidor final genérico ficam fora do talão.</summary>
+    public static string? ThermalCustomerFiscalNumber(string? storedFiscalNumber)
+    {
+        if (string.IsNullOrWhiteSpace(storedFiscalNumber))
+        {
+            return null;
+        }
+
+        var trimmed = storedFiscalNumber.Trim();
+        return string.Equals(trimmed, FinalConsumerFiscalNumber, StringComparison.OrdinalIgnoreCase) ? null : trimmed;
+    }
+
+    public static string? ResolveInvoiceFaceFiscalNumber(string? typedNif, bool isFinalConsumer, string? customerFiscalNumber)
+    {
+        var typed = NormalizeFiscalDigits(typedNif);
+        if (typed.Length > 0)
+        {
+            return string.Equals(typed, FinalConsumerFiscalNumber, StringComparison.OrdinalIgnoreCase) ? null : typedNif!.Trim();
+        }
+
+        if (isFinalConsumer)
+        {
+            return null;
+        }
+
+        return ThermalCustomerFiscalNumber(customerFiscalNumber);
+    }
+
+    public static string? ResolveBuyerFiscalNumberForCap(string? typedNif, bool isFinalConsumer, string? customerFiscalNumber)
+    {
+        var typed = NormalizeFiscalDigits(typedNif);
+        if (typed.Length > 0)
+        {
+            return string.Equals(typed, FinalConsumerFiscalNumber, StringComparison.OrdinalIgnoreCase) ? null : typed;
+        }
+
+        if (isFinalConsumer)
+        {
+            return null;
+        }
+
+        return string.IsNullOrWhiteSpace(customerFiscalNumber) ? null : customerFiscalNumber.Trim();
+    }
+
+    public static decimal? ResolveSimplifiedInvoiceCap(SettledSaleContext context)
+    {
+        if (context.IsAngola)
+        {
+            return null;
+        }
+
+        if (context.RegimeArtigo53)
+        {
+            return null;
+        }
+
+        if (UsesServiceModeCap(context.Module))
+        {
+            return ServiceSimplifiedInvoiceCap;
+        }
+
+        var thousandPath = context.AllLinesAreProducts && IsSujeitoPassivo(context.BuyerFiscalNumber) == false
+            && (UsesRetailMode(context.Module) || (context.VendedorAmbulante && UsesServiceModeCap(context.Module) == false));
+        return thousandPath ? RetailSimplifiedInvoiceCap : ServiceSimplifiedInvoiceCap;
+    }
+
+    public static string ResolveSettledSaleDocumentType(SettledSaleContext context)
+    {
+        if (context.IsAngola)
+        {
+            return "FR";
+        }
+
+        var cap = ResolveSimplifiedInvoiceCap(context);
+        if (cap is null || context.InvoiceTotal <= cap.Value)
+        {
+            return "FS";
+        }
+
+        return "FR";
+    }
+
+    /// <summary>Documento para venda liquidada no pagamento (Ok), por modo e total.</summary>
+    public static string ResolveSettledSaleDocumentType(string? module, decimal invoiceTotal, bool isAngola)
+        => ResolveSettledSaleDocumentType(new SettledSaleContext(module, invoiceTotal, isAngola, false, false, true, null));
+
+    public static bool CanIssueSimplifiedInvoice(SettledSaleContext context)
+    {
+        var cap = ResolveSimplifiedInvoiceCap(context);
+        return cap is null || context.InvoiceTotal <= cap.Value;
+    }
+
+    public static string? ValidateCompanyBuyerForSettledSale(
+        SettledSaleContext context,
+        string? customerName,
+        string? customerAddress,
+        string? customerFiscalNumber,
+        bool isFinalConsumer)
+    {
+        if (context.IsAngola || context.RegimeArtigo53)
+        {
+            return null;
+        }
+
+        if (IsSujeitoPassivo(context.BuyerFiscalNumber) == false)
+        {
+            return null;
+        }
+
+        var cap = ResolveSimplifiedInvoiceCap(context);
+        if (cap is null || context.InvoiceTotal <= cap.Value)
+        {
+            return null;
+        }
+
+        if (isFinalConsumer
+            || string.IsNullOrWhiteSpace(customerName)
+            || string.IsNullOrWhiteSpace(customerAddress)
+            || string.IsNullOrWhiteSpace(customerFiscalNumber))
+        {
+            return "Acima do teto, a fatura-recibo exige um cliente com nome, morada e o mesmo NIF.";
+        }
+
+        var buyer = NormalizeFiscalDigits(context.BuyerFiscalNumber);
+        var customer = NormalizeFiscalDigits(customerFiscalNumber);
+        return string.Equals(buyer, customer, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "Acima do teto, a fatura-recibo exige um cliente com nome, morada e o mesmo NIF.";
+    }
+
+    public static bool AllLinesAreProducts(IEnumerable<string?>? classAcronyms)
+    {
+        if (classAcronyms is null)
+        {
+            return false;
+        }
+
+        var list = classAcronyms as IReadOnlyList<string?> ?? classAcronyms.ToList();
+        if (list.Count == 0)
+        {
+            return false;
+        }
+
+        return list.All(item => string.Equals(item, ProductsClassAcronym, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? NormalizeModule(string? module)
+    {
+        if (string.IsNullOrWhiteSpace(module))
+        {
+            return null;
+        }
+
+        return module.Trim().Replace(" ", string.Empty).Replace("-", string.Empty).Replace("_", string.Empty)
+            .Replace("é", "e", StringComparison.OrdinalIgnoreCase)
+            .ToLowerInvariant();
+    }
+
+    private static string NormalizeFiscalDigits(string? fiscalNumber)
+    {
+        if (string.IsNullOrWhiteSpace(fiscalNumber))
+        {
+            return string.Empty;
+        }
+
+        var chars = fiscalNumber.Where(char.IsLetterOrDigit).ToArray();
+        return new string(chars).ToUpperInvariant();
+    }
+
+    public static bool IsCreditNote(string? acronym)
+        => string.Equals(acronym, "NC", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>FS and FR print on the terminal thermal printer. Accepts an acronym or a number such as "FS A001/1".</summary>
+    public static bool UsesThermalPrinter(string? acronymOrNumber)
+    {
+        var token = FirstToken(acronymOrNumber);
+        return string.Equals(token, "FS", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(token, "FR", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>FS and FR are front-office tickets. A credit note of either follows that paper.</summary>
+    public static bool CreditNoteUsesTicket(string? sourceType) => UsesThermalPrinter(sourceType);
+
+    /// <summary>
+    /// Paper for one print. FS and FR stay on the ticket, including a reprint.
+    /// FT stays on A4. A credit note follows the source: ticket when that FS or FR was issued on the ticket,
+    /// A4 when the source was issued on A4. <paramref name="sourceIssuedOnTicket"/> is the source
+    /// <c>DocumentPrint.IsThermalPrint</c> (null when the source has no print yet — then the source type decides).
+    /// <see cref="DocumentPrintPaper.SecondCopy"/> is the 2.ª via mark and does not change the paper.
+    /// </summary>
+    public static DocumentPrintPaper ChoosePrintPaper(
+        string? documentType,
+        string? sourceType,
+        bool? sourceIssuedOnTicket,
+        bool alreadyPrinted,
+        bool backOfficeOnly)
+    {
+        var ticket = backOfficeOnly == false && UsesTicketPaper(documentType, sourceType, sourceIssuedOnTicket);
+        return new DocumentPrintPaper(ticket, alreadyPrinted);
+    }
+
+    private static bool UsesTicketPaper(string? documentType, string? sourceType, bool? sourceIssuedOnTicket)
+    {
+        if (IsCreditNote(documentType) == false)
+        {
+            return UsesThermalPrinter(documentType);
+        }
+
+        if (CreditNoteUsesTicket(sourceType) == false)
+        {
+            return false;
+        }
+
+        return sourceIssuedOnTicket != false;
+    }
+
+    /// <summary>
+    /// The sale payment prints an FT on A4, and a credit note on A4 when the source was not a ticket.
+    /// FS, FR and other tickets stay on the thermal printer. <paramref name="ticketPaper"/> is the
+    /// result of <see cref="ChoosePrintPaper"/>.
+    /// </summary>
+    public static bool IssuedDocumentUsesA4(string? documentType, bool ticketPaper)
+    {
+        if (ticketPaper)
+        {
+            return false;
+        }
+
+        var token = FirstToken(documentType);
+        return string.Equals(token, "FT", StringComparison.OrdinalIgnoreCase)
+            || IsCreditNote(token);
+    }
+
+    /// <summary>Null when the source has no print yet. True when any stored print used the ticket.</summary>
+    public static bool? SourceIssuedOnTicket(bool hasPrint, bool anyThermal)
+        => hasPrint ? anyThermal : null;
+
+    public readonly record struct DocumentPrintPaper(bool Ticket, bool SecondCopy);
+
+    private static string? FirstToken(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        var token = value.Trim().Split([' ', '\t'], 2, StringSplitOptions.RemoveEmptyEntries)[0];
+        var slash = token.IndexOf('/');
+        return slash > 0 ? token[..slash] : token;
+    }
+
+    /// <summary>Despacho n.º 8632/2014: printed documents do not show negative amounts.</summary>
+    public static decimal CreditNotePaperAmount(decimal value) => Math.Abs(value);
+
+    public static bool RequiresPaymentCondition(string? acronym)
+        => string.IsNullOrWhiteSpace(acronym) == false
+            && new DocumentTypeAnalyzer(acronym).RequiresPaymentCondition();
+
+    /// <summary>
+    /// FrontOffice "Fatura" / paid sale: default to Pronto Pagamento (PP) when the type requires a condition.
+    /// </summary>
+    public static Guid? ResolveImmediatePaymentConditionId(IEnumerable<PosLookupItem> conditions)
+    {
+        var list = conditions as IList<PosLookupItem> ?? conditions.ToList();
+        if (list.Count == 0)
+        {
+            return null;
+        }
+
+        var pronto = list.FirstOrDefault(item =>
+            string.Equals(item.Code, "PP", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(item.Label, "Pronto Pagamento", StringComparison.OrdinalIgnoreCase));
+        return (pronto ?? list[0]).Id;
+    }
+
+    public static bool RequireFullPayment(string? acronym)
+        => string.IsNullOrWhiteSpace(acronym) == false
+            && new DocumentTypeAnalyzer(acronym).RequireFullPayment();
+
+    /// <summary>FS/FR/VD/TRV: show and require payment-method lines (web Novo Documento).</summary>
+    public static bool RequiresPaymentMethods(string? acronym)
+        => string.IsNullOrWhiteSpace(acronym) == false
+            && new DocumentTypeAnalyzer(acronym).UsesPaymentMethodsByAcronym();
 
     public static bool SupportsOptionalTransport(string? acronym)
     {
@@ -508,6 +1073,7 @@ public sealed class PosCopiedLine
         decimal discount,
         Guid vatRateId,
         decimal vatPercentage,
+        bool priceIncludesVat = false,
         string? serialNumber = null,
         string? notes = null,
         Guid? vatExemptionId = null)
@@ -520,6 +1086,7 @@ public sealed class PosCopiedLine
         Discount = discount;
         VatRateId = vatRateId;
         VatPercentage = vatPercentage;
+        PriceIncludesVat = priceIncludesVat;
         SerialNumber = string.IsNullOrWhiteSpace(serialNumber) ? null : serialNumber.Trim();
         Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         VatExemptionId = vatExemptionId;
@@ -540,6 +1107,8 @@ public sealed class PosCopiedLine
     public Guid VatRateId { get; }
 
     public decimal VatPercentage { get; }
+
+    public bool PriceIncludesVat { get; }
 
     public string? SerialNumber { get; }
 
@@ -631,13 +1200,15 @@ public sealed class PosDocumentService : IPosDocumentService
 
     public async Task<PosDocumentResult> IssueSimplifiedInvoiceAsync(
         Guid customerId,
-        string paymentToken,
+        string? paymentToken,
         decimal discountPercent,
         decimal? amountDelivered,
         string? notes,
         IReadOnlyList<PosSaleLine> lines,
         string documentType = "FS",
         bool createMissingSeries = false,
+        string? invoiceFaceFiscalNumber = null,
+        IReadOnlyList<PosDocumentPaymentMethod>? paymentMethods = null,
         CancellationToken cancellationToken = default)
     {
         if (_license.DocumentsEnabled == false)
@@ -652,30 +1223,60 @@ public sealed class PosDocumentService : IPosDocumentService
 
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var paymentMethod = await database.PaymentMethods
-            .AsNoTracking()
-            .FirstOrDefaultAsync(method => method.IsDeleted == false && method.Token == paymentToken, cancellationToken);
-
-        if (paymentMethod is null)
+        var finalConsumerRefusal = await RefuseFinalConsumerInvoiceAsync(
+            database, documentType, customerId, cancellationToken);
+        if (finalConsumerRefusal is not null)
         {
-            return PosDocumentResult.Fail("Método de pagamento não encontrado.");
+            return PosDocumentResult.Fail(finalConsumerRefusal);
         }
 
-        if (string.Equals(documentType, "FR", StringComparison.OrdinalIgnoreCase))
+        var useMixedPayments = paymentMethods is { Count: > 1 };
+        if (useMixedPayments == false && string.IsNullOrWhiteSpace(paymentToken))
         {
-            var buyer = await database.Customers.AsNoTracking()
-                .Where(item => item.Id == customerId && item.IsDeleted == false)
-                .Select(item => new { item.Id, item.Name, item.FiscalNumber })
-                .FirstOrDefaultAsync(cancellationToken);
-            var named = buyer is not null
-                && buyer.Id != CustomerWellKnownIds.FinalConsumer
-                && string.Equals(buyer.Name, "Consumidor Final", StringComparison.OrdinalIgnoreCase) == false
-                && string.IsNullOrWhiteSpace(buyer.Name) == false
-                && string.IsNullOrWhiteSpace(buyer.FiscalNumber) == false;
-            if (named == false)
+            return PosDocumentResult.Fail("Selecione um Método de Pagamento");
+        }
+
+        PaymentMethod? paymentMethod = null;
+        CreateDocumentPaymentMethodDto[] paymentMethodDtos;
+        if (useMixedPayments)
+        {
+            foreach (var portion in paymentMethods!)
             {
-                return PosDocumentResult.Fail("A fatura-recibo exige um cliente com nome e NIF.");
+                if (portion.PaymentMethodId == Guid.Empty || portion.Amount <= 0)
+                {
+                    return PosDocumentResult.Fail("Indique o método de pagamento e o valor entregue.");
+                }
             }
+
+            var ids = paymentMethods.Select(item => item.PaymentMethodId).Distinct().ToList();
+            var rows = await database.PaymentMethods
+                .AsNoTracking()
+                .Where(method => method.IsDeleted == false && ids.Contains(method.Id))
+                .Select(method => new { method.Id, method.Token })
+                .ToListAsync(cancellationToken);
+            if (rows.Count != ids.Count)
+            {
+                return PosDocumentResult.Fail("Método de pagamento não encontrado.");
+            }
+
+            paymentMethodDtos = paymentMethods
+                .Select(item => new CreateDocumentPaymentMethodDto(item.PaymentMethodId, item.Amount.Round()))
+                .ToArray();
+        }
+        else
+        {
+            paymentMethod = await database.PaymentMethods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    method => method.IsDeleted == false && method.Token == paymentToken,
+                    cancellationToken);
+
+            if (paymentMethod is null)
+            {
+                return PosDocumentResult.Fail("Método de pagamento não encontrado.");
+            }
+
+            paymentMethodDtos = [new CreateDocumentPaymentMethodDto(paymentMethod.Id, 0)];
         }
 
         var seriesResult = await EnsureSeriesAsync(
@@ -689,14 +1290,40 @@ public sealed class PosDocumentService : IPosDocumentService
             return seriesResult;
         }
 
+        var atSeriesRefusal = await RefuseMissingSeriesAtCodeAsync(
+            scope.ServiceProvider,
+            documentType,
+            cancellationToken);
+        if (atSeriesRefusal is not null)
+        {
+            return PosDocumentResult.Fail(Explain(atSeriesRefusal));
+        }
+
         var country = SystemCountry;
         var useAgtRounding = UseAgtRoundingForDocuments();
         var details = lines.Select(line => ToCreateDetail(line, country, useAgtRounding)).ToList();
 
+        Guid? paymentConditionId = null;
+        if (PosDocumentRules.RequiresPaymentCondition(documentType))
+        {
+            var conditions = await database.PaymentConditions
+                .AsNoTracking()
+                .Where(item => item.IsDeleted == false)
+                .OrderBy(item => item.Order)
+                .ThenBy(item => item.Designation)
+                .Select(item => new PosLookupItem(item.Id, item.Designation, item.Acronym))
+                .ToListAsync(cancellationToken);
+            paymentConditionId = PosDocumentRules.ResolveImmediatePaymentConditionId(conditions);
+            if (paymentConditionId is null)
+            {
+                return PosDocumentResult.Fail("A condição de pagamento é obrigatória para este tipo de documento.");
+            }
+        }
+
         var dto = new CreateDocumentDto(
             Type: documentType,
             CustomerId: customerId,
-            PaymentConditionId: null,
+            PaymentConditionId: paymentConditionId,
             CurrencyId: null,
             ParentId: null,
             ShipToAddress: null,
@@ -704,10 +1331,10 @@ public sealed class PosDocumentService : IPosDocumentService
             Discount: discountPercent,
             Customer: null,
             ExchangeRate: 1,
-            TotalDelivery: amountDelivered,
+            TotalDelivery: useMixedPayments ? null : amountDelivered,
             Notes: string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
             Details: details,
-            PaymentMethods: new[] { new CreateDocumentPaymentMethodDto(paymentMethod.Id, 0) },
+            PaymentMethods: paymentMethodDtos,
             IsDraft: false);
 
         var references = new DocumentReferences(
@@ -720,6 +1347,30 @@ public sealed class PosDocumentService : IPosDocumentService
             scope.ServiceProvider.GetRequiredService<IArticleRepository>(),
             scope.ServiceProvider.GetRequiredService<IVatRateRepository>(),
             scope.ServiceProvider.GetRequiredService<IVatExemptionReasonRepository>());
+
+        var buyer = await database.Customers.AsNoTracking()
+            .Where(item => item.Id == customerId && item.IsDeleted == false)
+            .Select(item => new { item.Name, item.FiscalNumber })
+            .FirstOrDefaultAsync(cancellationToken);
+        var buyerIsFinalConsumer = buyer is not null
+            && string.Equals(buyer.Name, "Consumidor Final", StringComparison.OrdinalIgnoreCase);
+
+        var capRefusal = await RefuseSimplifiedInvoiceOutsideCapAsync(
+            scope.ServiceProvider,
+            database,
+            documentType,
+            isDraft: false,
+            customerId,
+            discountPercent,
+            currencyId: null,
+            exchangeRate: 1,
+            details,
+            invoiceFaceFiscalNumber,
+            cancellationToken);
+        if (capRefusal is not null)
+        {
+            return PosDocumentResult.Fail(capRefusal);
+        }
 
         var created = await Document.CreateAsync(
             dto,
@@ -736,10 +1387,67 @@ public sealed class PosDocumentService : IPosDocumentService
         }
 
         var document = created.Value!;
+        if (document.Customer is not null)
+        {
+            var face = PosDocumentRules.ResolveInvoiceFaceFiscalNumber(
+                invoiceFaceFiscalNumber,
+                buyerIsFinalConsumer,
+                buyer?.FiscalNumber);
+            if (string.IsNullOrWhiteSpace(face) == false)
+            {
+                document.Customer.FiscalNumber = face;
+            }
+            else if (buyerIsFinalConsumer)
+            {
+                document.Customer.FiscalNumber = PosDocumentRules.FinalConsumerFiscalNumber;
+            }
+        }
+
+        if (useMixedPayments
+            && document.PaymentMethods is { Count: > 1 })
+        {
+            var mixedError = PosMixedPaymentValidation.ValidatePortions(
+                document.TotalFinal,
+                document.PaymentMethods.Select(item => item.Amount).ToList());
+            if (mixedError is not null)
+            {
+                return PosDocumentResult.Fail(mixedError);
+            }
+        }
+
         await database.Documents.AddAsync(document, cancellationToken);
+        await ApplyDocumentStockAsync(database, document, isDraft: false, cancellationToken);
+        await ApplyLocalFiscalMarksAsync(scope.ServiceProvider, document, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         InvalidateCustomerSearchIfCreated(dto);
         return PosDocumentResult.Ok(document.Id, document.Number);
+    }
+
+    private static async Task<string?> RefuseFinalConsumerInvoiceAsync(
+        LogicPOSDbContext database,
+        string documentType,
+        Guid customerId,
+        CancellationToken cancellationToken)
+    {
+        if (customerId == CustomerWellKnownIds.FinalConsumer)
+        {
+            var byId = PosDocumentRules.RefuseFinalConsumerInvoice(
+                documentType,
+                PosDocumentRules.FinalConsumerName,
+                PosDocumentRules.FinalConsumerFiscalNumber);
+            if (byId is not null)
+            {
+                return byId;
+            }
+        }
+
+        var buyer = await database.Customers.AsNoTracking()
+            .Where(item => item.Id == customerId && item.IsDeleted == false)
+            .Select(item => new { item.Name, item.FiscalNumber })
+            .FirstOrDefaultAsync(cancellationToken);
+        return buyer is null
+            ? null
+            : PosDocumentRules.RefuseFinalConsumerInvoice(documentType, buyer.Name, buyer.FiscalNumber);
     }
 
     private static void InvalidateCustomerSearchIfCreated(CreateDocumentDto dto)
@@ -748,6 +1456,133 @@ public sealed class PosDocumentService : IPosDocumentService
         {
             AppComposition.Services?.GetService<PosCustomerService>()?.InvalidateSearch();
         }
+    }
+
+    /// <summary>
+    /// Persists ATQRCode on local (non-draft) issue when the fiscal plugin returns a QrPayload.
+    /// Public edition uses <see cref="NullFiscalModule"/> and leaves ATQRCode empty.
+    /// </summary>
+    private static async Task ApplyLocalFiscalMarksAsync(
+        IServiceProvider services,
+        Document document,
+        CancellationToken cancellationToken)
+    {
+        if (document.IsDraft)
+        {
+            return;
+        }
+
+        string? issuerFiscalNumber = null;
+        var companyInformation = services.GetService<ICompanyInformationService>();
+        if (companyInformation is not null)
+        {
+            var company = await companyInformation.GetCompanyInformationAsync(cancellationToken);
+            issuerFiscalNumber = company.FiscalNumber;
+        }
+
+        if (string.IsNullOrWhiteSpace(issuerFiscalNumber))
+        {
+            var preferences = services.GetRequiredService<LogicPOSDbContext>();
+            issuerFiscalNumber = await preferences.PreferenceParameters.AsNoTracking()
+                .Where(item => item.Token == "COMPANY_FISCALNUMBER")
+                .Select(item => item.Value)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        var currency = document.Currency?.Acronym;
+        if (currency is null && document.ExchangeRate > 0m && document.ExchangeRate != 1m)
+        {
+            currency = await services.GetRequiredService<ICurrencyRepository>()
+                .GetAcronymAsync(document.CurrencyId, cancellationToken);
+        }
+
+        var fiscalDocument = ToFiscalDocument(document, issuerFiscalNumber, currency);
+        var module = services.GetService<IFiscalModule>();
+        if (string.IsNullOrWhiteSpace(document.ATQRCode))
+        {
+            var mark = FiscalMarks.Read(module, fiscalDocument);
+            if (string.IsNullOrWhiteSpace(mark.QrPayload) == false)
+            {
+                document.ATQRCode = mark.QrPayload;
+            }
+        }
+
+        var system = services.GetService<ISystemInformationService>();
+        if (ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(module, system?.IsPortugal() == true) == false)
+        {
+            return;
+        }
+
+        var atPayload = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, document.ATQRCode);
+        if (PortugalAtFiscalMarks.IsAtPayload(atPayload))
+        {
+            document.ATQRCode = atPayload;
+        }
+    }
+
+    private static FiscalDocument ToFiscalDocument(Document document, string? issuerFiscalNumber, string? currency)
+        => new()
+        {
+            Type = document.Type,
+            Number = document.Number,
+            Hash = document.Hash,
+            Status = document.Status,
+            Atcud = document.ATCUD,
+            QrPayload = document.ATQRCode,
+            WithholdingTaxAmount = document.WithholdingTaxAmount,
+            CurrencyAcronym = currency,
+            ExchangeRate = document.ExchangeRate,
+            TotalNet = document.TotalNet,
+            TotalTax = document.TotalTax,
+            TotalFinal = document.TotalFinal,
+            Date = document.CreatedAt,
+            CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
+            CustomerCountry = document.Customer?.Country,
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(issuerFiscalNumber)
+        };
+
+    private static async Task ApplyDocumentStockAsync(
+        LogicPOSDbContext database,
+        Document document,
+        bool isDraft,
+        CancellationToken cancellationToken)
+    {
+        if (isDraft || document.IsDraft)
+        {
+            return;
+        }
+
+        var stockMode = await ResolveStockModeAsync(database, document.Type, cancellationToken);
+        if (stockMode == ProcessArticleStockMode.None)
+        {
+            return;
+        }
+
+        var details = document.Details ?? [];
+        await LocalDocumentStockProcessor.ApplyOnContextAsync(
+            database,
+            document,
+            details,
+            stockMode,
+            reverse: false,
+            cancellationToken);
+    }
+
+    private static async Task<ProcessArticleStockMode> ResolveStockModeAsync(
+        LogicPOSDbContext database,
+        string documentType,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(documentType))
+        {
+            return ProcessArticleStockMode.None;
+        }
+
+        var mode = await database.DocumentTypes.AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.Acronym == documentType)
+            .Select(item => (ProcessArticleStockMode?)item.StockMode)
+            .FirstOrDefaultAsync(cancellationToken);
+        return mode ?? ProcessArticleStockMode.None;
     }
 
     private static async Task<PosDocumentResult> EnsureSeriesAsync(
@@ -892,6 +1727,97 @@ public sealed class PosDocumentService : IPosDocumentService
         await database.SaveChangesAsync(cancellationToken);
     }
 
+    private async Task<string?> RefuseSimplifiedInvoiceOutsideCapAsync(
+        IServiceProvider services,
+        LogicPOSDbContext database,
+        string documentType,
+        bool isDraft,
+        Guid customerId,
+        decimal discountPercent,
+        Guid? currencyId,
+        decimal? exchangeRate,
+        IReadOnlyList<CreateDocumentDetailDto> details,
+        string? invoiceFaceFiscalNumber,
+        CancellationToken cancellationToken)
+    {
+        if (isDraft || string.Equals(documentType, SimplifiedInvoice, StringComparison.OrdinalIgnoreCase) == false)
+        {
+            return null;
+        }
+
+        if (_systemInformation.IsPortugal() == false)
+        {
+            return null;
+        }
+
+        var marks = await database.PreferenceParameters.AsNoTracking()
+            .Where(item => item.IsDeleted == false
+                && (item.Token == CompanyFiscalMarkTokens.RegimeArtigo53
+                    || item.Token == CompanyFiscalMarkTokens.VendedorAmbulante))
+            .Select(item => new { item.Token, item.Value })
+            .ToListAsync(cancellationToken);
+        var state = CompanyFiscalMarks.Read(marks.Select(item => (item.Token, item.Value)));
+
+        var articleIds = details.Select(item => item.ArticleId).Distinct().ToList();
+        var classes = await database.Articles.AsNoTracking()
+            .Where(article => articleIds.Contains(article.Id))
+            .Select(article => new { article.Id, Acronym = article.Class!.Acronym })
+            .ToListAsync(cancellationToken);
+        var classByArticle = classes.ToDictionary(item => item.Id, item => (string?)item.Acronym);
+        var lineClasses = details.Select(item =>
+            classByArticle.TryGetValue(item.ArticleId, out var acronym) ? acronym : null);
+
+        var cardFiscalNumber = await database.Customers.AsNoTracking()
+            .Where(item => item.Id == customerId && item.IsDeleted == false)
+            .Select(item => item.FiscalNumber)
+            .FirstOrDefaultAsync(cancellationToken);
+        var buyerFiscalNumber = PosDocumentRules.ResolveBuyerFiscalNumberForCap(
+            invoiceFaceFiscalNumber,
+            isFinalConsumer: false,
+            cardFiscalNumber);
+
+        var references = new DocumentReferences(
+            services.GetRequiredService<IDocumentRepository>(),
+            services.GetRequiredService<IPaymentMethodRepository>(),
+            services.GetRequiredService<IDocumentSeriesRepository>(),
+            services.GetRequiredService<ICurrencyRepository>(),
+            services.GetRequiredService<ICustomerRepository>(),
+            services.GetRequiredService<IPaymentConditionRepository>(),
+            services.GetRequiredService<IArticleRepository>(),
+            services.GetRequiredService<IVatRateRepository>(),
+            services.GetRequiredService<IVatExemptionReasonRepository>());
+        var preview = await Document.CreatePreviewAsync(
+            new CreateDocumentPreviewDto(
+                documentType,
+                currencyId,
+                null,
+                null,
+                discountPercent,
+                exchangeRate,
+                null,
+                null,
+                details),
+            references,
+            SystemCountry,
+            cancellationToken);
+        if (preview.IsFailure)
+        {
+            return Explain(preview.Error.Message);
+        }
+
+        var context = new PosDocumentRules.SettledSaleContext(
+            _systemInformation.GetModule(),
+            DocumentMoneyTotal.Canonical(preview.Value!.TotalFinal),
+            false,
+            state.RegimeArtigo53,
+            state.VendedorAmbulante,
+            PosDocumentRules.AllLinesAreProducts(lineClasses),
+            buyerFiscalNumber);
+        return PosDocumentRules.CanIssueSimplifiedInvoice(context)
+            ? null
+            : "A fatura simplificada não cabe neste total para o modo e o cliente indicados.";
+    }
+
     private static string Explain(string message)
     {
         if (message.Contains("não foi comunicada", StringComparison.OrdinalIgnoreCase))
@@ -915,7 +1841,7 @@ public sealed class PosDocumentService : IPosDocumentService
             .ToListAsync(cancellationToken);
 
         return documents
-            .Select(document => $"{document.Number}    {document.CreatedAt:dd/MM/yyyy HH:mm}    {document.TotalFinal:C}")
+            .Select(document => $"{document.Number}    {UiDateTimeFormat.FormatShortDateTime(document.CreatedAt)}    {document.TotalFinal:C}")
             .ToList();
     }
 
@@ -949,13 +1875,13 @@ public sealed class PosDocumentService : IPosDocumentService
         Guid? customerId = null,
         string? documentType = null)
     {
-        var from = start.Date;
-        var to = end.Date.AddDays(1);
+        var from = start;
+        var to = end < start ? start : end;
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var query = database.Documents
             .AsNoTracking()
-            .Where(document => document.IsDeleted == false && document.CreatedAt >= from && document.CreatedAt < to);
+            .Where(document => document.IsDeleted == false && document.CreatedAt >= from && document.CreatedAt <= to);
         if (customerId is Guid customer && customer != Guid.Empty)
         {
             query = query.Where(document => document.CustomerId == customer);
@@ -967,27 +1893,17 @@ public sealed class PosDocumentService : IPosDocumentService
             query = query.Where(document => document.Type == type);
         }
 
-        if (string.IsNullOrWhiteSpace(search) == false)
-        {
-            var term = search.Trim();
-            query = query.Where(document =>
-                document.Number.Contains(term)
-                || document.Customer.Name.Contains(term)
-                || document.Customer.FiscalNumber.Contains(term));
-        }
-
-        var total = await query.CountAsync(cancellationToken);
         var size = Math.Clamp(pageSize, 1, 100);
         var current = Math.Max(1, page);
-        var documents = await query
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var projected = query
             .OrderByDescending(document => document.CreatedAt)
-            .Skip((current - 1) * size)
-            .Take(size)
             .Select(document => new
             {
                 document.Id,
                 document.CreatedAt,
                 document.Number,
+                document.Type,
                 document.Status,
                 document.IsDraft,
                 document.TotalFinal,
@@ -995,8 +1911,33 @@ public sealed class PosDocumentService : IPosDocumentService
                 document.ParentId,
                 EntityName = document.Customer.Name,
                 TaxId = document.Customer.FiscalNumber
-            })
-            .ToListAsync(cancellationToken);
+            });
+        // Accent folding is not available in SQL Contains; filter after materialization when searching.
+        List<(Guid Id, DateTime CreatedAt, string Number, string Type, string Status, bool IsDraft, decimal TotalFinal, bool Paid, Guid? ParentId, string EntityName, string TaxId)> documents;
+        int total;
+        if (term is null)
+        {
+            total = await query.CountAsync(cancellationToken);
+            documents = (await projected
+                .Skip((current - 1) * size)
+                .Take(size)
+                .ToListAsync(cancellationToken))
+                .Select(document => (document.Id, document.CreatedAt, document.Number, document.Type, document.Status, document.IsDraft, document.TotalFinal, document.Paid, document.ParentId, document.EntityName, document.TaxId))
+                .ToList();
+        }
+        else
+        {
+            var all = await projected.ToListAsync(cancellationToken);
+            var matched = all
+                .Where(document => TextSearch.ContainsAny(term, document.Number, document.EntityName, document.TaxId))
+                .Select(document => (document.Id, document.CreatedAt, document.Number, document.Type, document.Status, document.IsDraft, document.TotalFinal, document.Paid, document.ParentId, document.EntityName, document.TaxId))
+                .ToList();
+            total = matched.Count;
+            documents = matched
+                .Skip((current - 1) * size)
+                .Take(size)
+                .ToList();
+        }
 
         var parentIds = documents.Where(document => document.ParentId != null).Select(document => document.ParentId!.Value).Distinct().ToList();
         var parentNumbers = parentIds.Count == 0
@@ -1009,7 +1950,8 @@ public sealed class PosDocumentService : IPosDocumentService
 
         var rows = documents.Select(document =>
         {
-            var paid = document.Paid ? document.TotalFinal : 0m;
+            var finalMoney = DocumentMoneyTotal.Canonical(document.TotalFinal);
+            var paid = document.Paid ? finalMoney : 0m;
             var associated = document.ParentId is Guid parentId && parentNumbers.TryGetValue(parentId, out var number)
                 ? number
                 : string.Empty;
@@ -1018,12 +1960,15 @@ public sealed class PosDocumentService : IPosDocumentService
                 Id = document.Id,
                 DocumentDate = document.CreatedAt,
                 Number = document.Number,
+                Type = document.Type,
+                StatusCode = document.Status,
+                IsDraft = document.IsDraft,
                 Status = DescribeStatus(document.IsDraft, document.Status),
                 EntityName = document.EntityName,
                 TaxId = document.TaxId,
-                FinalTotal = document.TotalFinal,
+                FinalTotal = finalMoney,
                 PaidAmount = paid,
-                DebitAmount = document.TotalFinal - paid,
+                DebitAmount = finalMoney - paid,
                 AssociatedDocuments = associated
             };
         }).ToList();
@@ -1081,12 +2026,28 @@ public sealed class PosDocumentService : IPosDocumentService
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        return await database.PaymentConditions
+        var rows = await database.PaymentConditions
             .AsNoTracking()
             .Where(item => item.IsDeleted == false)
             .OrderBy(item => item.Order)
             .ThenBy(item => item.Designation)
-            .Select(item => new PosLookupItem(item.Id, item.Designation, item.Acronym))
+            .Select(item => new { item.Id, item.Designation, item.Acronym })
+            .ToListAsync(cancellationToken);
+        return rows
+            .Select(item => new PosLookupItem(item.Id, PaymentConditionLabels.Display(item.Designation), item.Acronym))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<PosLookupItem>> ListPaymentMethodsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        return await database.PaymentMethods
+            .AsNoTracking()
+            .Where(item => item.IsDeleted == false)
+            .OrderBy(item => item.Order)
+            .ThenBy(item => item.Designation)
+            .Select(item => new PosLookupItem(item.Id, item.Designation, item.Token ?? item.Acronym))
             .ToListAsync(cancellationToken);
     }
 
@@ -1161,9 +2122,56 @@ public sealed class PosDocumentService : IPosDocumentService
             return null;
         }
 
+        var hasReceipt = false;
+        var hasCreditNote = false;
+        if (InvoiceCancellationGuard.IsSalesInvoiceFamily(document.Type))
+        {
+            hasReceipt = await database.Payments
+                .AnyAsync(
+                    payment => payment.DocumentId == document.Id
+                        && payment.Receipt != null
+                        && payment.Receipt.IsDeleted == false
+                        && payment.Receipt.Status == "N",
+                    cancellationToken);
+            hasCreditNote = await database.Documents
+                .AnyAsync(
+                    item => item.IsDeleted == false
+                        && item.Type == "NC"
+                        && item.Status == "N"
+                        && item.ParentId == document.Id,
+                    cancellationToken);
+        }
+
+        var refusal = InvoiceCancellationGuard.Validate(
+            document.Type,
+            document.Status,
+            document.IsDraft,
+            hasReceipt,
+            hasCreditNote,
+            reason);
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
         document.Status = "A";
-        document.StatusReason = string.IsNullOrWhiteSpace(reason) ? "Anulação" : reason.Trim();
+        document.StatusReason = reason.Trim();
         document.StatusDate = DateTime.Now.ToString("yyyy-MM-dd");
+        var stockMode = await ResolveStockModeAsync(database, document.Type, cancellationToken);
+        if (stockMode != ProcessArticleStockMode.None)
+        {
+            var details = await database.DocumentDetails
+                .Where(item => item.DocumentId == document.Id && item.IsDeleted == false)
+                .ToListAsync(cancellationToken);
+            await LocalDocumentStockProcessor.ApplyOnContextAsync(
+                database,
+                document,
+                details,
+                stockMode,
+                reverse: true,
+                cancellationToken);
+        }
+
         await database.SaveChangesAsync(cancellationToken);
         var fiscal = scope.ServiceProvider.GetService<IFiscalModule>();
         if (fiscal is { IsAvailable: true })
@@ -1228,6 +2236,11 @@ public sealed class PosDocumentService : IPosDocumentService
         CancellationToken cancellationToken = default)
     {
         _ = sendReceipts;
+        if (documentIds.Count == 0)
+        {
+            return "Selecione um documento para enviar.";
+        }
+
         await using var scope = _scopes.CreateAsyncScope();
         var configuration = scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
         var host = configuration["LogicPOS:Mail:Host"];
@@ -1256,7 +2269,18 @@ public sealed class PosDocumentService : IPosDocumentService
                 return "Não foi possível criar o PDF do documento.";
             }
 
-            message.Attachments.Add(new Attachment(path));
+            var fileName = Path.GetFileName(path);
+            var attachment = new Attachment(path, MediaTypeNames.Application.Pdf)
+            {
+                Name = fileName
+            };
+            if (attachment.ContentDisposition is { } disposition)
+            {
+                disposition.FileName = fileName;
+                disposition.DispositionType = DispositionTypeNames.Attachment;
+            }
+
+            message.Attachments.Add(attachment);
         }
 
         using var client = new SmtpClient(host, port);
@@ -1342,15 +2366,27 @@ public sealed class PosDocumentService : IPosDocumentService
         return new PosLookupItem(id, label, code);
     }
 
-    public async Task<IReadOnlyList<PosLookupItem>> ListSourceDocumentsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<PosLookupItem>> ListSourceDocumentsAsync(
+        string? search = null,
+        CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var documents = await database.Documents
+        // GTK source picker: hide cancelled (A) and invoiced (F) documents.
+        var query = database.Documents
             .AsNoTracking()
-            .Where(item => item.IsDeleted == false && item.IsDraft == false)
+            .Where(item => item.IsDeleted == false
+                && item.IsDraft == false
+                && item.Status != "A"
+                && item.Status != "F");
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        if (term is "—" or "-")
+        {
+            term = null;
+        }
+
+        var projected = query
             .OrderByDescending(item => item.CreatedAt)
-            .Take(250)
             .Select(item => new
             {
                 item.Id,
@@ -1359,8 +2395,43 @@ public sealed class PosDocumentService : IPosDocumentService
                 CustomerName = item.Customer.Name,
                 FiscalNumber = item.Customer.FiscalNumber,
                 item.CreatedAt
-            })
-            .ToListAsync(cancellationToken);
+            });
+
+        // Empty picker: recent window. Typed search: find beyond that window (same fields as Documentos).
+        List<(Guid Id, string Type, string Number, string CustomerName, string FiscalNumber, DateTime CreatedAt)> documents;
+        if (term is null)
+        {
+            documents = (await projected.Take(250).ToListAsync(cancellationToken))
+                .Select(item => (item.Id, item.Type, item.Number, item.CustomerName, item.FiscalNumber, item.CreatedAt))
+                .ToList();
+        }
+        else
+        {
+            var narrowed = await projected
+                .Where(item =>
+                    item.Number.Contains(term)
+                    || item.CustomerName.Contains(term)
+                    || item.FiscalNumber.Contains(term))
+                .Take(500)
+                .ToListAsync(cancellationToken);
+            var matched = narrowed
+                .Where(item => TextSearch.ContainsAny(term, item.Number, item.CustomerName, item.FiscalNumber))
+                .Select(item => (item.Id, item.Type, item.Number, item.CustomerName, item.FiscalNumber, item.CreatedAt))
+                .ToList();
+            if (matched.Count == 0)
+            {
+                // Accent-folded name match is not expressible in SQL Contains; scan a wider recent set.
+                var recent = await projected.Take(2000).ToListAsync(cancellationToken);
+                matched = recent
+                    .Where(item => TextSearch.ContainsAny(term, item.Number, item.CustomerName, item.FiscalNumber))
+                    .Select(item => (item.Id, item.Type, item.Number, item.CustomerName, item.FiscalNumber, item.CreatedAt))
+                    .Take(100)
+                    .ToList();
+            }
+
+            documents = matched.Take(100).ToList();
+        }
+
         return documents
             .Select(item => PosLookupItem.ForDocument(
                 item.Id,
@@ -1456,7 +2527,8 @@ public sealed class PosDocumentService : IPosDocumentService
                 item.SerialNumber,
                 item.Notes,
                 item.VatExemptionCode,
-                item.VatExemptionReason
+                item.VatExemptionReason,
+                PriceIncludesVat = item.Article != null && item.Article.PriceWithVat
             })
             .ToListAsync(cancellationToken);
         var exemptionLookup = await database.VatExemptionReasons
@@ -1493,6 +2565,7 @@ public sealed class PosDocumentService : IPosDocumentService
                     item.Discount,
                     item.VatRateId,
                     item.VatPercentage,
+                    item.PriceIncludesVat,
                     item.SerialNumber,
                     item.Notes,
                     PosDocumentRules.MatchVatExemptionId(exemptions, item.VatExemptionCode, item.VatExemptionReason)))
@@ -1560,6 +2633,7 @@ public sealed class PosDocumentService : IPosDocumentService
         Guid customerId,
         IReadOnlyList<PosSaleLine> lines,
         PosDocumentHeader? header = null,
+        bool createMissingSeries = false,
         CancellationToken cancellationToken = default)
     {
         if (_license.DocumentsEnabled == false)
@@ -1572,26 +2646,74 @@ public sealed class PosDocumentService : IPosDocumentService
             return PosDocumentResult.Fail("O documento não tem artigos.");
         }
 
-        await using var scope = _scopes.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var isDraft = header?.IsDraft == true;
-        var paymentToken = string.IsNullOrWhiteSpace(header?.PaymentToken) ? "MONEY" : header.PaymentToken;
-        var paymentMethod = await database.PaymentMethods
-            .AsNoTracking()
-            .FirstOrDefaultAsync(method => method.IsDeleted == false && (method.Token == paymentToken || method.Acronym == paymentToken), cancellationToken);
-        // Drafts only need a payment method row for FK shape; fall back to any active method.
-        if (paymentMethod is null && isDraft)
+        // Preview of a credit note is a PDF only. Issuing (IsDraft false, PreviewOnly false) still persists
+        // the note, which is what reserves the source document quantity. Other types keep this method.
+        if (header?.PreviewOnly == true && PosDocumentRules.IsCreditNote(documentType))
         {
-            paymentMethod = await database.PaymentMethods
-                .AsNoTracking()
-                .Where(method => method.IsDeleted == false)
-                .OrderBy(method => method.Order)
-                .FirstOrDefaultAsync(cancellationToken);
+            return PosDocumentResult.Ok(Guid.Empty, "preview");
         }
 
-        if (paymentMethod is null)
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var finalConsumerRefusal = await RefuseFinalConsumerInvoiceAsync(
+            database, documentType, customerId, cancellationToken);
+        if (finalConsumerRefusal is not null)
         {
-            return PosDocumentResult.Fail("Método de pagamento não encontrado.");
+            return PosDocumentResult.Fail(finalConsumerRefusal);
+        }
+
+        var seriesResult = await EnsureSeriesAsync(
+            scope.ServiceProvider,
+            database,
+            documentType,
+            createMissingSeries,
+            cancellationToken);
+        if (seriesResult.Succeeded == false)
+        {
+            return seriesResult;
+        }
+        var isDraft = header?.IsDraft == true;
+        var typeRules = new DocumentTypeAnalyzer(documentType);
+        // FT/orçamento/etc.: sem liquidação no emit — não forçar NU/MONEY. FS/FR exigem método.
+        var paymentMethods = Array.Empty<CreateDocumentPaymentMethodDto>();
+        if (header?.PaymentMethods is { Count: > 0 })
+        {
+            paymentMethods = header.PaymentMethods
+                .Where(item => item.PaymentMethodId != Guid.Empty && item.Amount > 0)
+                .Select(item => new CreateDocumentPaymentMethodDto(item.PaymentMethodId, item.Amount))
+                .ToArray();
+            if (paymentMethods.Length == 0
+                && (typeRules.RequireFullPayment() || typeRules.UsesPaymentMethodsByAcronym()))
+            {
+                return PosDocumentResult.Fail("Indique o método de pagamento e o valor entregue.");
+            }
+        }
+        else if (typeRules.RequireFullPayment()
+            || typeRules.UsesPaymentMethodsByAcronym()
+            || string.IsNullOrWhiteSpace(header?.PaymentToken) == false)
+        {
+            var paymentToken = string.IsNullOrWhiteSpace(header?.PaymentToken) ? "MONEY" : header!.PaymentToken!;
+            var paymentMethod = await database.PaymentMethods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    method => method.IsDeleted == false
+                        && (method.Token == paymentToken || method.Acronym == paymentToken),
+                    cancellationToken);
+            if (paymentMethod is null && isDraft)
+            {
+                paymentMethod = await database.PaymentMethods
+                    .AsNoTracking()
+                    .Where(method => method.IsDeleted == false)
+                    .OrderBy(method => method.Order)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            if (paymentMethod is null)
+            {
+                return PosDocumentResult.Fail("Método de pagamento não encontrado.");
+            }
+
+            paymentMethods = [new CreateDocumentPaymentMethodDto(paymentMethod.Id, 0)];
         }
 
         var currencyId = header?.CurrencyId is Guid selectedCurrency && selectedCurrency != Guid.Empty
@@ -1614,6 +2736,20 @@ public sealed class PosDocumentService : IPosDocumentService
         var details = lines.Select(line => ToCreateDetail(line, country, useAgtRounding)).ToList();
         var postalRules = await ListCountryPostalRulesAsync(cancellationToken);
 
+        if (_systemInformation.IsPortugal() && typeRules.IsWayBill())
+        {
+            var obligation = await TransportGuideCirculationGate.ReadObligationMarkedAsync(database, cancellationToken);
+            var offlineRefusal = TransportGuideCirculationRules.IssueRefusalWhenOffline(
+                obligation,
+                documentType,
+                isDraft,
+                DatabaseStartup.UsesCloud());
+            if (offlineRefusal is not null)
+            {
+                return PosDocumentResult.Fail(offlineRefusal);
+            }
+        }
+
         var dto = new CreateDocumentDto(
             Type: documentType,
             CustomerId: customerId,
@@ -1622,13 +2758,13 @@ public sealed class PosDocumentService : IPosDocumentService
             ParentId: header?.ParentDocumentId is Guid parent && parent != Guid.Empty ? parent : null,
             ShipToAddress: header?.ShipTo is null ? null : PosDocumentRules.ToAddress(header.ShipTo, postalRules),
             ShipFromAddress: header?.ShipFrom is null ? null : PosDocumentRules.ToAddress(header.ShipFrom, postalRules),
-            Discount: 0,
+            Discount: header?.DiscountPercent ?? 0,
             Customer: null,
             ExchangeRate: exchangeRate,
             TotalDelivery: null,
             Notes: string.IsNullOrWhiteSpace(header?.Notes) ? null : header!.Notes.Trim(),
             Details: details,
-            PaymentMethods: new[] { new CreateDocumentPaymentMethodDto(paymentMethod.Id, 0) },
+            PaymentMethods: paymentMethods,
             IsDraft: isDraft);
 
         var references = new DocumentReferences(
@@ -1641,6 +2777,35 @@ public sealed class PosDocumentService : IPosDocumentService
             scope.ServiceProvider.GetRequiredService<IArticleRepository>(),
             scope.ServiceProvider.GetRequiredService<IVatRateRepository>(),
             scope.ServiceProvider.GetRequiredService<IVatExemptionReasonRepository>());
+
+        if (isDraft == false)
+        {
+            var atSeriesRefusal = await RefuseMissingSeriesAtCodeAsync(
+                scope.ServiceProvider,
+                documentType,
+                cancellationToken);
+            if (atSeriesRefusal is not null)
+            {
+                return PosDocumentResult.Fail(Explain(atSeriesRefusal));
+            }
+        }
+
+        var capRefusal = await RefuseSimplifiedInvoiceOutsideCapAsync(
+            scope.ServiceProvider,
+            database,
+            documentType,
+            isDraft,
+            customerId,
+            header?.DiscountPercent ?? 0,
+            currencyId,
+            exchangeRate,
+            details,
+            invoiceFaceFiscalNumber: null,
+            cancellationToken);
+        if (capRefusal is not null)
+        {
+            return PosDocumentResult.Fail(capRefusal);
+        }
 
         var created = await Document.CreateAsync(
             dto,
@@ -1657,6 +2822,8 @@ public sealed class PosDocumentService : IPosDocumentService
 
         var document = created.Value!;
         await database.Documents.AddAsync(document, cancellationToken);
+        await ApplyDocumentStockAsync(database, document, isDraft, cancellationToken);
+        await ApplyLocalFiscalMarksAsync(scope.ServiceProvider, document, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         InvalidateCustomerSearchIfCreated(dto);
         return PosDocumentResult.Ok(document.Id, document.Number);
@@ -1667,6 +2834,65 @@ public sealed class PosDocumentService : IPosDocumentService
         _ = documentId;
         _ = cancellationToken;
         return Task.FromResult(PosAtSendResult.Fail("A comunicação à AT só está disponível com o posto em modo cloud."));
+    }
+
+    public async Task<string?> TryGetTransportCirculationRefusalAsync(
+        Guid documentId,
+        CancellationToken cancellationToken = default)
+    {
+        if (documentId == Guid.Empty || _systemInformation.IsPortugal() == false)
+        {
+            return null;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        return await TransportGuideCirculationGate.GetCirculationRefusalAsync(
+            database,
+            documentId,
+            DatabaseStartup.UsesCloud(),
+            cancellationToken);
+    }
+
+    public async Task<bool> UsesTicketPaperAsync(Guid documentId, CancellationToken cancellationToken = default)
+    {
+        if (documentId == Guid.Empty)
+        {
+            return false;
+        }
+
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var header = await database.Documents
+            .AsNoTracking()
+            .Where(item => item.Id == documentId)
+            .Select(item => new { item.Type, item.ParentId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (header is null)
+        {
+            return false;
+        }
+
+        string? sourceType = null;
+        bool? sourceIssuedOnTicket = null;
+        if (PosDocumentRules.IsCreditNote(header.Type) && header.ParentId is Guid parentId && parentId != Guid.Empty)
+        {
+            sourceType = await database.Documents
+                .AsNoTracking()
+                .Where(item => item.Id == parentId)
+                .Select(item => item.Type)
+                .FirstOrDefaultAsync(cancellationToken);
+            sourceIssuedOnTicket = await SourceIssuedOnTicketAsync(database, parentId, cancellationToken);
+        }
+
+        var backOfficeOnly = scope.ServiceProvider.GetService<IOperationMode>() is { } mode
+            && await mode.IsBackOfficeOnlyAsync(cancellationToken);
+        return PosDocumentRules.ChoosePrintPaper(
+            header.Type,
+            sourceType,
+            sourceIssuedOnTicket,
+            alreadyPrinted: false,
+            backOfficeOnly).Ticket;
     }
 
     public async Task<string?> CreateA4FileAsync(Guid documentId, CancellationToken cancellationToken = default)
@@ -1687,6 +2913,7 @@ public sealed class PosDocumentService : IPosDocumentService
                 Customer = doc.Customer,
                 CustomerId = doc.CustomerId,
                 Currency = doc.Currency!.Acronym,
+                ExchangeRate = doc.ExchangeRate,
                 Hash = doc.Hash,
                 Discount = doc.Discount,
                 TotalDiscount = doc.TotalDiscount,
@@ -1739,11 +2966,14 @@ public sealed class PosDocumentService : IPosDocumentService
             .Select(customer => customer.Order)
             .FirstOrDefaultAsync(cancellationToken);
         document.Details = document.Details.OrderBy(detail => detail.CreatedAt).ToList();
-        document.RelatedDocuments = new List<string>();
+        var parent = await ReadParentDocumentAsync(database, documentId, cancellationToken);
+        document.RelatedDocuments = parent is { } source ? [source.Number] : [];
 
         var country = SystemCountry;
+        var fiscalWithholding = document.WithholdingTaxAmount;
         document.WithholdingTaxAmount = DocumentLineCalculator.EffectiveServiceWithholding(
             country, document.WithholdingTaxAmount);
+        UseCreditNotePaperAmounts(document);
         var data = new LogicPOS.Application.Features.Finance.Documents.PdfGeneration.DocumentPdfData
         {
             Company = await ReadCompanyAsync(database, cancellationToken),
@@ -1752,47 +2982,159 @@ public sealed class PosDocumentService : IPosDocumentService
             Document = document,
             SoftwareVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"
         };
-        var mark = FiscalMarks.Read(scope.ServiceProvider.GetService<IFiscalModule>(), new FiscalDocument
+        var storedAtQr = document.AtQRCode;
+        var fiscalModule = scope.ServiceProvider.GetService<IFiscalModule>();
+        var fiscalDocument = new FiscalDocument
         {
             Type = document.Type,
             Number = document.Number,
             Hash = document.Hash,
-            QrPayload = document.AtQRCode,
+            QrPayload = storedAtQr,
+            WithholdingTaxAmount = fiscalWithholding,
+            CurrencyAcronym = document.Currency,
+            ExchangeRate = document.ExchangeRate,
+            Status = document.Status,
+            Atcud = document.Atcud,
             TotalNet = document.TotalNet,
             TotalTax = document.TotalTax,
             TotalFinal = document.TotalFinal,
             Date = document.CreatedAt,
-            CustomerFiscalNumber = document.Customer?.FiscalNumber,
+            CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
+            CustomerCountry = document.Customer?.Country,
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(data.Company.FiscalNumber),
             CountryCode = data.Company.CountryCode2
-        });
-        if (string.IsNullOrWhiteSpace(mark.CodeLine) == false)
+        };
+        FiscalQrOnPrint.ResolveForPrint(
+            storedAtQr,
+            fiscalModule,
+            fiscalDocument,
+            out var fiscalCodeLine,
+            out var atQrForPrint);
+        var portugalCertified = ThermalFiscalPrintRules.IsPortugalCertifiedFiscalEdition(
+            fiscalModule,
+            _systemInformation.IsPortugal());
+        fiscalCodeLine = PortugalAtFiscalMarks.CertificationLine(fiscalCodeLine, document.Hash, portugalCertified);
+        if (portugalCertified && PortugalAtFiscalMarks.IsAtPayload(atQrForPrint) == false)
         {
-            document.FiscalCodeLine = mark.CodeLine;
+            var rebuilt = PortugalAtFiscalMarks.PayloadOrPlugin(fiscalDocument, atQrForPrint);
+            if (PortugalAtFiscalMarks.IsAtPayload(rebuilt))
+            {
+                atQrForPrint = rebuilt;
+            }
         }
 
-        if (string.IsNullOrWhiteSpace(mark.QrPayload) == false)
+        if (string.IsNullOrWhiteSpace(fiscalCodeLine) == false)
         {
-            document.AtQRCode = mark.QrPayload;
+            document.FiscalCodeLine = fiscalCodeLine;
+        }
+
+        if (string.IsNullOrWhiteSpace(atQrForPrint) == false)
+        {
+            document.AtQRCode = atQrForPrint;
         }
 
         document.Atcud = AtcudFormat.OrFallback(document.Atcud, document.AtDocCodeId, document.Number);
 
         var wasPrinted = await database.DocumentPrints.AsNoTracking()
             .AnyAsync(item => item.IsDeleted == false && item.DocumentId == documentId, cancellationToken);
-        var thermalPrinted = await database.DocumentPrints.AsNoTracking()
-            .AnyAsync(item => item.IsDeleted == false && item.DocumentId == documentId && item.IsThermalPrint, cancellationToken);
-        // FO talões (FS/FR) always; other invoice types only when already printed thermally.
-        var useTicketLayout = document.Type is "FS" or "FR" || thermalPrinted;
+        var backOfficeOnly = scope.ServiceProvider.GetService<IOperationMode>() is { } mode
+            && await mode.IsBackOfficeOnlyAsync(cancellationToken);
+        bool? sourceIssuedOnTicket = null;
+        if (PosDocumentRules.IsCreditNote(document.Type) && parent is { } origin)
+        {
+            sourceIssuedOnTicket = await SourceIssuedOnTicketAsync(database, origin.Id, cancellationToken);
+        }
+
+        var paper = PosDocumentRules.ChoosePrintPaper(
+            document.Type,
+            parent?.Type,
+            sourceIssuedOnTicket,
+            wasPrinted,
+            backOfficeOnly);
         // Portuguese rules: after the original was delivered, further copies are 2ª via.
-        var isSecondCopy = wasPrinted;
+        var creditPair = PosDocumentRules.IsCreditNote(document.Type) && wasPrinted == false;
 
         var safeNumber = string.Concat(document.Number.Select(character => Path.GetInvalidFileNameChars().Contains(character) ? '_' : character));
         var path = Path.Combine(Path.GetTempPath(), $"logicpos-{safeNumber}.pdf");
-        var bytes = useTicketLayout
-            ? ThermalTicketPdf.Render(data, isSecondCopy)
-            : A4DocumentPdf.Render(data, isSecondCopy);
+        var bytes = paper.Ticket
+            ? (creditPair ? ThermalTicketPdf.RenderWithHouseCopy(data) : ThermalTicketPdf.Render(data, paper.SecondCopy))
+            : (creditPair ? A4DocumentPdf.RenderWithHouseCopy(data) : A4DocumentPdf.Render(data, paper.SecondCopy));
         await File.WriteAllBytesAsync(path, bytes, cancellationToken);
         return path;
+    }
+
+    private static async Task<(Guid Id, string Type, string Number)?> ReadParentDocumentAsync(
+        LogicPOSDbContext database,
+        Guid documentId,
+        CancellationToken cancellationToken)
+    {
+        var parentId = await database.Documents
+            .AsNoTracking()
+            .Where(item => item.Id == documentId)
+            .Select(item => item.ParentId)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (parentId is not Guid id || id == Guid.Empty)
+        {
+            return null;
+        }
+
+        var parent = await database.Documents
+            .AsNoTracking()
+            .Where(item => item.Id == id)
+            .Select(item => new { item.Id, item.Type, item.Number })
+            .FirstOrDefaultAsync(cancellationToken);
+        return parent is null ? null : (parent.Id, parent.Type, parent.Number);
+    }
+
+    /// <summary>Null when the source has no print. True when any source print was the ticket.</summary>
+    private static async Task<bool?> SourceIssuedOnTicketAsync(
+        LogicPOSDbContext database,
+        Guid parentId,
+        CancellationToken cancellationToken)
+    {
+        var flags = await database.DocumentPrints
+            .AsNoTracking()
+            .Where(item => item.IsDeleted == false && item.DocumentId == parentId)
+            .Select(item => item.IsThermalPrint)
+            .ToListAsync(cancellationToken);
+        if (flags.Count == 0)
+        {
+            return null;
+        }
+
+        return flags.Any(flag => flag);
+    }
+
+    private static void UseCreditNotePaperAmounts(PdfDocument document)
+    {
+        if (PosDocumentRules.IsCreditNote(document.Type) == false)
+        {
+            return;
+        }
+
+        document.TotalDiscount = PosDocumentRules.CreditNotePaperAmount(document.TotalDiscount);
+        document.TotalNet = PosDocumentRules.CreditNotePaperAmount(document.TotalNet);
+        document.TotalTax = PosDocumentRules.CreditNotePaperAmount(document.TotalTax);
+        document.TotalFinal = PosDocumentRules.CreditNotePaperAmount(document.TotalFinal);
+        document.WithholdingTaxAmount = PosDocumentRules.CreditNotePaperAmount(document.WithholdingTaxAmount);
+        foreach (var detail in document.Details)
+        {
+            detail.Quantity = PosDocumentRules.CreditNotePaperAmount(detail.Quantity);
+            detail.Price = PosDocumentRules.CreditNotePaperAmount(detail.Price);
+            detail.TotalNet = PosDocumentRules.CreditNotePaperAmount(detail.TotalNet);
+            detail.TotalTax = PosDocumentRules.CreditNotePaperAmount(detail.TotalTax);
+            detail.TotalFinal = PosDocumentRules.CreditNotePaperAmount(detail.TotalFinal);
+        }
+
+        if (document.PaymentMethods is null)
+        {
+            return;
+        }
+
+        foreach (var method in document.PaymentMethods)
+        {
+            method.Amount = PosDocumentRules.CreditNotePaperAmount(method.Amount);
+        }
     }
 
     public async Task<string?> CreateReceiptFileAsync(Guid receiptId, CancellationToken cancellationToken = default)
@@ -1978,6 +3320,22 @@ public sealed class PosDocumentService : IPosDocumentService
             TicketFinalLine2 = Value("TICKET_FOOTER_LINE2"),
             CurrencyCode = Value("SYSTEM_CURRENCY")
         };
+    }
+
+    private async Task<string?> RefuseMissingSeriesAtCodeAsync(
+        IServiceProvider services,
+        string documentType,
+        CancellationToken cancellationToken)
+    {
+        var fiscal = services.GetService<IFiscalModule>();
+        var fiscalAvailable = fiscal?.IsAvailable == true;
+        var series = await services.GetRequiredService<IDocumentSeriesRepository>()
+            .GetActiveSeriesByDocumentTypeForDocumentCreationAsync(documentType, null, cancellationToken);
+        return FiscalSeriesAtRules.RefusalMessageIfMissing(
+            documentType,
+            series?.ATDocCodeValidationSeries,
+            SystemCountry,
+            fiscalAvailable);
     }
 
     private FiscalCountry SystemCountry => _systemInformation.Country;

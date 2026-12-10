@@ -1,7 +1,14 @@
-﻿using System.Globalization;
+﻿using LogicPOS.Application.Features.Company;
+using LogicPOS.Application.Features.Finance.Documents;
 using LogicPOS.Application.Features.System;
+using LogicPOS.Core;
+using LogicPOS.Core.Fiscal;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Entities.Finance.Calculations;
+using LogicPOS.Domain.Enums;
+using LogicPOS.Domain.Repositories;
+using LogicPOS.Domain.Services;
+using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities.Finance.Documents.Receipts.Settlement;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
@@ -24,8 +31,9 @@ public sealed class LocalReceiptEmission : IReceiptEmission
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var from = start.Date;
-        var to = end.Date.AddDays(1);
+        var from = start;
+        var to = end < start ? start : end;
+        // Document.Customer is a complex/owned type (not a navigation) — do not Include it.
         var query = database.Documents.AsNoTracking()
             .Include(document => document.Currency)
             .Where(document => document.IsDeleted == false
@@ -34,29 +42,44 @@ public sealed class LocalReceiptEmission : IReceiptEmission
                 && document.Status == "N"
                 && (document.Type == "FT" || document.Type == "ND" || document.Type == "NC")
                 && document.CreatedAt >= from
-                && document.CreatedAt < to);
+                && document.CreatedAt <= to);
         if (customerId is Guid customer && customer != Guid.Empty)
         {
             query = query.Where(document => document.CustomerId == customer);
         }
 
-        if (string.IsNullOrWhiteSpace(search) == false)
-        {
-            var term = search.Trim();
-            query = query.Where(document =>
-                document.Number.Contains(term)
-                || document.Customer.Name.Contains(term)
-                || document.Customer.FiscalNumber.Contains(term));
-        }
-
-        var total = await query.CountAsync(cancellationToken);
         var size = Math.Clamp(pageSize, 1, 100);
         var current = Math.Max(1, page);
-        var documents = await query
-            .OrderByDescending(document => document.CreatedAt)
-            .Skip((current - 1) * size)
-            .Take(size)
-            .ToListAsync(cancellationToken);
+        var term = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        // Accent folding is not available in SQL Contains; filter after materialization when searching.
+        List<Document> documents;
+        int total;
+        if (term is null)
+        {
+            total = await query.CountAsync(cancellationToken);
+            documents = await query
+                .OrderByDescending(document => document.CreatedAt)
+                .Skip((current - 1) * size)
+                .Take(size)
+                .ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var matched = (await query
+                .OrderByDescending(document => document.CreatedAt)
+                .ToListAsync(cancellationToken))
+                .Where(document => TextSearch.ContainsAny(
+                    term,
+                    document.Number,
+                    document.Customer?.Name,
+                    document.Customer?.FiscalNumber))
+                .ToList();
+            total = matched.Count;
+            documents = matched
+                .Skip((current - 1) * size)
+                .Take(size)
+                .ToList();
+        }
 
         return new ReceiptEmissionPage
         {
@@ -76,9 +99,9 @@ public sealed class LocalReceiptEmission : IReceiptEmission
             CustomerName = document.Customer.Name ?? string.Empty,
             FiscalNumber = document.Customer.FiscalNumber ?? string.Empty,
             Currency = document.Currency?.Designation ?? string.Empty,
-            TotalFinal = document.TotalFinal,
+            TotalFinal = DocumentMoneyTotal.Canonical(document.TotalFinal),
             TotalPaid = 0m,
-            TotalToPay = document.Type == "NC" ? 0m : document.TotalFinal
+            TotalToPay = document.Type == "NC" ? 0m : DocumentMoneyTotal.Canonical(document.TotalFinal)
         }).ToList()
         };
     }
@@ -89,13 +112,14 @@ public sealed class LocalReceiptEmission : IReceiptEmission
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var methods = await database.PaymentMethods.AsNoTracking()
             .Where(item => item.IsDeleted == false)
-            .OrderBy(item => item.Designation)
+            .OrderBy(item => item.Order)
+            .ThenBy(item => item.Designation)
             .Select(item => new ReceiptPayOption { Id = item.Id, Name = item.Designation, ExchangeRate = 1m })
             .ToListAsync(cancellationToken);
         var currencies = await database.Currencies.AsNoTracking()
             .Where(item => item.IsDeleted == false)
             .OrderBy(item => item.Designation)
-            .Select(item => new ReceiptPayOption { Id = item.Id, Name = item.Designation, ExchangeRate = item.ExchangeRate })
+            .Select(item => new ReceiptPayOption { Id = item.Id, Name = item.Designation, Code = item.Acronym, ExchangeRate = item.ExchangeRate })
             .ToListAsync(cancellationToken);
         return new ReceiptEmissionCatalog { PaymentMethods = methods, Currencies = currencies };
     }
@@ -107,7 +131,7 @@ public sealed class LocalReceiptEmission : IReceiptEmission
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         if (await database.FiscalYears.AnyAsync(item => item.IsDeleted == false, cancellationToken) == false)
         {
-            return ReceiptPayResult.Fail("Nenhum ano fiscal activo");
+            return ReceiptPayResult.Fail("Nenhum ano fiscal ativo");
         }
 
         var seriesError = await MissingSeriesAsync(database, documentType, cancellationToken);
@@ -116,7 +140,22 @@ public sealed class LocalReceiptEmission : IReceiptEmission
             return ReceiptPayResult.Fail(seriesError);
         }
 
+        var fiscal = scope.ServiceProvider.GetService<IFiscalModule>();
+        var receiptSeries = await scope.ServiceProvider.GetRequiredService<IDocumentSeriesRepository>()
+            .GetActiveSeriesForReceiptCreationAsync(null, cancellationToken);
+        var atRefusal = FiscalSeriesAtRules.RefusalMessageIfMissing(
+            documentType,
+            receiptSeries?.ATDocCodeValidationSeries,
+            _systemInformation.Country,
+            fiscal?.IsAvailable == true);
+        if (atRefusal is not null)
+        {
+            return ReceiptPayResult.Fail(atRefusal);
+        }
+
         var documents = await database.Documents
+            .Include(item => item.Currency)
+            .Include(item => item.Details)
             .Where(item => request.DocumentIds.Contains(item.Id) && item.IsDeleted == false)
             .ToListAsync(cancellationToken);
         if (documents.Count != request.DocumentIds.Distinct().Count())
@@ -159,28 +198,111 @@ public sealed class LocalReceiptEmission : IReceiptEmission
         var taxPayable = DocumentSettlementService.SumTaxPayable(allocations);
         var withholding = DocumentSettlementService.SumWithholding(allocations, country);
 
+        var series = await database.DocumentSeries
+            .Include(item => item.DocumentType)
+            .Include(item => item.FiscalYear)
+            .Where(item => item.IsDeleted == false
+                && item.FiscalYear!.IsDeleted == false
+                && item.DocumentType!.SaftDocumentType == SaftDocumentType.Payments)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (series is null)
+        {
+            return ReceiptPayResult.Fail("Nenhuma série ativa para emissão de recibos foi encontrada.");
+        }
+
+        var refNo = ReceiptEmissionDefaults.TakeNextReceiptNumber(series);
+        var paymentMethod = await database.PaymentMethods.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == request.PaymentMethodId, cancellationToken);
+
         var currency = await database.Currencies.AsNoTracking()
             .FirstOrDefaultAsync(item => item.Id == request.CurrencyId, cancellationToken);
         var receipt = new Receipt
         {
             PaymentMethodId = request.PaymentMethodId,
             DocumentType = documentType,
-            RefNo = documentType + " " + DateTime.Now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture),
+            RefNo = refNo,
             Status = "N",
             SourcePayment = "P",
-            Mechanism = "NU",
+            Mechanism = paymentMethod?.Acronym ?? "NU",
             Amount = receiptAmount,
             TaxPayable = taxPayable,
             WithholdingTaxAmount = withholding,
-            AmountInWords = receiptAmount.ToString("0.00", CultureInfo.CurrentCulture),
+            AmountInWords = PortugueseMoneyWords.Convert(receiptAmount, currency?.Acronym ?? "EUR"),
             SourceId = documents.First().Number,
             CurrencyCode = currency?.Acronym ?? "EUR",
             CurrencyAmount = request.CurrencyAmount,
             ExchangeRate = request.ExchangeRate,
-            Notes = string.IsNullOrWhiteSpace(request.Notes)
-                ? string.Join(",", documents.Select(item => item.Id))
-                : request.Notes
+            // User notes only — document links live on Payments / RelatedDocs, not as GUIDs in Notes.
+            Notes = string.IsNullOrWhiteSpace(request.Notes) ? string.Empty : request.Notes.Trim()
         };
+        if (_systemInformation.IsPortugal()
+            && string.IsNullOrWhiteSpace(series.ATDocCodeValidationSeries) == false)
+        {
+            receipt.Atcud = $"{series.ATDocCodeValidationSeries}-{series.NextNumber - 1}";
+        }
+
+        if (fiscal?.IsAvailable == true && _systemInformation.IsPortugal())
+        {
+            var hasher = scope.ServiceProvider.GetRequiredService<IDocumentHasher>();
+            var lastReceiptNumber = $"{series.Acronym}/{series.NextNumber - 1}";
+            receipt.Hash = await hasher.GenerateReceiptHashAsync(
+                lastReceiptNumber,
+                refNo,
+                receipt.Date,
+                receipt.SystemEntryDate,
+                receipt.Amount,
+                cancellationToken);
+            var hash4 = hasher.GenerateHash4Chars(receipt.Hash);
+            if (string.IsNullOrWhiteSpace(hash4))
+            {
+                hash4 = DocumentCertificationText.ExtractHash4Chars(receipt.Hash);
+            }
+
+            string? issuerFiscalNumber = null;
+            var companyInformation = scope.ServiceProvider.GetService<ICompanyInformationService>();
+            if (companyInformation is not null)
+            {
+                var company = await companyInformation.GetCompanyInformationAsync(cancellationToken);
+                issuerFiscalNumber = company.FiscalNumber;
+            }
+            else
+            {
+                issuerFiscalNumber = await database.PreferenceParameters.AsNoTracking()
+                    .Where(item => item.Token == "COMPANY_FISCALNUMBER")
+                    .Select(item => item.Value)
+                    .FirstOrDefaultAsync(cancellationToken);
+            }
+
+            var customer = documents[0].Customer;
+            var settledDocuments = BuildAtQrSettledDocuments(allocations, documents);
+            var settlement = new AtQrReceiptSettlement(
+                receipt.Amount,
+                receipt.TaxPayable,
+                receipt.WithholdingTaxAmount,
+                receipt.CurrencyCode,
+                receipt.ExchangeRate,
+                settledDocuments);
+            var breakdown = AtQrReceiptBreakdown.FromSettledDocuments(
+                settlement,
+                ReceiptEmissionDefaults.ReceiptAtQrPartialPaymentAllocation);
+            receipt.QrCode = DocumentAtQrPayload.Build(new AtQrPayloadInput(
+                PosDocumentRules.AtQrIssuerFiscalNumber(issuerFiscalNumber),
+                PosDocumentRules.AtQrCustomerFiscalNumber(customer.FiscalNumber),
+                customer.Country ?? "PT",
+                documentType,
+                receipt.Status,
+                receipt.Date,
+                refNo,
+                receipt.Atcud,
+                breakdown.TaxBreakdown,
+                breakdown.TotalTax,
+                breakdown.TotalFinal,
+                hash4,
+                WithholdingTaxAmount: breakdown.WithholdingTaxAmount,
+                CurrencyAcronym: breakdown.CurrencyAcronym,
+                ExchangeRate: breakdown.ExchangeRate));
+        }
+
         database.Receipts.Add(receipt);
         foreach (var allocation in allocations)
         {
@@ -206,6 +328,53 @@ public sealed class LocalReceiptEmission : IReceiptEmission
         return ReceiptPayResult.Done("Recibo emitido.");
     }
 
+    private static IReadOnlyList<AtQrSettledDocument> BuildAtQrSettledDocuments(
+        IReadOnlyList<DocumentSettlementService.InvoicePaymentAllocation> allocations,
+        IReadOnlyList<Document> documents)
+    {
+        var byId = documents.ToDictionary(item => item.Id);
+        var settled = new List<AtQrSettledDocument>();
+        foreach (var allocation in allocations)
+        {
+            if (allocation.AmountToPay <= 0)
+            {
+                continue;
+            }
+
+            if (byId.TryGetValue(allocation.DocumentId, out var document) == false)
+            {
+                continue;
+            }
+
+            // NC credits are applied via the settlement pool only; they are not AT QR settled lines.
+            if (string.Equals(document.Type, "NC", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var lines = (document.Details ?? Array.Empty<DocumentDetail>())
+                .Select(detail => new AtQrSettledDocumentLine(
+                    detail.Tax.CountryRegion,
+                    detail.Tax.Code,
+                    detail.TotalNet,
+                    detail.TotalTax))
+                .ToList();
+
+            var currencyCode = document.Currency?.Acronym;
+            var exchangeRate = document.ExchangeRate > 0m ? document.ExchangeRate : 1m;
+            settled.Add(new AtQrSettledDocument(
+                allocation.AmountToPay,
+                document.TotalFinal,
+                document.TotalTax,
+                document.WithholdingTaxAmount,
+                lines,
+                currencyCode,
+                exchangeRate));
+        }
+
+        return settled;
+    }
+
     private static async Task<string?> MissingSeriesAsync(LogicPOSDbContext database, string documentType, CancellationToken cancellationToken)
     {
         var type = await database.DocumentTypes.AsNoTracking()
@@ -217,6 +386,6 @@ public sealed class LocalReceiptEmission : IReceiptEmission
             return null;
         }
 
-        return $"Não existe uma série activa para o tipo de documento «{documentType}».{Environment.NewLine}{Environment.NewLine}Crie uma série deste tipo no BackOffice (Séries) antes de emitir.";
+        return $"Não existe uma série ativa para o tipo de documento «{documentType}».{Environment.NewLine}{Environment.NewLine}Crie uma série deste tipo no BackOffice (Séries) antes de emitir.";
     }
 }

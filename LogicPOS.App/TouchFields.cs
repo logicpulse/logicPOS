@@ -53,6 +53,7 @@ internal static class TouchFields
     {
         if (box.IsVisible == false
             || box.Classes.Contains("bo_touch_ready")
+            || box.Classes.Contains("bo_no_touch")
             || box.Classes.Contains("login_pin_entry")
             || box is TextBox { IsReadOnly: true })
         {
@@ -74,6 +75,9 @@ internal static class TouchFields
                 Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_teclado.svg"
             }
         };
+        var keyboardTip = LogicPOS.Core.BackOffice.DocumentsListingText.Tip("virtual-keyboard");
+        ToolTip.SetTip(button, keyboardTip);
+        Avalonia.Automation.AutomationProperties.SetName(button, keyboardTip);
         button.Click += (_, _) => TouchKeyboard.Show(showKeyboard());
         if (box is TextBox text)
         {

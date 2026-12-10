@@ -10,6 +10,9 @@ namespace LogicPOS.Core.Fiscal;
 /// </summary>
 public static class FiscalModuleLoader
 {
+    public static bool IsPresent(string baseDirectory)
+        => CandidatePaths(baseDirectory).Any(File.Exists);
+
     public static bool TryRegister(IServiceCollection services, string baseDirectory)
     {
         foreach (var path in CandidatePaths(baseDirectory))
@@ -41,11 +44,38 @@ public static class FiscalModuleLoader
         }
     }
 
+    private static readonly HashSet<string> ProbedDirectories = new(StringComparer.OrdinalIgnoreCase);
+
+    // Plugin dependencies are not in the host deps.json; resolve them from the plugin folder.
+    private static void ProbeDependenciesBeside(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (string.IsNullOrEmpty(directory))
+        {
+            return;
+        }
+
+        lock (ProbedDirectories)
+        {
+            if (ProbedDirectories.Add(directory) == false)
+            {
+                return;
+            }
+        }
+
+        AssemblyLoadContext.Default.Resolving += (context, name) =>
+        {
+            var candidate = Path.Combine(directory, name.Name + ".dll");
+            return File.Exists(candidate) ? context.LoadFromAssemblyPath(candidate) : null;
+        };
+    }
+
     private static bool TryLoad(IServiceCollection services, string path)
     {
         Assembly assembly;
         try
         {
+            ProbeDependenciesBeside(path);
             assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
         }
         catch (Exception)
@@ -67,7 +97,17 @@ public static class FiscalModuleLoader
                 continue;
             }
 
-            method.Invoke(null, [services]);
+            try
+            {
+                method.Invoke(null, [services]);
+            }
+            catch (Exception exception)
+            {
+                var detail = exception.InnerException ?? exception;
+                LogicPOS.Core.AppLogging.Error(detail, "Plugin fiscal {Path} falhou ao registar", path);
+                return false;
+            }
+
             return true;
         }
 

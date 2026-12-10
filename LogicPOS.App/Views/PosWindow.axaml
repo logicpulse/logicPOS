@@ -1,14 +1,10 @@
-﻿    <Window xmlns="https://github.com/avaloniaui"
+﻿    <UserControl xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
         xmlns:views="using:LogicPOS.App.Views"
         x:Class="LogicPOS.App.Views.PosWindow"
         Classes="pos_window"
-        Title="logicpos"
-        Icon="avares://LogicPOS.App/Assets/application.ico"
-        WindowState="FullScreen"
-        WindowDecorations="None"
-        WindowStartupLocation="CenterScreen">
+        Background="#111111">
     <Panel>
         <Image Classes="app_background"
                Source="avares://LogicPOS.App/Assets/Images/background_logicpos.png"
@@ -30,8 +26,28 @@
                             </Button>
                         </Grid>
                     </Border>
-                    <Border x:Name="TablesBar" Classes="login_alert_actions" DockPanel.Dock="Bottom" IsVisible="False">
-                        <StackPanel Classes="login_alert_action_buttons">
+                    <Border x:Name="TablesBar" Classes="login_alert_actions" DockPanel.Dock="Bottom" IsVisible="False"
+                            Padding="16,12,28,14">
+                        <!-- Greens (filters) stay on the right, before Ok/Cancel — matches Avalonia FO pad. -->
+                        <StackPanel Classes="login_alert_action_buttons" Margin="0,0,4,0">
+                            <Button Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnTablesOrdersClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_table_view_order.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Ver pedidos" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="TablesChangeButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnChangeTableClick">
+                                <TextBlock x:Name="TablesChangeText" Classes="login_alert_action_text" Text="Mudar mesa" />
+                            </Button>
+                            <Button x:Name="TablesMoveButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnMoveLineClick">
+                                <TextBlock Classes="login_alert_action_text" Text="Mover linha" />
+                            </Button>
+                            <Button x:Name="TablesReserveButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnTablesReserveClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_table_reservation.png" />
+                                    <TextBlock x:Name="TablesReserveText" Classes="login_alert_action_text" Text="Reservar" />
+                                </StackPanel>
+                            </Button>
                             <Button Classes="pos_doc_menu pos_tables_action" IsVisible="False" Click="OnTablesFilterClick" Tag="all">
                                 <StackPanel>
                                     <Image Classes="pos_tables_filter_icon" Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_table_filter_all.png" />
@@ -56,24 +72,6 @@
                                     <TextBlock Classes="pos_doc_menu_caption" Text="Reservadas" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnTablesOrdersClick">
-                                <StackPanel Classes="login_alert_action_content">
-                                    <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_table_view_order.png" />
-                                    <TextBlock Classes="login_alert_action_text" Text="Ver pedidos" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="TablesChangeButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnChangeTableClick">
-                                <TextBlock Classes="login_alert_action_text" Text="Mudar ordem" />
-                            </Button>
-                            <Button x:Name="TablesMoveButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnMoveLineClick">
-                                <TextBlock Classes="login_alert_action_text" Text="Mover linha" />
-                            </Button>
-                            <Button x:Name="TablesReserveButton" Classes="login_alert_action pos_tables_action" IsVisible="False" Click="OnTablesReserveClick">
-                                <StackPanel Classes="login_alert_action_content">
-                                    <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_table_reservation.png" />
-                                    <TextBlock Classes="login_alert_action_text" Text="Reservar" />
-                                </StackPanel>
-                            </Button>
                             <Button x:Name="TablesOkButton" Classes="login_alert_action pos_tables_action" Click="OnTablesOkClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
@@ -89,7 +87,7 @@
                         </StackPanel>
                     </Border>
                     <Border x:Name="ListActions" Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                        <Button Classes="login_alert_action" Click="OnListDismissClick">
+                        <Button Classes="login_alert_action action_secondary" Click="OnListDismissClick">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -105,7 +103,7 @@
         </Panel>
 
         <Panel x:Name="OrdersOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame" Width="560" MaxHeight="360">
+            <Border x:Name="OrdersFrame" Classes="login_alert_frame" Width="560" MaxHeight="360">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
@@ -120,13 +118,22 @@
                         </Grid>
                     </Border>
                     <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                        <Button Classes="login_alert_action" Click="OnOrdersDismissClick">
-                            <StackPanel Classes="login_alert_action_content">
-                                <Image Classes="login_alert_action_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
-                                <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
-                            </StackPanel>
-                        </Button>
+                        <StackPanel Classes="login_alert_action_buttons">
+                            <Button x:Name="OrdersDeleteAllButton" Classes="login_alert_action" Click="OnOrdersDeleteAllClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_ticketpad_delete.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Eliminar todas" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="login_alert_action action_secondary" Click="OnOrdersDismissClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
                     </Border>
                     <ScrollViewer>
                         <StackPanel x:Name="OrdersHost" />
@@ -136,14 +143,14 @@
         </Panel>
 
         <Panel x:Name="VoltaOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame" Width="620" MaxHeight="430">
+            <Border x:Name="VoltaFrame" Classes="login_alert_frame" Width="620" MaxHeight="430">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Classes="login_alert_title_row">
                                 <Image Classes="login_alert_title_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_window_payments.png" />
-                                <TextBlock x:Name="VoltaTitle" Classes="login_alert_title" Text="Talão Reembolso Volta" />
+                                <TextBlock x:Name="VoltaTitle" Classes="login_alert_title" Text="Talão de reembolso de depósito" />
                             </StackPanel>
                             <Button Grid.Column="1" Classes="bo_window_button" Click="OnVoltaDismissClick" ToolTip.Tip="Fechar">
                                 <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
@@ -158,7 +165,7 @@
                                     <TextBlock Classes="login_alert_action_text" Text="Ok" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="login_alert_action" Click="OnVoltaDismissClick">
+                            <Button Classes="login_alert_action action_secondary" Click="OnVoltaDismissClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
                                     <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
@@ -215,7 +222,7 @@
                     <DockPanel x:Name="SessionCash" IsVisible="False">
                         <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
                             <StackPanel Classes="login_alert_action_buttons">
-                                <Button x:Name="SessionPrint" Classes="login_alert_action" Click="OnSessionPrintClick">
+                                <Button x:Name="SessionPrint" Classes="login_alert_action action_secondary" Click="OnSessionPrintClick">
                                     <StackPanel Classes="login_alert_action_content">
                                         <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
                                         <TextBlock Classes="login_alert_action_text" Text="Imprimir" />
@@ -227,7 +234,7 @@
                                         <TextBlock Classes="login_alert_action_text" Text="Ok" />
                                     </StackPanel>
                                 </Button>
-                                <Button Classes="login_alert_action" Click="OnSessionCloseClick">
+                                <Button Classes="login_alert_action action_secondary" Click="OnSessionCloseClick">
                                     <StackPanel Classes="login_alert_action_content">
                                         <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
                                         <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
@@ -275,7 +282,7 @@
         </Panel>
 
         <Panel x:Name="DocumentsMenuOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame" Width="581" Height="286">
+            <Border x:Name="DocumentsMenuFrame" Classes="login_alert_frame" Width="581" Height="286">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
@@ -284,9 +291,8 @@
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
                                 <TextBlock Classes="login_alert_title" Text="Documentos" />
                             </StackPanel>
-                            <Button Grid.Column="1" Classes="pos_dialog_close" Click="OnDocumentsMenuCloseClick">
-                                <Image Classes="pos_dialog_close_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_window_close.png" />
+                            <Button Grid.Column="1" Classes="bo_window_button" Click="OnDocumentsMenuCloseClick" ToolTip.Tip="Fechar">
+                                <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
                             </Button>
                         </Grid>
                     </Border>
@@ -316,14 +322,14 @@
                             <StackPanel>
                                 <Image Classes="pos_doc_menu_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_toolbar_reports.png" />
-                                <TextBlock Classes="pos_doc_menu_caption" Text="Conta.Corr." />
+                                <TextBlock Classes="pos_doc_menu_caption" Text="Conta corrente" />
                             </StackPanel>
                         </Button>
                         <Button Grid.Row="1" Grid.Column="1" Classes="pos_doc_menu" Tag="sessions" Click="OnDocumentsMenuClick">
                             <StackPanel>
                                 <Image Classes="pos_doc_menu_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_toolbar_cashdrawer.png" />
-                                <TextBlock Classes="pos_doc_menu_caption" Text="Sessões de Trab." />
+                                <TextBlock Classes="pos_doc_menu_caption" Text="Sessões de Trabalho" />
                             </StackPanel>
                         </Button>
                         <Button Grid.Row="1" Grid.Column="2" Classes="pos_doc_menu" Tag="stock" Click="OnDocumentsMenuClick">
@@ -339,7 +345,7 @@
         </Panel>
 
         <Panel x:Name="QuitOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame" Width="400" Height="300">
+            <Border x:Name="QuitFrame" Classes="login_alert_frame login_alert_message_box">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <StackPanel Classes="login_alert_title_row">
@@ -357,7 +363,7 @@
                                     <TextBlock Classes="login_alert_action_text" Text="Sim" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="login_alert_action" Click="OnQuitDismissClick">
+                            <Button Classes="login_alert_action action_secondary" Click="OnQuitDismissClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon"
                                            Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -380,7 +386,11 @@
                 <DockPanel>
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Classes="login_alert_title" Text="Documentos" />
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image x:Name="DocumentsTitleIcon" Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                                <TextBlock Classes="login_alert_title" Text="Documentos" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Classes="bo_window_buttons">
                                 <Button Classes="bo_window_button" Click="OnTogglePopupSizeClick" Tag="DocumentsFrame" ToolTip.Tip="Redimensionar">
                                     <Panel>
@@ -404,7 +414,11 @@
                 <DockPanel>
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Classes="login_alert_title" Text="Emissão Recibos" />
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image x:Name="ReceiptTitleIcon" Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                                <TextBlock Classes="login_alert_title" Text="Emissão Recibos" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Classes="bo_window_buttons">
                                 <Button Classes="bo_window_button" Click="OnTogglePopupSizeClick" Tag="ReceiptFrame" ToolTip.Tip="Redimensionar">
                                     <Panel>
@@ -428,7 +442,11 @@
                 <DockPanel>
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock x:Name="EntityTitle" Classes="login_alert_title" Text="Listagem" />
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image x:Name="EntityTitleIcon" Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                                <TextBlock x:Name="EntityTitle" Classes="login_alert_title" Text="Listagem" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Classes="bo_window_buttons">
                                 <Button Classes="bo_window_button" Click="OnTogglePopupSizeClick" Tag="EntityFrame" ToolTip.Tip="Redimensionar">
                                     <Panel>
@@ -452,7 +470,11 @@
                 <DockPanel>
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Classes="login_alert_title" Text="Gestão de Stocks" />
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image x:Name="StockTitleIcon" Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Pos/icon_pos_toolbar_merchandise_entry.png" />
+                                <TextBlock Classes="login_alert_title" Text="Gestão de Stocks" />
+                            </StackPanel>
                             <StackPanel Grid.Column="1" Classes="bo_window_buttons">
                                 <Button Classes="bo_window_button" Click="OnTogglePopupSizeClick" Tag="StockFrame" ToolTip.Tip="Redimensionar">
                                     <Panel>
@@ -479,8 +501,15 @@
             <views:ReportsWindow x:Name="ReportsHost" />
         </Panel>
 
-        <Panel x:Name="TicketOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border x:Name="TicketFrame" Classes="login_alert_frame" Width="400" Height="300">
+        <Panel x:Name="TicketOverlay"
+               Classes="login_alert_overlay"
+               IsVisible="False"
+               Focusable="True"
+               KeyboardNavigation.TabNavigation="Cycle"
+               KeyDown="OnTicketOverlayKeyDown">
+            <Border x:Name="TicketFrame"
+                    Classes="login_alert_frame login_alert_message_box"
+                    KeyboardNavigation.TabNavigation="Cycle">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <Grid ColumnDefinitions="*,Auto">
@@ -494,21 +523,33 @@
                         </Grid>
                     </Border>
                     <Border x:Name="TicketDialogActions" Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                        <StackPanel Classes="login_alert_action_buttons">
-                            <Button Classes="login_alert_action" Click="OnTicketDialogConfirmClick">
-                                <StackPanel Classes="login_alert_action_content">
-                                    <Image x:Name="TicketDialogConfirmIcon" Classes="login_alert_action_icon" />
-                                    <TextBlock x:Name="TicketDialogConfirmText" Classes="login_alert_action_text" Text="Sim" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="TicketDialogCancel" Classes="login_alert_action" Click="OnTicketDialogDismissClick">
+                        <Grid ColumnDefinitions="Auto,*">
+                            <StackPanel x:Name="SplitPeopleButtons" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0" VerticalAlignment="Center" IsVisible="False">
+                                <Button x:Name="SplitAddButton" Classes="pos_split_step" Content="+" Click="OnSplitPeopleClick" Tag="1" />
+                                <Button x:Name="SplitRemoveButton" Classes="pos_split_step" Content="−" Click="OnSplitPeopleClick" Tag="-1" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Classes="login_alert_action_buttons">
+                            <!-- Cancel/Não listed first so it can be IsDefault for destructive confirms. -->
+                            <Button x:Name="TicketDialogCancel"
+                                    Classes="login_alert_action action_secondary"
+                                    IsCancel="True"
+                                    Click="OnTicketDialogDismissClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon"
                                            Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
                                     <TextBlock x:Name="TicketDialogCancelText" Classes="login_alert_action_text" Text="Não" />
                                 </StackPanel>
                             </Button>
-                        </StackPanel>
+                            <Button x:Name="TicketDialogConfirm"
+                                    Classes="login_alert_action"
+                                    Click="OnTicketDialogConfirmClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image x:Name="TicketDialogConfirmIcon" Classes="login_alert_action_icon" />
+                                    <TextBlock x:Name="TicketDialogConfirmText" Classes="login_alert_action_text" Text="Sim" />
+                                </StackPanel>
+                            </Button>
+                            </StackPanel>
+                        </Grid>
                     </Border>
                     <Grid>
                         <Grid x:Name="TicketQuestionBody" Classes="login_alert_body">
@@ -516,7 +557,7 @@
                             <TextBlock x:Name="TicketDialogMessage" Classes="login_alert_message" />
                         </Grid>
                         <StackPanel x:Name="TicketKeypad" Classes="pos_ticket_keypad" IsVisible="False" />
-                        <Grid x:Name="PricePad" Classes="pos_price_pad" IsVisible="False" RowDefinitions="Auto,*" ColumnDefinitions="108,*,108">
+                        <Grid x:Name="PricePad" Classes="pos_price_pad" IsVisible="False" RowDefinitions="Auto,*" ColumnDefinitions="140,*,140">
                             <TextBox x:Name="PriceEntry" Grid.ColumnSpan="3" Classes="pos_price_entry" IsReadOnly="True" />
                             <Grid Grid.Row="1" RowDefinitions="*,*,*,*,*">
                                 <Button Classes="pos_price_money" Content="0,05 €" Tag="0.05" Click="OnPriceMoneyClick" />
@@ -525,7 +566,7 @@
                                 <Button Classes="pos_price_money" Grid.Row="3" Content="0,50 €" Tag="0.50" Click="OnPriceMoneyClick" />
                                 <Button Classes="pos_price_money" Grid.Row="4" Content="1,00 €" Tag="1.00" Click="OnPriceMoneyClick" />
                             </Grid>
-                            <Grid Grid.Row="1" Grid.Column="1" Margin="6,0" ColumnDefinitions="*,*,*" RowDefinitions="*,*,*,*">
+                            <Grid Grid.Row="1" Grid.Column="1" Margin="10,0" ColumnDefinitions="*,*,*" RowDefinitions="*,*,*,*">
                                 <Button Classes="pos_price_digit" Content="7" Tag="7" Click="OnPriceDigitClick" />
                                 <Button Classes="pos_price_digit" Grid.Column="1" Content="8" Tag="8" Click="OnPriceDigitClick" />
                                 <Button Classes="pos_price_digit" Grid.Column="2" Content="9" Tag="9" Click="OnPriceDigitClick" />
@@ -553,9 +594,31 @@
             </Border>
         </Panel>
 
+        <Panel x:Name="StartupOverlay" Classes="login_alert_overlay" IsVisible="False">
+            <views:FrontOfficeStartupWizard x:Name="StartupHost" />
+        </Panel>
+
+        <Panel x:Name="FirstSaleTipOverlay" Classes="login_alert_overlay" IsVisible="False">
+            <views:FrontOfficeFirstSaleTip x:Name="FirstSaleTipHost" />
+        </Panel>
+
         <Panel x:Name="PdfOverlay" Classes="login_alert_overlay" IsVisible="False">
             <views:PdfDocumentView x:Name="PdfHost" />
         </Panel>
+
+        <!-- Portrait: docked outside the Canvas. ZIndex below login_alert_overlay (100). -->
+        <Border x:Name="FloatingToolbarHost"
+                Classes="pos_toolbar_float"
+                IsVisible="False"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Bottom"
+                Margin="10,0,10,10"
+                MinHeight="64"
+                ZIndex="10">
+            <UniformGrid x:Name="FloatingToolbarButtons"
+                         Rows="1"
+                         Margin="6" />
+        </Border>
 
         <Border x:Name="DevBanner"
                 Classes="dev_edition_banner"
@@ -566,4 +629,4 @@
                        TextAlignment="Center" />
         </Border>
     </Panel>
-</Window>
+</UserControl>

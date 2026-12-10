@@ -129,6 +129,9 @@ namespace LogicPOS.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Disabled")
+                        .HasColumnType("INTEGER");
+
                     b.Property<decimal>("Discount")
                         .HasColumnType("decimal(18,6)");
 
@@ -1267,11 +1270,17 @@ namespace LogicPOS.Persistence.Migrations
                             b1.Property<int?>("HttpStatusCode")
                                 .HasColumnType("INTEGER");
 
+                            b1.Property<DateTime?>("LastSyncAt")
+                                .HasColumnType("TEXT");
+
                             b1.Property<string>("RejectedDocumentNumber")
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("RequestId")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<int>("SubmissionAttempts")
+                                .HasColumnType("INTEGER");
 
                             b1.Property<DateTime?>("SubmissionDate")
                                 .HasColumnType("TEXT");
@@ -1281,6 +1290,9 @@ namespace LogicPOS.Persistence.Migrations
 
                             b1.Property<string>("SubmissionErrorDescription")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<bool>("SubmissionPending")
+                                .HasColumnType("INTEGER");
 
                             b1.Property<string>("SubmissionUuid")
                                 .HasColumnType("TEXT");
@@ -1293,6 +1305,9 @@ namespace LogicPOS.Persistence.Migrations
 
                             b1.Property<string>("ValidationStatus")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<bool>("ValidationSyncPending")
+                                .HasColumnType("INTEGER");
                         });
 
                     b.ComplexProperty<Dictionary<string, object>>("Customer", "LogicPOS.Domain.Entities.Document.Customer#DocumentCustomer", b1 =>
@@ -3257,11 +3272,17 @@ namespace LogicPOS.Persistence.Migrations
                             b1.Property<int?>("HttpStatusCode")
                                 .HasColumnType("INTEGER");
 
+                            b1.Property<DateTime?>("LastSyncAt")
+                                .HasColumnType("TEXT");
+
                             b1.Property<string>("RejectedDocumentNumber")
                                 .HasColumnType("TEXT");
 
                             b1.Property<string>("RequestId")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<int>("SubmissionAttempts")
+                                .HasColumnType("INTEGER");
 
                             b1.Property<DateTime?>("SubmissionDate")
                                 .HasColumnType("TEXT");
@@ -3271,6 +3292,9 @@ namespace LogicPOS.Persistence.Migrations
 
                             b1.Property<string>("SubmissionErrorDescription")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<bool>("SubmissionPending")
+                                .HasColumnType("INTEGER");
 
                             b1.Property<string>("SubmissionUuid")
                                 .HasColumnType("TEXT");
@@ -3283,6 +3307,9 @@ namespace LogicPOS.Persistence.Migrations
 
                             b1.Property<string>("ValidationStatus")
                                 .HasColumnType("TEXT");
+
+                            b1.Property<bool>("ValidationSyncPending")
+                                .HasColumnType("INTEGER");
                         });
 
                     b.HasKey("Id");
@@ -5409,6 +5436,36 @@ namespace LogicPOS.Persistence.Migrations
                     b.HasIndex("SessionKey").IsUnique();
                     b.HasIndex("UserId");
                     b.ToTable("LicenseSessions");
+                });
+
+            modelBuilder.Entity("LogicPOS.Domain.Entities.PostalLocality", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("City").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+                    b.Property<Guid>("CountryId").HasColumnType("TEXT");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("TEXT");
+                    b.Property<Guid>("CreatedBy").HasColumnType("TEXT");
+                    b.Property<Guid>("CreatedWhere").HasColumnType("TEXT");
+                    b.Property<DateTime>("DeletedAt").HasColumnType("TEXT");
+                    b.Property<bool>("IsDeleted").HasColumnType("INTEGER");
+                    b.Property<string>("Locality").IsRequired().HasMaxLength(128).HasColumnType("TEXT");
+                    b.Property<string>("Notes").HasColumnType("TEXT");
+                    b.Property<DateTime>("UpdatedAt").HasColumnType("TEXT");
+                    b.Property<Guid>("UpdatedBy").HasColumnType("TEXT");
+                    b.Property<Guid>("UpdatedWhere").HasColumnType("TEXT");
+                    b.Property<string>("ZipCode").IsRequired().HasMaxLength(32).HasColumnType("TEXT");
+                    b.HasKey("Id");
+                    b.HasIndex("CountryId", "ZipCode");
+                    b.ToTable("PostalLocalities");
+                    b.HasOne("LogicPOS.Domain.Entities.Country", "Country")
+                        .WithMany()
+                        .HasForeignKey("CountryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                    b.Navigation("Country");
                 });
 
 #pragma warning restore 612, 618

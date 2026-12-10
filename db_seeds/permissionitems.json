@@ -3402,6 +3402,31 @@
     "DeletedAt": "0001-01-01T00:00:00"
   },
   {
+    "Token": "REPORT_RECEIPTS_LIST",
+    "InheritGrantFrom": [
+      "REPORT_CUSTOMER_BALANCE_SUMMARY",
+      "REPORT_CUSTOMER_BALANCE_DETAILS"
+    ],
+    "GrantToProfiles": [
+      "1626e21f-75e6-429e-b0ac-edb755e733c2"
+    ],
+    "PermissionGroup": null,
+    "PermissionGroupId": "4c047b35-8fe5-4a4b-ac6e-59c87e0f760a",
+    "Designation": "Relatório :: Lista de Recibos",
+    "Order": 2370,
+    "Code": "2370",
+    "Id": "69a3e147-5a11-4f87-ba51-5b8bceab3dd8",
+    "Notes": null,
+    "CreatedAt": "2026-12-09T12:00:00+00:00",
+    "CreatedBy": "00000000-0000-0000-0000-000000000000",
+    "CreatedWhere": "00000000-0000-0000-0000-000000000000",
+    "UpdatedAt": "2026-12-09T12:00:00+00:00",
+    "UpdatedBy": "00000000-0000-0000-0000-000000000000",
+    "UpdatedWhere": "00000000-0000-0000-0000-000000000000",
+    "IsDeleted": false,
+    "DeletedAt": "0001-01-01T00:00:00"
+  },
+  {
     "Token": "REPORT_LIST_AUDIT_TABLE",
     "PermissionGroup": null,
     "PermissionGroupId": "4c047b35-8fe5-4a4b-ac6e-59c87e0f760a",
@@ -4593,7 +4618,7 @@
     "Token": "REPORT_LIST_STOCK_GAIN",
     "PermissionGroup": null,
     "PermissionGroupId": "4c047b35-8fe5-4a4b-ac6e-59c87e0f760a",
-    "Designation": "__designation[4040]__",
+    "Designation": "Relatório :: Stock por valorização de artigo",
     "Order": 4040,
     "Code": "4040",
     "Id": "3fb11872-bbd4-496e-bb3f-bba1e93edffc",

@@ -1,11 +1,12 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 
 namespace LogicPOS.Core.BackOffice;
 
 public static class ArticleFormRules
 {
     // Patterns copied from the GTK SettingsApp article dialog.
-    private const string CodePattern = @"^[0-9A-Za-z€$&@#%()\[\]+\-_ \.\\\/]{2,25}$";
+    // Min length 1: the first-article wizard seeds Code = "1".
+    private const string CodePattern = @"^[0-9A-Za-z€$&@#%()\[\]+\-_ \.\\\/]{1,25}$";
     private const string DealerPattern = @"^[À-ÿ\-_ \s\w]*$";
     private const string DesignationPattern = @"^[À-ÿ€$&@#%ºª(){}\[\]';:!?<>+\-_ \.\,\s\\\/\*\w]{1,200}$";
     private const string ButtonPattern = @"^[0-9A-Za-zéúíóáÉÚÍÓÁèùìòàÈÙÌÒÀõãñÕÃÑêûîôâÊÛÎÔÂçÇ€$&@#%ºª()\[\]';:!?<>+\-_ \.\,\s\\\/\*]{2,35}$";
@@ -15,7 +16,9 @@ public static class ArticleFormRules
 
     public static string? Validate(IReadOnlyDictionary<string, string> fields, bool vatRequiresExemption, Guid? articleId)
     {
-        var error = Match(fields, "Code", "o código", CodePattern, required: true)
+        // A new article locks Code. Save assigns the next code when the field is blank.
+        // An existing article already has a code; clearing that editable field is still an error.
+        var error = Match(fields, "Code", "o código", CodePattern, required: articleId is not null)
             ?? Match(fields, "CodeDealer", "o código de fornecedor", DealerPattern, required: false)
             ?? Match(fields, "Designation", "a designação", DesignationPattern, required: true)
             ?? Match(fields, "ButtonLabel", "a etiqueta do botão", ButtonPattern, required: false)

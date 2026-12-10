@@ -841,6 +841,7 @@
         public const string POS_BUTTON_LABEL_PAYMENT_TYPE_CUSTOMER_CARD = "pos_button_label_payment_type_customer_card";
         public const string POS_BUTTON_LABEL_PAYMENT_TYPE_DEBIT_CARD = "pos_button_label_payment_type_debit_card";
         public const string POS_BUTTON_LABEL_PAYMENT_TYPE_MONEY = "pos_button_label_payment_type_money";
+        public const string POS_BUTTON_LABEL_PAYMENT_TYPE_VIRTUAL_MONEY = "pos_button_label_payment_type_virtual_money";
         public const string POS_BUTTON_LABEL_PAYMENT_TYPE_VISA = "pos_button_label_payment_type_visa";
         public const string POS_BUTTON_LABEL_PAYMENTS = "pos_button_label_payments";
         public const string POS_BUTTON_LABEL_PREV = "pos_button_label_prev";
@@ -988,6 +989,9 @@
         public const string REPORT_LIST_USER_COMMISSION = "report_list_user_commission";
         public const string REPORT_LIST_WORKSESSION = "report_list_worksession";
         public const string REPORT_OCCUPATION_AVERAGE = "report_occupation_average";
+        public const string REPORT_RECEIPTS_INCLUDE_CANCELLED = "report_receipts_include_cancelled";
+        public const string REPORT_RECEIPTS_INCLUDE_INVOICE_RECEIPTS = "report_receipts_include_invoice_receipts";
+        public const string REPORT_RECEIPTS_LIST = "report_receipts_list";
         public const string REPORT_RECORD_PEAK_HOUR = "report_record_peak_hour";
         public const string REPORT_SALES_DETAIL_GROUP_POSTFIX = "report_sales_detail_group_postfix";
         public const string REPORT_SALES_DETAIL_PER_FAMILY_AND_SUBFAMILY = "report_sales_detail_per_family_and_subfamily";

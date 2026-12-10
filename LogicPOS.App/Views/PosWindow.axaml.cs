@@ -16,14 +16,15 @@ using LogicPOS.Core.Authentication;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities.Finance.Calculations;
+using LogicPOS.Persistence.Interceptors;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
 
-public partial class PosWindow : Window, IOfficeSurface
+public partial class PosWindow : UserControl, IOfficeSurface
 {
-    private const string ClockFormat = "dddd, dd' de 'MMMM' de 'yyyy' || 'HH:mm:ss tt";
+    private const string ClockIconPath = "avares://LogicPOS.App/Assets/Images/BackOffice/icon_clock_w.svg";
 
     private string _userName;
     private string _terminalName = string.Empty;
@@ -37,7 +38,8 @@ public partial class PosWindow : Window, IOfficeSurface
     private UiViewport _viewport = new(1920, 1080);
     private PosCatalog _catalog = PosCatalog.Empty;
     private TextBlock? _terminalLabel;
-    private TextBlock? _clockLabel;
+    private TextBlock? _clockDateLabel;
+    private TextBlock? _clockTimeLabel;
     private Button? _familyPrevious;
     private Button? _familyNext;
     private Button? _subfamilyPrevious;
@@ -47,10 +49,24 @@ public partial class PosWindow : Window, IOfficeSurface
     private Guid? _familyId;
     private Guid? _subfamilyId;
     private bool _showFavorites;
+    private PortraitBrowseTab _portraitTab = PortraitBrowseTab.Favorites;
+    /// <summary>
+    /// In Subfamilies: true = tree root (families); false = children of the selected family.
+    /// </summary>
+    private bool _subfamilyTreeAtRoot;
+    private string _articleSearch = string.Empty;
+    private TextBox? _articleSearchBox;
     private int _familyPage;
     private int _subfamilyPage;
     private int _articlePage;
     private int _menuVersion;
+
+    private enum PortraitBrowseTab
+    {
+        Favorites,
+        Families,
+        Subfamilies
+    }
     private readonly PosTicket _ticket = new();
     private readonly ScannerInputReader _scanner;
     private TextBlock? _amountDue;
@@ -58,6 +74,16 @@ public partial class PosWindow : Window, IOfficeSurface
     private ScrollViewer? _ticketLines;
     private StackPanel? _ticketRows;
     private TextBlock? _keypadValue;
+    private TextBox? _pinEntry;
+    private Grid? _quantityPad;
+    private Grid? _pinPad;
+    private StackPanel? _splitHost;
+    private TextBlock? _splitNotice;
+    private StackPanel? _splitList;
+    private ScrollViewer? _splitScroll;
+    private readonly List<SplitSeat> _splitSeats = new();
+    private int _splitPeople;
+    private bool _splitFilling;
     private bool _orderListMode;
     private int _orderSelectedIndex = -1;
     private bool _orderEditBusy;
@@ -72,6 +98,8 @@ public partial class PosWindow : Window, IOfficeSurface
     private string _tableFilter = "all";
     private Guid? _tablePlaceId;
     private string? _pickedTableKey;
+    private Guid? _ordersViewTableId;
+    private IReadOnlyList<PosOpenOrder> _ordersViewItems = Array.Empty<PosOpenOrder>();
     private int _tablesPage;
     private int _tablesPlacesPage;
     private const int TablesPerPage = 15;
@@ -79,6 +107,10 @@ public partial class PosWindow : Window, IOfficeSurface
     private const double TablesPlaceColumnWidth = 128;
     private Guid? _pendingUserId;
     private string _pendingUserName = string.Empty;
+    private const string VoltaRefundPreferenceToken = "POS_VOLTA_REFUND_ENABLED";
+
+    private FrontOfficeAccess _access = FrontOfficeAccess.All;
+    private bool _voltaRefundEnabled = true;
     private string? _sessionAction;
     private bool _dayOpen;
     private bool _terminalOpen;
@@ -93,21 +125,35 @@ public partial class PosWindow : Window, IOfficeSurface
     private PosArticle? _pendingPriceArticle;
     private TicketPrompt _prompt = TicketPrompt.None;
     private StockManagementView? _stockView;
+    /// <summary>
+    /// True durante ActivateHostedAsync — evita tempestade de Relayout por SizeChanged no Android.
+    /// </summary>
+    private bool _openingHost;
+    private int _relayoutGeneration;
+    private int _chromeBuildGeneration;
 
     private enum TicketPrompt
     {
         None,
         Delete,
         DeleteOrderLine,
+        DeleteOpenOrder,
+        DeleteOpenOrdersAll,
+        CloseDay,
+        Logout,
         Quantity,
         Price,
         Weight,
+        Discount,
         Barcode,
         Card,
         ChangeUser,
+        OpenDrawer,
         Split,
         Notice
     }
+
+    private Guid? _pendingDeleteOrderId;
 
     private enum TablePurpose
     {
@@ -128,10 +174,29 @@ public partial class PosWindow : Window, IOfficeSurface
         _scanner = ScannerInputReader.FromConfiguration(configuration);
         _scanner.Captured += OnScannerCaptured;
         InitializeComponent();
+        // The startup scrim sits above the toolbar. A click on BackOffice must still reach it.
+        StartupOverlay.AddHandler(
+            InputElement.PointerPressedEvent,
+            OnStartupOverlayPointerPressed,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
+        EnglishUi.Apply(this);
+        // FO dialog titlebars already show the page name; hide inner BO page titles in code.
+        FoDialogChrome.ApplyHosted(DocumentsHost);
+        FoDialogChrome.ApplyHosted(ReceiptHost);
+        FoDialogChrome.ApplyHosted(EntityHost);
+        ApplyFoListingTitleIcon(DocumentsTitleIcon, "Documentos");
+        ApplyFoListingTitleIcon(ReceiptTitleIcon, "Emissão Recibos");
+        ApplyFoListingTitleIcon(StockTitleIcon, "Gestão de Stocks");
+        ListingNotice.BindToast(VoltaNotice, this);
+        ListingNotice.BindToast(SessionNotice, this);
         DevEditionBanner.Apply(DevBanner);
-        NewDocumentHost.PreviewRequested += async (path, title) => await ShowPdfAsync(path, title);
+        NewDocumentHost.PreviewRequested += async (path, title, documentId) =>
+            await ShowPdfAsync(path, title, documentId);
         ReportsHost.PreviewRequested += async (path, title) => await ShowPdfAsync(path, title);
         ReportsHost.Closed += (_, _) => ReportsOverlay.IsVisible = false;
+        StartupHost.Finished += OnStartupWizardFinished;
+        FirstSaleTipHost.Dismissed += (_, _) => FirstSaleTipOverlay.IsVisible = false;
         BuildKeypad();
         TouchFields.Attach(this);
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
@@ -143,21 +208,15 @@ public partial class PosWindow : Window, IOfficeSurface
         };
         SizeChanged += (_, _) =>
         {
+            if (_openingHost)
+            {
+                return;
+            }
+
             _relayoutTimer.Stop();
             _relayoutTimer.Start();
         };
-        Opened += async (_, _) =>
-        {
-            try
-            {
-                await OpenAsync();
-            }
-            catch (Exception exception)
-            {
-                App.WriteCrash("PosWindow.OpenAsync", exception);
-            }
-        };
-        Closed += (_, _) =>
+        DetachedFromVisualTree += (_, _) =>
         {
             _clock.Stop();
             _relayoutTimer.Stop();
@@ -168,52 +227,316 @@ public partial class PosWindow : Window, IOfficeSurface
 
     public event EventHandler? LoggedOut;
 
+    /// <summary>
+    /// Shared startup for desktop shell and Android host (Window.Opened is not available on UserControl).
+    /// </summary>
+    public async Task ActivateHostedAsync()
+    {
+        try
+        {
+            await OpenAsync();
+        }
+        catch (Exception exception)
+        {
+            App.WriteCrash("PosWindow.OpenAsync", exception);
+        }
+    }
+
     private async Task OpenAsync()
     {
-        RelayoutForViewport();
-        UpdateClock();
-        _clock.Start();
-
-        var services = AppComposition.Services;
-        if (services is null)
+        _openingHost = true;
+        try
         {
-            RefreshMenus();
+            // Yield antes do chrome pesado — no Android o overlay de login ainda está por cima.
+            await YieldUiAsync();
+
+            // Só mede o viewport; o chrome completo constrói-se uma vez após o catálogo.
+            ApplyViewportMetrics(force: true);
+            UpdateClock();
+            _clock.Start();
+
+            await YieldUiAsync();
+
+            var services = AppComposition.Services;
+            if (services is null)
+            {
+                await BuildChromeAndMenusAsync();
+                return;
+            }
+
+            _terminalName = await Task.Run(async () =>
+                    await services.GetRequiredService<ILoginService>().GetFirstTerminalNameAsync() ?? string.Empty)
+                .ConfigureAwait(true);
+
+            await YieldUiAsync();
+
+            if (OperatingSystem.IsAndroid())
+            {
+                MobileHostView.UpdateLoadingMessage("A carregar o catálogo...");
+            }
+
+            await ReloadCatalogAsync(refreshMenus: false);
+            ApplyCatalogSelectionDefaults();
+
+            await YieldUiAsync();
+
+            if (OperatingSystem.IsAndroid())
+            {
+                MobileHostView.UpdateLoadingMessage("A preparar menus...");
+            }
+
+            await RefreshWorkSessionAsync();
+            await ReloadAccessAsync();
+            await YieldUiAsync();
+
+            // Bounds/ClientSize já estáveis: um único BuildChrome + menus (chunked no Android).
+            ApplyViewportMetrics(force: true);
+            await BuildChromeAndMenusAsync();
+            if (_terminalLabel is not null)
+            {
+                _terminalLabel.Text = SessionCaption.Format(_terminalName, _userName);
+            }
+
+            await YieldUiAsync();
+            await LoadDefaultTableAsync();
+            await ShowStartupWizardIfNeededAsync();
+            ShowFirstSaleTipIfNeeded();
+        }
+        finally
+        {
+            _openingHost = false;
+        }
+    }
+
+    private async Task ShowStartupWizardIfNeededAsync()
+    {
+        if (_terminalOpen)
+        {
             return;
         }
 
-        _terminalName = await services.GetRequiredService<ILoginService>().GetFirstTerminalNameAsync() ?? string.Empty;
-        if (_terminalLabel is not null)
+        StartupOverlay.IsVisible = true;
+        var shown = await StartupHost.ShowAsync();
+        if (shown == false)
         {
-            _terminalLabel.Text = SessionCaption.Format(_terminalName, _userName);
+            StartupOverlay.IsVisible = false;
         }
-
-        await ReloadCatalogAsync();
-        _familyId = _catalog.Families.FirstOrDefault()?.Id;
-        _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
-        await RefreshWorkSessionAsync();
-        RefreshMenus();
-        await LoadDefaultTableAsync();
     }
 
-    private void RelayoutForViewport()
+    private async void OnStartupWizardFinished(object? sender, FrontOfficeStartupResult result)
     {
+        StartupOverlay.IsVisible = false;
+        await RefreshWorkSessionAsync();
+        if (result.SessionOpened == false)
+        {
+            return;
+        }
+
+        string? printError = null;
+        try
+        {
+            printError = await PrintSessionMovementAsync("open-session");
+        }
+        catch
+        {
+            // Printing must not block opening the floor.
+        }
+
+        if (string.IsNullOrWhiteSpace(printError) == false)
+        {
+            ShowQuestion(TicketPrompt.Notice, "Caixa", printError, question: false, confirmText: "Ok", showCancel: false);
+        }
+
+        ShowFirstSaleTipIfNeeded();
+    }
+
+    private void ShowFirstSaleTipIfNeeded()
+    {
+        if (_terminalOpen == false
+            || FrontOfficeFirstSaleTipStore.IsSeen()
+            || StartupOverlay.IsVisible
+            || FirstSaleTipOverlay.IsVisible)
+        {
+            return;
+        }
+
+        FirstSaleTipOverlay.IsVisible = true;
+    }
+
+    /// <summary>
+    /// Liberta o UI thread (prioridade Background + frame) para o Android não disparar ANR.
+    /// </summary>
+    private static async Task YieldUiAsync(bool paintFrame = true)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        if (paintFrame == false)
+        {
+            return;
+        }
+
+        await Task.Delay(16);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+    }
+
+    private void RelayoutForViewport(bool force = false)
+    {
+        if (_openingHost && force == false)
+        {
+            return;
+        }
+
         var next = UiViewport.From(this);
-        if (next.Width == _viewport.Width
+        // Chrome portrait (tabs) só no Android — Windows mantém FO landscape clássico.
+        var preferPortrait = OperatingSystem.IsAndroid() && next.PreferFrontOfficePortrait;
+        if (force == false
+            && next.Width == _viewport.Width
             && next.Height == _viewport.Height
+            && preferPortrait == _layout.IsPortrait
             && Surface.Children.Count > 0)
         {
             return;
         }
 
+        ApplyViewportMetrics(force: true);
+        if (preferPortrait)
+        {
+            var generation = ++_relayoutGeneration;
+            _ = RelayoutChromeAsync(generation);
+            return;
+        }
+
+        BuildChrome();
+        RefreshMenus();
+        FitHostedOverlays();
+    }
+
+    private void ApplyViewportMetrics(bool force)
+    {
+        var next = UiViewport.From(this);
+        var preferPortrait = OperatingSystem.IsAndroid() && next.PreferFrontOfficePortrait;
+        if (force == false
+            && next.Width == _viewport.Width
+            && next.Height == _viewport.Height
+            && preferPortrait == _layout.IsPortrait)
+        {
+            return;
+        }
+
         _viewport = next;
-        _layout = PosLayout.For(_viewport.Width, _viewport.Height);
-        Classes.Set("pos_portrait", _viewport.IsPortrait);
-        Classes.Set("pos_landscape", _viewport.IsLandscape);
+        // Android FO: PreferFrontOfficePortrait força tabs; Windows nunca.
+        _layout = PosLayout.For(_viewport.Width, _viewport.Height, preferPortrait);
+        Classes.Set("pos_portrait", preferPortrait);
+        Classes.Set("pos_landscape", preferPortrait == false);
+        if (preferPortrait)
+        {
+            _showFavorites = _portraitTab == PortraitBrowseTab.Favorites;
+        }
+    }
+
+    private async Task RelayoutChromeAsync(int generation)
+    {
+        await YieldUiAsync();
+        if (generation != _relayoutGeneration)
+        {
+            return;
+        }
+
+        await BuildChromeAndMenusAsync();
+        if (generation != _relayoutGeneration)
+        {
+            return;
+        }
+
+        FitHostedOverlays();
+    }
+
+    private async Task BuildChromeAndMenusAsync()
+    {
+        // Cancela refresh chunked em curso (SizeChanged / Relayout a meio do OpenAsync).
+        var chromeGeneration = ++_chromeBuildGeneration;
+        _menuVersion++;
+
+        if (OperatingSystem.IsAndroid())
+        {
+            BuildChrome();
+            await YieldUiAsync();
+            if (chromeGeneration != _chromeBuildGeneration)
+            {
+                return;
+            }
+
+            await RefreshMenusChunkedAsync();
+            return;
+        }
+
         BuildChrome();
         RefreshMenus();
     }
 
-    private async Task ReloadCatalogAsync()
+    private void ApplyCatalogSelectionDefaults()
+    {
+        _familyId = _catalog.Families.FirstOrDefault()?.Id;
+        _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
+
+        // Android portrait: Favoritos vazio ⇒ começar em Famílias.
+        var preferPortrait = OperatingSystem.IsAndroid()
+            && (_layout.IsPortrait || _viewport.PreferFrontOfficePortrait);
+        if (preferPortrait
+            && _portraitTab == PortraitBrowseTab.Favorites
+            && _catalog.Articles.Any(item => item.Favorite) == false)
+        {
+            _portraitTab = PortraitBrowseTab.Families;
+            _showFavorites = false;
+        }
+    }
+
+    private int OverlayBottomReserve()
+        => FloatingToolbarHost.IsVisible ? PortraitChrome.FloatingToolbarReserve : 0;
+
+    private void FitHostedOverlays()
+    {
+        // Dock FO: reserva inferior em portrait para o modal não colidir com a toolbar.
+        var bottomReserve = OverlayBottomReserve();
+        var sessionW = SessionCash.IsVisible ? 680.0 : 428.0;
+        var sessionH = SessionCash.IsVisible ? 360.0 : 165.0;
+        var listW = TablesBar.IsVisible ? 880.0 : 560.0;
+        var listH = TablesBar.IsVisible ? 520.0 : 360.0;
+        PortraitChrome.FitOverlay(DocumentsFrame, this, 1100, 700, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(ReceiptFrame, this, 1100, 700, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(EntityFrame, this, 1100, 700, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(StockFrame, this, 1100, 700, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(ListFrame, this, listW, listH, lockHeight: TablesBar.IsVisible, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(OrdersFrame, this, 560, 360, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(VoltaFrame, this, 620, 430, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(SessionFrame, this, sessionW, sessionH, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(DocumentsMenuFrame, this, 581, 286, lockHeight: false, bottomReserve: bottomReserve);
+        if (PricePad.IsVisible)
+        {
+            // Same footprint as Payments "Valor entregue" cash pad.
+            PortraitChrome.FitOverlay(TicketFrame, this, 680, 600, lockHeight: false, bottomReserve: bottomReserve);
+        }
+        else if (_splitHost?.IsVisible == true)
+        {
+            PortraitChrome.FitOverlay(TicketFrame, this, 420, 390, lockHeight: false, bottomReserve: bottomReserve);
+        }
+        else if (_pinPad?.IsVisible == true)
+        {
+            PortraitChrome.FitOverlay(TicketFrame, this, 340, 460, lockHeight: false, bottomReserve: bottomReserve);
+        }
+        else if (TicketKeypad.IsVisible)
+        {
+            // Digit-only quantity/weight pad (no side presets).
+            PortraitChrome.FitOverlay(TicketFrame, this, 420, 540, lockHeight: false, bottomReserve: bottomReserve);
+        }
+        else
+        {
+            PortraitChrome.FitToContent(TicketFrame, this, 480, minWidth: 360, bottomReserve: bottomReserve);
+        }
+
+        PortraitChrome.FitToContent(QuitFrame, this, 480, minWidth: 360, bottomReserve: bottomReserve);
+    }
+
+    private async Task ReloadCatalogAsync(bool refreshMenus = true)
     {
         var services = AppComposition.Services;
         if (services is null)
@@ -223,10 +546,20 @@ public partial class PosWindow : Window, IOfficeSurface
 
         try
         {
-            _catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync();
+            // Carga EF no thread pool — evita bloquear o UI durante queries longas.
+            _catalog = await Task.Run(async () =>
+                    await services.GetRequiredService<IPosCatalogService>().LoadAsync())
+                .ConfigureAwait(true);
+            AppLogging.Information(
+                "[PosWindow] Catalog loaded: {Families} families, {Subfamilies} subfamilies, {Articles} articles, {Favorites} favorites",
+                _catalog.Families.Count,
+                _catalog.Subfamilies.Count,
+                _catalog.Articles.Count,
+                _catalog.Articles.Count(item => item.Favorite));
         }
-        catch
+        catch (Exception ex)
         {
+            AppLogging.Warning(ex, "[PosWindow] Failed to load POS catalog");
             return;
         }
 
@@ -241,7 +574,20 @@ public partial class PosWindow : Window, IOfficeSurface
             _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
         }
 
-        RefreshMenus();
+        var preferPortrait = OperatingSystem.IsAndroid()
+            && (_layout.IsPortrait || _viewport.PreferFrontOfficePortrait);
+        if (preferPortrait
+            && _portraitTab == PortraitBrowseTab.Favorites
+            && _catalog.Articles.Any(item => item.Favorite) == false)
+        {
+            _portraitTab = PortraitBrowseTab.Families;
+            _showFavorites = false;
+        }
+
+        if (refreshMenus)
+        {
+            RefreshMenus();
+        }
     }
 
     private void BuildChrome()
@@ -252,87 +598,124 @@ public partial class PosWindow : Window, IOfficeSurface
         _padButtons.Clear();
         var layout = _layout;
 
-        Avalonia.Media.IImage? logoSource = null;
-        try
-        {
-            logoSource = AppBranding.LoadLoginLogo();
-        }
-        catch
-        {
-            // BrandingItens / missing assets must not block POS after login.
-        }
+        _terminalLabel = null;
+        _sessionStateLabel = null;
+        _clockDateLabel = null;
+        _clockTimeLabel = null;
+        _currentTableLabel = null;
+        _amountDue = null;
 
-        var logoImage = new Image
+        // Portrait: no logo / terminal / clock — only articles + ticket zones.
+        if (layout.IsPortrait == false)
         {
-            Classes = { "pos_logo" },
-            Source = logoSource
-        };
-        RenderOptions.SetBitmapInterpolationMode(logoImage, BitmapInterpolationMode.HighQuality);
-        var logo = new Border { Classes = { "pos_logo_box" } };
-        logo.Child = logoImage;
-        logo.DoubleTapped += async (_, _) =>
-        {
-            var error = await FrontOfficePrinting.OpenDrawerAsync();
-            if (string.IsNullOrWhiteSpace(error) == false)
+            Avalonia.Media.IImage? logoSource = null;
+            try
             {
-                ShowQuestion(TicketPrompt.Notice, "Gaveta", error, question: false, confirmText: "Ok", showCancel: false);
+                logoSource = AppBranding.LoadFrontOfficeLogo();
             }
-        };
-        Place(logo, layout.LogoX, layout.LogoY, layout.LogoWidth, layout.LogoHeight);
+            catch
+            {
+                // BrandingItens / missing assets must not block POS after login.
+            }
 
-        var status = new Border { Classes = { "pos_status_bar_1" } };
-        var statusGrid = new Grid { Classes = { "pos_status_bar_content" } };
-        statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _terminalLabel = new TextBlock { Classes = { "pos_status_text" }, Text = SessionCaption.Format(_terminalName, _userName) };
-        _sessionStateLabel = new TextBlock { Classes = { "pos_status_text" }, HorizontalAlignment = HorizontalAlignment.Center, Foreground = Brushes.White };
-        Grid.SetColumn(_sessionStateLabel, 1);
-        _clockLabel = new TextBlock { Classes = { "pos_status_text" }, HorizontalAlignment = HorizontalAlignment.Right };
-        Grid.SetColumn(_clockLabel, 2);
-        statusGrid.Children.Add(_terminalLabel);
-        statusGrid.Children.Add(_sessionStateLabel);
-        statusGrid.Children.Add(_clockLabel);
-        status.Child = statusGrid;
-        Place(status, layout.StatusBar1X, layout.StatusBar1Y, layout.StatusBar1Width, layout.StatusBar1Height);
+            var logoImage = new Image
+            {
+                Classes = { "pos_logo" },
+                Source = logoSource,
+                Stretch = Avalonia.Media.Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            RenderOptions.SetBitmapInterpolationMode(logoImage, BitmapInterpolationMode.HighQuality);
+            var logo = new Border { Classes = { "pos_logo_box" } };
+            logo.Child = logoImage;
+            logo.DoubleTapped += (_, _) => OpenCashDrawer();
+            Place(logo, layout.LogoX, layout.LogoY, layout.LogoWidth, layout.LogoHeight);
 
-        if (layout.StatusBar2Width > 0)
-        {
-            var order = new Border { Classes = { "pos_status_bar_2" } };
-            var orderGrid = new Grid { Classes = { "pos_status_bar_content" } };
-            orderGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            orderGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-            orderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-            orderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
-            AddStatusText(orderGrid, "Ordem", 0, 0, "pos_status_text_small", HorizontalAlignment.Left);
-            _currentTableLabel = new TextBlock { Classes = { "pos_status_text" }, Text = CurrentTableCaption(), HorizontalAlignment = HorizontalAlignment.Left };
-            Grid.SetRow(_currentTableLabel, 1);
-            orderGrid.Children.Add(_currentTableLabel);
-            AddStatusText(orderGrid, "Total a pagar", 0, 1, "pos_status_text_small", HorizontalAlignment.Right);
-            _amountDue = new TextBlock { Classes = { "pos_status_text" }, Text = "0", HorizontalAlignment = HorizontalAlignment.Right };
-            Grid.SetRow(_amountDue, 1);
-            Grid.SetColumn(_amountDue, 1);
-            orderGrid.Children.Add(_amountDue);
-            order.Child = orderGrid;
-            Place(order, layout.StatusBar2X, layout.StatusBar2Y, layout.StatusBar2Width, layout.StatusBar2Height);
+            var status = new Border { Classes = { "pos_status_bar_1" } };
+            var statusGrid = new Grid { Classes = { "pos_status_bar_content" } };
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+            _terminalLabel = new TextBlock { Classes = { "pos_status_text" }, Text = SessionCaption.Format(_terminalName, _userName) };
+            _sessionStateLabel = new TextBlock { Classes = { "pos_status_text" }, HorizontalAlignment = HorizontalAlignment.Center };
+            Grid.SetColumn(_sessionStateLabel, 1);
+            _clockDateLabel = new TextBlock { Classes = { "pos_status_text" } };
+            _clockTimeLabel = new TextBlock { Classes = { "pos_status_text" } };
+            var clockIcon = new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+            {
+                Classes = { "pos_status_clock_icon" },
+                Path = ClockIconPath
+            };
+            var clockPanel = new StackPanel
+            {
+                Classes = { "pos_status_clock" },
+                Orientation = Orientation.Horizontal,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Spacing = 8,
+                Children = { _clockDateLabel, clockIcon, _clockTimeLabel }
+            };
+            Grid.SetColumn(clockPanel, 2);
+            statusGrid.Children.Add(_terminalLabel);
+            statusGrid.Children.Add(_sessionStateLabel);
+            statusGrid.Children.Add(clockPanel);
+            status.Child = statusGrid;
+            Place(status, layout.StatusBar1X, layout.StatusBar1Y, layout.StatusBar1Width, layout.StatusBar1Height);
+
+            if (layout.StatusBar2Width > 0)
+            {
+                var order = new Border { Classes = { "pos_status_bar_2" } };
+                var orderGrid = new Grid { Classes = { "pos_status_bar_content" } };
+                orderGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                orderGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+                orderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                orderGrid.RowDefinitions.Add(new RowDefinition(GridLength.Star));
+                AddStatusText(orderGrid, TableSingularLabel, 0, 0, "pos_status_text_small", HorizontalAlignment.Left);
+                _currentTableLabel = new TextBlock { Classes = { "pos_status_text" }, Text = CurrentTableCaption(), HorizontalAlignment = HorizontalAlignment.Left };
+                Grid.SetRow(_currentTableLabel, 1);
+                orderGrid.Children.Add(_currentTableLabel);
+                AddStatusText(orderGrid, "Total a pagar", 0, 1, "pos_status_text_small", HorizontalAlignment.Right);
+                _amountDue = new TextBlock { Classes = { "pos_status_text" }, Text = "0", HorizontalAlignment = HorizontalAlignment.Right };
+                Grid.SetRow(_amountDue, 1);
+                Grid.SetColumn(_amountDue, 1);
+                orderGrid.Children.Add(_amountDue);
+                order.Child = orderGrid;
+                Place(order, layout.StatusBar2X, layout.StatusBar2Y, layout.StatusBar2Width, layout.StatusBar2Height);
+            }
         }
 
         PlaceTicketList(layout);
         PlaceTicketPad(layout);
         PlaceToolbar(layout);
 
-        _familyPrevious = CreateScroll("avares://LogicPOS.App/Assets/Images/button_family_scroll_up.png", () => ChangePage(ref _familyPage, -1, FamilyPageCount()));
-        _familyNext = CreateScroll("avares://LogicPOS.App/Assets/Images/button_family_scroll_down.png", () => ChangePage(ref _familyPage, 1, FamilyPageCount()));
-        _subfamilyPrevious = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_left.png", () => ChangePage(ref _subfamilyPage, -1, SubfamilyPageCount()));
-        _subfamilyNext = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_right.png", () => ChangePage(ref _subfamilyPage, 1, SubfamilyPageCount()));
-        _articlePrevious = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_left.png", () => ChangePage(ref _articlePage, -1, ArticlePageCount()));
-        _articleNext = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_right.png", () => ChangePage(ref _articlePage, 1, ArticlePageCount()));
-        Place(_familyPrevious, layout.FamilyPreviousX, layout.FamilyPreviousY, layout.ButtonWidth, layout.StatusBar1Height);
-        Place(_familyNext, layout.FamilyNextX, layout.FamilyNextY, layout.ButtonWidth, layout.StatusBar1Height);
-        Place(_subfamilyPrevious, layout.SubfamilyPreviousX, layout.SubfamilyPreviousY, layout.ScrollWidth, layout.StatusBar1Height);
-        Place(_subfamilyNext, layout.SubfamilyNextX, layout.SubfamilyNextY, layout.ScrollWidth, layout.StatusBar1Height);
-        Place(_articlePrevious, layout.ArticlePreviousX, layout.ArticlePreviousY, layout.ScrollWidth, layout.StatusBar1Height);
-        Place(_articleNext, layout.ArticleNextX, layout.ArticleNextY, layout.ScrollWidth, layout.StatusBar1Height);
+        _familyPrevious = CreateScroll(ScrollChevron.Up, () => ChangePage(ref _familyPage, -1, FamilyPageCount()));
+        _familyNext = CreateScroll(ScrollChevron.Down, () => ChangePage(ref _familyPage, 1, FamilyPageCount()));
+        _subfamilyPrevious = CreateScroll(ScrollChevron.Left, () => ChangePage(ref _subfamilyPage, -1, SubfamilyPageCount()));
+        _subfamilyNext = CreateScroll(ScrollChevron.Right, () => ChangePage(ref _subfamilyPage, 1, SubfamilyPageCount()));
+        if (layout.IsPortrait)
+        {
+            // Em portrait as setas flanqueiam a pesquisa (cima / baixo).
+            _articlePrevious = CreateScroll(
+                ScrollChevron.Up,
+                () => ChangePage(ref _articlePage, -1, ArticlePageCount()));
+            _articleNext = CreateScroll(
+                ScrollChevron.Down,
+                () => ChangePage(ref _articlePage, 1, ArticlePageCount()));
+            Place(_articlePrevious, layout.ArticlePreviousX, layout.ArticlePreviousY, layout.ScrollWidth, layout.SearchBarHeight);
+            Place(_articleNext, layout.ArticleNextX, layout.ArticleNextY, layout.ScrollWidth, layout.SearchBarHeight);
+        }
+        else
+        {
+            _articlePrevious = CreateScroll(ScrollChevron.Left, () => ChangePage(ref _articlePage, -1, ArticlePageCount()));
+            _articleNext = CreateScroll(ScrollChevron.Right, () => ChangePage(ref _articlePage, 1, ArticlePageCount()));
+            Place(_familyPrevious, layout.FamilyPreviousX, layout.FamilyPreviousY, layout.ButtonWidth, layout.StatusBar1Height);
+            Place(_familyNext, layout.FamilyNextX, layout.FamilyNextY, layout.ButtonWidth, layout.StatusBar1Height);
+            Place(_subfamilyPrevious, layout.SubfamilyPreviousX, layout.SubfamilyPreviousY, layout.ScrollWidth, layout.StatusBar1Height);
+            Place(_subfamilyNext, layout.SubfamilyNextX, layout.SubfamilyNextY, layout.ScrollWidth, layout.StatusBar1Height);
+            Place(_articlePrevious, layout.ArticlePreviousX, layout.ArticlePreviousY, layout.ScrollWidth, layout.StatusBar1Height);
+            Place(_articleNext, layout.ArticleNextX, layout.ArticleNextY, layout.ScrollWidth, layout.StatusBar1Height);
+        }
     }
 
     private void PlaceTicketList(PosLayout layout)
@@ -340,6 +723,11 @@ public partial class PosWindow : Window, IOfficeSurface
         var list = new Border { Classes = { "pos_ticket_list" } };
         var dock = new DockPanel { LastChildFill = true };
         var total = new Border { Classes = { "pos_ticket_total" } };
+        if (layout.IsPortrait)
+        {
+            total.Classes.Add("pos_ticket_total_portrait");
+        }
+
         DockPanel.SetDock(total, Dock.Bottom);
         var totalGrid = new Grid { Classes = { "pos_status_bar_content" } };
         totalGrid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
@@ -370,32 +758,72 @@ public partial class PosWindow : Window, IOfficeSurface
         dock.Children.Add(header);
         dock.Children.Add(_ticketLines);
         list.Child = dock;
-        var buttonLeft = layout.TicketPadX + PosLayout.Margin + 2;
-        var buttonTop = layout.TicketPadY + PosLayout.Margin + 2;
-        var buttonWidth = (layout.TicketButtonWidth * PosLayout.TicketColumns) - 4;
         const int totalGap = 12;
-        Place(list, buttonLeft, layout.TicketListY, buttonWidth, Math.Max(0, buttonTop - layout.TicketListY - totalGap));
+        if (layout.IsPortrait)
+        {
+            Place(
+                list,
+                layout.TicketListX + PosLayout.Margin,
+                layout.TicketListY,
+                Math.Max(0, layout.TicketListWidth - (PosLayout.Margin * 2)),
+                Math.Max(0, layout.TicketListHeight));
+        }
+        else
+        {
+            var buttonLeft = layout.TicketPadX + PosLayout.Margin + 2;
+            var buttonTop = layout.TicketPadY + PosLayout.Margin + 2;
+            var buttonWidth = (layout.TicketButtonWidth * PosLayout.TicketColumns) - 4;
+            Place(list, buttonLeft, layout.TicketListY, buttonWidth, Math.Max(0, buttonTop - layout.TicketListY - totalGap));
+        }
+
         RefreshTicket();
     }
 
     private void PlaceTicketPad(PosLayout layout)
     {
-        AddPadButton("Anterior", "icon_pos_ticketpad_prev.png", 0, 0, 1, "pos_pad_button_grey", SelectPreviousLine);
-        AddPadButton("Próximo", "icon_pos_ticketpad_next.png", 0, 1, 1, "pos_pad_button_grey", SelectNextLine);
-        AddPadButton("Eliminar", "icon_pos_ticketpad_delete.png", 0, 2, 1, "pos_pad_button_grey", RequestDeleteTicket);
-        AddPadButton("Quantidade", "icon_pos_ticketpad_change_quantity.png", 0, 3, 1, "pos_pad_button_grey", RequestQuantity);
-        AddPadButton("Aumentar", "icon_pos_ticketpad_increase.png", 1, 0, 1, "pos_pad_button_grey", IncreaseSelected);
-        AddPadButton("Diminuir", "icon_pos_ticketpad_decrease.png", 1, 1, 1, "pos_pad_button_grey", DecreaseSelected);
-        AddPadButton("Alt. lista", "icon_pos_ticketpad_list_mode.png", 1, 2, 1, "pos_pad_button_grey", ToggleListMode);
-        AddPadButton("Preço", "icon_pos_ticketpad_change_price.png", 1, 3, 1, "pos_pad_button_grey", RequestPrice);
-        AddPadButton("Fin.pedido", "icon_pos_retail_ticketpad_finish_order.png", 2, 0, 1, "pos_pad_button_green", FinishTicket);
-        AddPadButton("Dividir", "icon_pos_ticketpad_payments.png", 3, 0, 1, "pos_pad_button_grey", RequestSplit);
-        AddPadButton("Pagamentos", "icon_pos_ticketpad_payments.png", 2, 1, 1, "pos_pad_button_green", RequestPayments);
-        AddPadButton("Reemb. Volta", "icon_pos_ticketpad_payments.png", 3, 1, 1, "pos_pad_button_grey", ShowVoltaRefund);
-        AddPadButton("Ordens", "icon_pos_retail_view_orders.png", 2, 2, 1, "pos_pad_button_green", ShowOrders);
-        AddPadButton("Cartão", "icon_pos_ticketpad_card_entry.png", 3, 2, 1, "pos_pad_button_grey", RequestCard);
-        AddPadButton("Cód.Barras/Artigo", "icon_pos_ticketpad_barcode.png", 2, 3, 1, "pos_pad_button_grey", RequestBarcode);
-        AddPadButton("Peso", "icon_pos_ticketpad_weight.png", 3, 3, 1, "pos_pad_button_grey", RequestWeight);
+        if (layout.IsPortrait)
+        {
+            // Compacto 6×3 (ícones só) — inclui os botões que o landscape já tinha.
+            AddPadButton("Anterior", "icon_pos_ticketpad_prev.png", 0, 0, 1, "pos_pad_button_grey", SelectPreviousLine);
+            AddPadButton("Aumentar", "icon_pos_ticketpad_increase.png", 1, 0, 1, "pos_pad_button_grey", IncreaseSelected);
+            AddPadButton("Eliminar", "icon_pos_ticketpad_delete.png", 2, 0, 1, "pos_pad_button_grey", RequestDeleteTicket);
+            AddPadButton("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", 3, 0, 1, "pos_pad_button_green", FinishTicket);
+            AddPadButton("Pagamentos", "icon_pos_ticketpad_payments.png", 4, 0, 1, "pos_pad_button_green", RequestPayments);
+            AddPadButton(TablesPadLabel, "icon_pos_retail_view_orders.png", 5, 0, 1, "pos_pad_button_green", ShowOrders);
+            AddPadButton("Próximo", "icon_pos_ticketpad_next.png", 0, 1, 1, "pos_pad_button_grey", SelectNextLine);
+            AddPadButton("Diminuir", "icon_pos_ticketpad_decrease.png", 1, 1, 1, "pos_pad_button_grey", DecreaseSelected);
+            AddPadButton("Quantidade", "icon_pos_ticketpad_change_quantity.png", 2, 1, 1, "pos_pad_button_grey", RequestQuantity);
+            AddPadButton("Preço", "icon_pos_ticketpad_change_price.png", 3, 1, 1, "pos_pad_button_grey", RequestPrice);
+            AddPadButton("Cartão", "icon_pos_ticketpad_card_entry.png", 4, 1, 1, "pos_pad_button_grey", RequestCard);
+            AddPadButton("Alternar lista", "icon_pos_ticketpad_list_mode.png", 5, 1, 1, "pos_pad_button_grey", ToggleListMode);
+            AddPadButton("Dividir", "icon_pos_ticketpad_split_payments.png", 0, 2, 1, "pos_pad_button_grey", RequestSplit);
+            AddPadButton("Reembolso de depósito", "icon_pos_ticketpad_payments.png", 1, 2, 1, "pos_pad_button_grey", ShowVoltaRefund);
+            AddPadButton("Código de barras/Artigo", "icon_pos_ticketpad_barcode.png", 2, 2, 1, "pos_pad_button_grey", RequestBarcode);
+            AddPadButton("Peso", "icon_pos_ticketpad_weight.png", 3, 2, 1, "pos_pad_button_grey", RequestWeight, forceCaption: true);
+            AddPadButton("Desconto", "icon_pos_ticketpad_decrease.png", 4, 2, 1, "pos_pad_button_grey", RequestDiscount, forceCaption: true);
+        }
+        else
+        {
+            AddPadButton("Anterior", "icon_pos_ticketpad_prev.png", 0, 0, 1, "pos_pad_button_grey", SelectPreviousLine);
+            AddPadButton("Próximo", "icon_pos_ticketpad_next.png", 0, 1, 1, "pos_pad_button_grey", SelectNextLine);
+            AddPadButton("Eliminar", "icon_pos_ticketpad_delete.png", 0, 2, 1, "pos_pad_button_grey", RequestDeleteTicket);
+            AddPadButton("Quantidade", "icon_pos_ticketpad_change_quantity.png", 0, 3, 1, "pos_pad_button_grey", RequestQuantity);
+            AddPadButton("Aumentar", "icon_pos_ticketpad_increase.png", 1, 0, 1, "pos_pad_button_grey", IncreaseSelected);
+            AddPadButton("Diminuir", "icon_pos_ticketpad_decrease.png", 1, 1, 1, "pos_pad_button_grey", DecreaseSelected);
+            AddPadButton("Alternar lista", "icon_pos_ticketpad_list_mode.png", 1, 2, 1, "pos_pad_button_grey", ToggleListMode);
+            AddPadButton("Preço", "icon_pos_ticketpad_change_price.png", 1, 3, 1, "pos_pad_button_grey", RequestPrice);
+            // Greens on the right column (like FO primary actions in 1.4 preference).
+            AddPadButton("Dividir", "icon_pos_ticketpad_split_payments.png", 2, 0, 1, "pos_pad_button_grey", RequestSplit);
+            AddPadButton("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", 3, 0, 1, "pos_pad_button_green", FinishTicket);
+            AddPadButton("Reembolso de depósito", "icon_pos_ticketpad_payments.png", 2, 1, 1, "pos_pad_button_grey", ShowVoltaRefund);
+            AddPadButton("Pagamentos", "icon_pos_ticketpad_payments.png", 3, 1, 1, "pos_pad_button_green", RequestPayments);
+            AddPadButton("Cartão", "icon_pos_ticketpad_card_entry.png", 2, 2, 1, "pos_pad_button_grey", RequestCard);
+            AddPadButton(TablesPadLabel, "icon_pos_retail_view_orders.png", 3, 2, 1, "pos_pad_button_green", ShowOrders);
+            AddPadButton("Código de barras/Artigo", "icon_pos_ticketpad_barcode.png", 2, 3, 1, "pos_pad_button_grey", RequestBarcode);
+            AddPadButton("Peso", "icon_pos_ticketpad_weight.png", 3, 3, 1, "pos_pad_button_grey", RequestWeight, half: 0, forceCaption: true);
+            AddPadButton("Desconto", "icon_pos_ticketpad_decrease.png", 3, 3, 1, "pos_pad_button_grey", RequestDiscount, half: 1, forceCaption: true);
+        }
+
         ApplyFrontOfficeRules();
     }
 
@@ -407,36 +835,142 @@ public partial class PosWindow : Window, IOfficeSurface
             ("BackOffice", "icon_pos_toolbar_back_office.png", "pos_toolbar_button", ShowBackOffice),
             ("Sair da Sessão", "icon_pos_toolbar_logout_user.png", "pos_toolbar_button", Logout),
             ("Utilizador", "icon_pos_toolbar_show_change_user_dialog.png", "pos_toolbar_button", ShowChangeUser),
-            ("Sessão", "icon_pos_toolbar_cashdrawer.png", "pos_toolbar_button", ShowSession),
+            ("Sessão", "icon_pos_toolbar_start_stop_worksession_period_day.png", "pos_toolbar_button", ShowSession),
+            ("Gaveta", "icon_pos_toolbar_cashdrawer.png", "pos_toolbar_button", OpenCashDrawer),
             ("Relatórios", "icon_pos_toolbar_reports.png", "pos_toolbar_button", ShowReports),
             ("Documentos", "icon_pos_toolbar_finance_document.png", "pos_toolbar_button", ShowDocuments),
             ("Novo Doc.", "icon_pos_toolbar_finance_new_document.png", "pos_toolbar_button", () => _ = ShowNewDocumentAsync())
         };
 
-        var x = layout.ToolbarX + PosLayout.Margin;
-        var y = layout.ToolbarY + PosLayout.Margin;
-        foreach (var item in buttons)
-        {
-            var button = new Button
-            {
-                Classes = { item.Style },
-                Content = CreateIconContent($"avares://LogicPOS.App/Assets/Images/Pos/{item.Icon}", item.Text, layout.ToolbarIconSize)
-            };
-            if (item.Click is not null)
-            {
-                var click = item.Click;
-                button.Click += (_, _) => click();
-            }
+        // Portrait uses the floating pill; landscape keeps the classic bottom toolbar.
+        var useFloating = layout.IsPortrait;
+        FloatingToolbarHost.IsVisible = useFloating;
+        FloatingToolbarButtons.Children.Clear();
 
-            Place(button, x, y, layout.ToolbarButtonWidth, layout.ToolbarButtonHeight, inset: 2);
-            _toolbarButtons[item.Text] = button;
-            x += layout.ToolbarButtonWidth;
+        if (useFloating)
+        {
+            PlaceFloatingToolbar(layout, buttons);
+        }
+        else
+        {
+            var x = layout.ToolbarX + PosLayout.Margin;
+            var y = layout.ToolbarY + PosLayout.Margin;
+            // Fit all toolbar buttons inside ToolbarWidth — never spill onto the ticket pad.
+            var available = Math.Max(buttons.Length, layout.ToolbarWidth - (PosLayout.Margin * 2));
+            var buttonWidth = Math.Min(layout.ToolbarButtonWidth, available / buttons.Length);
+            var iconSize = Math.Min(layout.ToolbarIconSize, Math.Max(16, buttonWidth - 12));
+            foreach (var item in buttons)
+            {
+                var button = CreateToolbarButton(item.Text, item.Icon, item.Style, item.Click, iconSize);
+                Place(button, x, y, buttonWidth, layout.ToolbarButtonHeight, inset: 2);
+                _toolbarButtons[item.Text] = button;
+                x += buttonWidth;
+            }
         }
 
         ApplyFrontOfficeRules();
     }
 
+    private void PlaceFloatingToolbar(
+        PosLayout layout,
+        (string Text, string Icon, string Style, Action? Click)[] buttons)
+    {
+        FloatingToolbarButtons.Columns = buttons.Length;
+        FloatingToolbarButtons.Rows = 1;
+        var iconSize = Math.Min(layout.ToolbarIconSize, 28);
+        foreach (var item in buttons)
+        {
+            var button = CreateToolbarButton(item.Text, item.Icon, item.Style, item.Click, iconSize, iconOnly: true);
+            button.Classes.Add("pos_toolbar_float_button");
+            ToolTip.SetTip(button, ListingLabelTips.Tooltip(item.Text));
+            FloatingToolbarButtons.Children.Add(button);
+            _toolbarButtons[item.Text] = button;
+        }
+    }
+
+    private Button CreateToolbarButton(
+        string text,
+        string icon,
+        string style,
+        Action? click,
+        int iconSize,
+        bool iconOnly = false)
+    {
+        var button = new Button
+        {
+            Classes = { style },
+            Content = CreateIconContent($"avares://LogicPOS.App/Assets/Images/Pos/{icon}", text, iconSize, iconOnly)
+        };
+        if (click is not null)
+        {
+            button.Click += (_, _) => click();
+        }
+
+        return button;
+    }
+
     private void RefreshMenus()
+    {
+        // Android portrait: criar tabs/faixa/grelha com yields para não ANR.
+        if (OperatingSystem.IsAndroid() && _layout.IsPortrait)
+        {
+            _ = RefreshMenusChunkedAsync();
+            return;
+        }
+
+        RefreshMenusCore();
+    }
+
+    private void RefreshMenusCore()
+    {
+        ClearMenuControls();
+        var version = ++_menuVersion;
+        var layout = _layout;
+        var images = layout.IsPortrait
+            ? RefreshPortraitMenus(layout)
+            : RefreshLandscapeMenus(layout);
+
+        FinishMenuRefresh(images, version);
+    }
+
+    private async Task RefreshMenusChunkedAsync()
+    {
+        ClearMenuControls();
+        var version = ++_menuVersion;
+        var layout = _layout;
+        var images = new List<MenuImageRequest>();
+
+        PlacePortraitTabs(layout);
+        await YieldUiAsync(paintFrame: false);
+        if (version != _menuVersion)
+        {
+            return;
+        }
+
+        PlacePortraitCategoryStrip(layout, images);
+        await YieldUiAsync(paintFrame: false);
+        if (version != _menuVersion)
+        {
+            return;
+        }
+
+        PlacePortraitSearchBar(layout);
+        await YieldUiAsync(paintFrame: false);
+        if (version != _menuVersion)
+        {
+            return;
+        }
+
+        await PlaceArticleGridChunkedAsync(layout, images, version);
+        if (version != _menuVersion)
+        {
+            return;
+        }
+
+        FinishMenuRefresh(images, version);
+    }
+
+    private void ClearMenuControls()
     {
         foreach (var control in _menuControls)
         {
@@ -444,77 +978,11 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         _menuControls.Clear();
-        var version = ++_menuVersion;
-        var layout = _layout;
-        var images = new List<MenuImageRequest>();
+        _articleSearchBox = null;
+    }
 
-        var favoritesButton = CreateMenuButton(
-            "Favoritos",
-            false,
-            _showFavorites,
-            () =>
-            {
-                _showFavorites = true;
-                _articlePage = 0;
-                RefreshMenus();
-            },
-            assetImageUri: "avares://LogicPOS.App/Assets/Images/Pos/button_favorites.png");
-        PlaceMenu(favoritesButton, layout.FavoritesX, layout.FavoritesY, layout.ButtonWidth, layout.ButtonHeight);
-
-        var families = Page(_catalog.Families, _familyPage, layout.FamilyRows);
-        for (var index = 0; index < families.Count; index++)
-        {
-            var family = families[index];
-            var button = CreateMenuButton(
-                family.Text,
-                false,
-                family.Id == _familyId && _showFavorites == false,
-                () => SelectFamily(family.Id));
-            PlaceMenu(button, layout.FamilyX, layout.FamilyY + (index * layout.ButtonHeight), layout.ButtonWidth, layout.ButtonHeight);
-            images.Add(new MenuImageRequest(button, ButtonImageKind.Family, family.Id, false));
-        }
-
-        PlaceEmptySlots(families.Count, 1, layout.FamilyRows, layout.FamilyX, layout.FamilyY);
-
-        var subfamilyColumns = VisibleSubfamilyColumns();
-        var subfamilies = Page(SubfamiliesOfSelectedFamily(), _subfamilyPage, subfamilyColumns);
-        for (var index = 0; index < subfamilies.Count; index++)
-        {
-            var subfamily = subfamilies[index];
-            var button = CreateMenuButton(
-                subfamily.Text,
-                false,
-                subfamily.Id == _subfamilyId && _showFavorites == false,
-                () => SelectSubfamily(subfamily.Id));
-            PlaceMenu(button, layout.SubfamilyX + (index * layout.ButtonWidth), layout.SubfamilyY, layout.ButtonWidth, layout.ButtonHeight);
-            images.Add(new MenuImageRequest(button, ButtonImageKind.Subfamily, subfamily.Id, false));
-        }
-
-        PlaceEmptySlots(subfamilies.Count, subfamilyColumns, 1, layout.SubfamilyX, layout.SubfamilyY);
-
-        var articleCount = layout.ArticleColumns * layout.ArticleRows;
-        var articles = Page(ArticlesForCurrentView(), _articlePage, articleCount);
-        for (var index = 0; index < articles.Count; index++)
-        {
-            var column = index % layout.ArticleColumns;
-            var row = index / layout.ArticleColumns;
-            var article = articles[index];
-            var button = CreateMenuButton(
-                article.Text,
-                true,
-                false,
-                () => AddArticle(article));
-            PlaceMenu(
-                button,
-                layout.ArticleX + (column * layout.ButtonWidth),
-                layout.ArticleY + (row * layout.ButtonHeight),
-                layout.ButtonWidth,
-                layout.ButtonHeight);
-            images.Add(new MenuImageRequest(button, ButtonImageKind.Article, article.Id, true));
-        }
-
-        PlaceEmptySlots(articles.Count, layout.ArticleColumns, layout.ArticleRows, layout.ArticleX, layout.ArticleY);
-
+    private void FinishMenuRefresh(List<MenuImageRequest> images, int version)
+    {
         SetScrollEnabled(_familyPrevious, _familyPage > 0);
         SetScrollEnabled(_familyNext, _familyPage < FamilyPageCount() - 1);
         SetScrollEnabled(_subfamilyPrevious, _subfamilyPage > 0);
@@ -528,6 +996,419 @@ public partial class PosWindow : Window, IOfficeSurface
         }
     }
 
+    private List<MenuImageRequest> RefreshLandscapeMenus(PosLayout layout)
+    {
+        var images = new List<MenuImageRequest>();
+
+        var favoritesButton = CreateMenuButton(
+            "Favoritos",
+            false,
+            _showFavorites,
+            () =>
+            {
+                _showFavorites = true;
+                _articlePage = 0;
+                RefreshMenus();
+            },
+            assetImageUri: "avares://LogicPOS.App/Assets/Images/Pos/button_favorites.png",
+            favorites: true);
+        var familyHasSelection = _showFavorites || _catalog.Families.Any(item => item.Id == _familyId);
+        DimIfNotSelected(favoritesButton, familyHasSelection);
+        PlaceMenu(favoritesButton, layout.FavoritesX, layout.FavoritesY, layout.ButtonWidth, layout.ButtonHeight);
+
+        var families = Page(_catalog.Families, _familyPage, layout.FamilyRows);
+        for (var index = 0; index < families.Count; index++)
+        {
+            var family = families[index];
+            var button = CreateMenuButton(
+                family.Text,
+                false,
+                family.Id == _familyId && _showFavorites == false,
+                () => SelectFamily(family.Id),
+                photoTile: true);
+            DimIfNotSelected(button, familyHasSelection);
+            PlaceMenu(button, layout.FamilyX, layout.FamilyY + (index * layout.ButtonHeight), layout.ButtonWidth, layout.ButtonHeight);
+            images.Add(new MenuImageRequest(button, ButtonImageKind.Family, family.Id, false));
+        }
+
+        PlaceEmptySlots(families.Count, 1, layout.FamilyRows, layout.FamilyX, layout.FamilyY);
+
+        var subfamilyColumns = VisibleSubfamilyColumns();
+        var subfamilies = Page(SubfamiliesOfSelectedFamily(), _subfamilyPage, subfamilyColumns);
+        var subfamilyHasSelection = _showFavorites == false
+            && SubfamiliesOfSelectedFamily().Any(item => item.Id == _subfamilyId);
+        for (var index = 0; index < subfamilies.Count; index++)
+        {
+            var subfamily = subfamilies[index];
+            var button = CreateMenuButton(
+                subfamily.Text,
+                false,
+                subfamily.Id == _subfamilyId && _showFavorites == false,
+                () => SelectSubfamily(subfamily.Id),
+                subfamily: true);
+            DimIfNotSelected(button, subfamilyHasSelection);
+            PlaceMenu(button, layout.SubfamilyX + (index * layout.ButtonWidth), layout.SubfamilyY, layout.ButtonWidth, layout.ButtonHeight);
+            images.Add(new MenuImageRequest(button, ButtonImageKind.Subfamily, subfamily.Id, false));
+        }
+
+        PlaceEmptySlots(subfamilies.Count, subfamilyColumns, 1, layout.SubfamilyX, layout.SubfamilyY);
+        PlaceArticleGrid(layout, images);
+        return images;
+    }
+
+    private List<MenuImageRequest> RefreshPortraitMenus(PosLayout layout)
+    {
+        var images = new List<MenuImageRequest>();
+        PlacePortraitTabs(layout);
+        PlacePortraitCategoryStrip(layout, images);
+        PlacePortraitSearchBar(layout);
+        PlaceArticleGrid(layout, images);
+        return images;
+    }
+
+    private void PlacePortraitTabs(PosLayout layout)
+    {
+        var tabWidth = layout.TabBarWidth / 3;
+        PlacePortraitTab(layout, "Favoritos", PortraitBrowseTab.Favorites, layout.TabBarX, tabWidth);
+        PlacePortraitTab(layout, "Famílias", PortraitBrowseTab.Families, layout.TabBarX + tabWidth, tabWidth);
+        PlacePortraitTab(layout, "Subfamílias", PortraitBrowseTab.Subfamilies, layout.TabBarX + (tabWidth * 2), tabWidth);
+    }
+
+    private void PlacePortraitTab(
+        PosLayout layout,
+        string text,
+        PortraitBrowseTab tab,
+        int x,
+        int width)
+    {
+        var selected = _portraitTab == tab;
+        var row = new StackPanel
+        {
+            Classes = { "pos_fo_tab_row" },
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        row.Children.Add(CreatePortraitTabGlyph(tab));
+        row.Children.Add(new TextBlock { Classes = { "pos_fo_tab_caption" }, Text = text });
+
+        var button = new Button
+        {
+            Classes = { "pos_fo_tab" },
+            Content = row
+        };
+        if (selected)
+        {
+            button.Classes.Add("active");
+        }
+
+        button.Click += (_, _) => SelectPortraitTab(tab);
+        PlaceMenu(button, x, layout.TabBarY, width, layout.TabBarHeight);
+    }
+
+    private static Control CreatePortraitTabGlyph(PortraitBrowseTab tab)
+    {
+        // Ícones vectoriais (estrela / cubos / árvore) alinhados ao mockup.
+        var data = tab switch
+        {
+            PortraitBrowseTab.Favorites =>
+                StreamGeometry.Parse(
+                    "M12,2.2 14.85,8.55 21.8,9.2 16.5,13.8 18.05,20.8 12,17.2 5.95,20.8 7.5,13.8 2.2,9.2 9.15,8.55 Z"),
+            PortraitBrowseTab.Families =>
+                StreamGeometry.Parse(
+                    "M2.5,11 H10.5 V19 H2.5 Z M8,5.5 H16 V13.5 H11.5 V11 H8 Z M13.5,11 H21.5 V19 H13.5 Z"),
+            _ =>
+                StreamGeometry.Parse(
+                    "M12,2.5 A2.2,2.2 0 1 1 11.99,2.5 M12,6.8 V11.2 M12,11.2 L6.2,17.2 M12,11.2 L17.8,17.2 M6.2,17.2 A2,2 0 1 1 6.19,17.2 M17.8,17.2 A2,2 0 1 1 17.79,17.2")
+        };
+
+        return new Avalonia.Controls.Shapes.Path
+        {
+            Classes = { "pos_fo_tab_glyph" },
+            Data = data
+        };
+    }
+
+    private void SelectPortraitTab(PortraitBrowseTab tab)
+    {
+        _portraitTab = tab;
+        _showFavorites = tab == PortraitBrowseTab.Favorites;
+        _articlePage = 0;
+
+        if (tab == PortraitBrowseTab.Favorites)
+        {
+            RefreshMenus();
+            return;
+        }
+
+        if (tab == PortraitBrowseTab.Families)
+        {
+            if (_familyId is null)
+            {
+                _familyId = _catalog.Families.FirstOrDefault()?.Id;
+            }
+
+            RefreshMenus();
+            return;
+        }
+
+        // Subfamílias: árvore família → filhos; se já há família, entra nos filhos.
+        if (_familyId is null)
+        {
+            _subfamilyTreeAtRoot = true;
+            _subfamilyId = null;
+        }
+        else
+        {
+            _subfamilyTreeAtRoot = false;
+            if (_subfamilyId is null
+                || SubfamiliesOfSelectedFamily().Any(item => item.Id == _subfamilyId) == false)
+            {
+                _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
+            }
+        }
+
+        RefreshMenus();
+    }
+
+    private void PlacePortraitCategoryStrip(PosLayout layout, List<MenuImageRequest> images)
+    {
+        // Faixa sempre visível (incluindo Favoritos) — paridade visual com a referência.
+        var strip = new Border { Classes = { "pos_fo_category_strip" } };
+        var scroll = new ScrollViewer
+        {
+            Classes = { "pos_fo_category_scroll" },
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Hidden,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        var row = new StackPanel
+        {
+            Classes = { "pos_fo_category_row" },
+            Orientation = Orientation.Horizontal,
+            Spacing = 6
+        };
+
+        var tileWidth = Math.Max(72, layout.ButtonWidth);
+        var tileHeight = layout.CategoryStripHeight - 4;
+
+        if (_portraitTab == PortraitBrowseTab.Favorites
+            || _portraitTab == PortraitBrowseTab.Families)
+        {
+            // Favoritos: famílias de topo para contexto; toque muda para Famílias.
+            // Families: filter articles of the selected family.
+            foreach (var family in _catalog.Families)
+            {
+                var selected = _portraitTab == PortraitBrowseTab.Families && family.Id == _familyId;
+                var button = CreateMenuButton(
+                    family.Text,
+                    false,
+                    selected,
+                    () => SelectPortraitFamily(family.Id, openSubfamilies: false),
+                    photoTile: true);
+                button.Width = tileWidth;
+                button.Height = tileHeight;
+                row.Children.Add(button);
+                images.Add(new MenuImageRequest(button, ButtonImageKind.Family, family.Id, false));
+            }
+        }
+        else if (_subfamilyTreeAtRoot)
+        {
+            // Raiz da árvore: escolher família para descer aos filhos.
+            foreach (var family in _catalog.Families)
+            {
+                var button = CreateMenuButton(
+                    family.Text,
+                    false,
+                    false,
+                    () => DrillIntoFamilySubfamilies(family.Id),
+                    photoTile: true);
+                button.Width = tileWidth;
+                button.Height = tileHeight;
+                row.Children.Add(button);
+                images.Add(new MenuImageRequest(button, ButtonImageKind.Family, family.Id, false));
+            }
+        }
+        else
+        {
+            // Filhos da família + voltar ao pai (raiz).
+            var back = CreateMenuButton(
+                "▲",
+                false,
+                false,
+                NavigateSubfamilyTreeUp);
+            back.Classes.Add("pos_fo_tree_back");
+            back.Width = Math.Min(tileWidth, 56);
+            back.Height = tileHeight;
+            row.Children.Add(back);
+
+            foreach (var subfamily in SubfamiliesOfSelectedFamily())
+            {
+                var button = CreateMenuButton(
+                    subfamily.Text,
+                    false,
+                    subfamily.Id == _subfamilyId,
+                    () => SelectSubfamily(subfamily.Id));
+                button.Width = tileWidth;
+                button.Height = tileHeight;
+                row.Children.Add(button);
+                images.Add(new MenuImageRequest(button, ButtonImageKind.Subfamily, subfamily.Id, false));
+            }
+        }
+
+        scroll.Content = row;
+        strip.Child = scroll;
+        PlaceMenu(strip, layout.CategoryStripX, layout.CategoryStripY, layout.CategoryStripWidth, layout.CategoryStripHeight);
+    }
+
+    private void PlacePortraitSearchBar(PosLayout layout)
+    {
+        var nav = layout.ScrollWidth;
+        var searchX = layout.SearchBarX + nav + 4;
+        var searchY = layout.SearchBarY;
+        var searchWidth = Math.Max(80, layout.SearchBarWidth - (nav * 2) - 8);
+        var shell = new Border
+        {
+            Classes = { "bo_listing_search", "pos_fo_search" },
+            Width = double.NaN
+        };
+        var dock = new DockPanel { LastChildFill = true };
+        var iconButton = new Button
+        {
+            Classes = { "bo_listing_icon_button" },
+            IsHitTestVisible = false,
+            Content = new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+            {
+                Classes = { "bo_listing_icon", "pos_fo_search_icon" },
+                Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg"
+            }
+        };
+        DockPanel.SetDock(iconButton, Dock.Right);
+        _articleSearchBox = new TextBox
+        {
+            Classes = { "bo_listing_search_box", "pos_fo_search_box" },
+            PlaceholderText = "Pesquisar artigo...",
+            Text = _articleSearch
+        };
+        _articleSearchBox.TextChanged += OnArticleSearchChanged;
+        dock.Children.Add(iconButton);
+        dock.Children.Add(_articleSearchBox);
+        shell.Child = dock;
+        PlaceMenu(shell, searchX, searchY, searchWidth, layout.SearchBarHeight);
+
+        if (_articlePrevious is not null)
+        {
+            Place(_articlePrevious, layout.ArticlePreviousX, searchY, layout.ScrollWidth, layout.SearchBarHeight);
+        }
+
+        if (_articleNext is not null)
+        {
+            Place(_articleNext, layout.ArticleNextX, searchY, layout.ScrollWidth, layout.SearchBarHeight);
+        }
+    }
+
+    private void OnArticleSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        var next = _articleSearchBox?.Text ?? string.Empty;
+        if (string.Equals(next, _articleSearch, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var caret = _articleSearchBox?.CaretIndex ?? next.Length;
+        _articleSearch = next;
+        _articlePage = 0;
+        RefreshMenus();
+        if (_articleSearchBox is null)
+        {
+            return;
+        }
+
+        _articleSearchBox.Focus();
+        _articleSearchBox.CaretIndex = Math.Min(caret, _articleSearchBox.Text?.Length ?? 0);
+    }
+
+    private void PlaceArticleGrid(PosLayout layout, List<MenuImageRequest> images)
+    {
+        PlaceArticleTiles(layout, images, ArticlesForCurrentViewPage(layout));
+    }
+
+    private async Task PlaceArticleGridChunkedAsync(
+        PosLayout layout,
+        List<MenuImageRequest> images,
+        int version)
+    {
+        var articles = ArticlesForCurrentViewPage(layout);
+        var articleY = layout.ArticleY;
+        for (var index = 0; index < articles.Count; index++)
+        {
+            if (version != _menuVersion)
+            {
+                return;
+            }
+
+            var column = index % layout.ArticleColumns;
+            var row = index / layout.ArticleColumns;
+            var article = articles[index];
+            var button = CreateMenuButton(
+                article.Text,
+                true,
+                false,
+                () => AddArticle(article),
+                priceText: MoneyFormat.Format(article.CatalogPrice));
+            PlaceMenu(
+                button,
+                layout.ArticleX + (column * layout.ButtonWidth),
+                articleY + (row * layout.ButtonHeight),
+                layout.ButtonWidth,
+                layout.ButtonHeight);
+            images.Add(new MenuImageRequest(button, ButtonImageKind.Article, article.Id, true));
+
+            // Cede o UI a cada linha da grelha (4 colunas).
+            if (column == layout.ArticleColumns - 1)
+            {
+                await YieldUiAsync(paintFrame: false);
+            }
+        }
+
+        PlaceEmptySlots(articles.Count, layout.ArticleColumns, layout.ArticleRows, layout.ArticleX, articleY);
+    }
+
+    private IReadOnlyList<PosArticle> ArticlesForCurrentViewPage(PosLayout layout)
+    {
+        var articleCount = Math.Max(1, layout.ArticleColumns * layout.ArticleRows);
+        return Page(ArticlesForCurrentView(), _articlePage, articleCount);
+    }
+
+    private void PlaceArticleTiles(
+        PosLayout layout,
+        List<MenuImageRequest> images,
+        IReadOnlyList<PosArticle> articles)
+    {
+        var articleY = layout.ArticleY;
+        for (var index = 0; index < articles.Count; index++)
+        {
+            var column = index % layout.ArticleColumns;
+            var row = index / layout.ArticleColumns;
+            var article = articles[index];
+            var button = CreateMenuButton(
+                article.Text,
+                true,
+                false,
+                () => AddArticle(article),
+                priceText: MoneyFormat.Format(article.CatalogPrice));
+            PlaceMenu(
+                button,
+                layout.ArticleX + (column * layout.ButtonWidth),
+                articleY + (row * layout.ButtonHeight),
+                layout.ButtonWidth,
+                layout.ButtonHeight);
+            images.Add(new MenuImageRequest(button, ButtonImageKind.Article, article.Id, true));
+        }
+
+        PlaceEmptySlots(articles.Count, layout.ArticleColumns, layout.ArticleRows, layout.ArticleX, articleY);
+    }
+
     private async Task ApplyMenuImagesAsync(List<MenuImageRequest> requests, int version)
     {
         var catalogService = AppComposition.Services?.GetService<IPosCatalogService>();
@@ -538,24 +1419,17 @@ public partial class PosWindow : Window, IOfficeSurface
 
         try
         {
-            var images = await catalogService.GetButtonImagesAsync(
-                requests.Where(item => item.Kind == ButtonImageKind.Family).Select(item => item.Id).ToList(),
-                requests.Where(item => item.Kind == ButtonImageKind.Subfamily).Select(item => item.Id).ToList(),
-                requests.Where(item => item.Kind == ButtonImageKind.Article).Select(item => item.Id).ToList());
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                if (version != _menuVersion)
-                {
-                    return;
-                }
+            var familyIds = requests.Where(item => item.Kind == ButtonImageKind.Family).Select(item => item.Id).ToList();
+            var subfamilyIds = requests.Where(item => item.Kind == ButtonImageKind.Subfamily).Select(item => item.Id).ToList();
+            var articleIds = requests.Where(item => item.Kind == ButtonImageKind.Article).Select(item => item.Id).ToList();
 
+            // Queries + decode Base64 fora do UI thread.
+            var prepared = await Task.Run(async () =>
+            {
+                var images = await catalogService.GetButtonImagesAsync(familyIds, subfamilyIds, articleIds);
+                var bitmaps = new Dictionary<(ButtonImageKind Kind, Guid Id), Bitmap?>();
                 foreach (var request in requests)
                 {
-                    if (request.Button.Content is not TextBlock textBlock)
-                    {
-                        continue;
-                    }
-
                     var source = request.Kind switch
                     {
                         ButtonImageKind.Family => images.Families,
@@ -568,28 +1442,56 @@ public partial class PosWindow : Window, IOfficeSurface
                         continue;
                     }
 
-                    var bitmap = TryLoadBitmapFromBase64(imageBase64);
-                    if (bitmap is null)
-                    {
-                        continue;
-                    }
-
-                    var imageClass = request.Fill ? "pos_menu_image_fill" : "pos_menu_image";
-                    var image = new Image
-                    {
-                        Classes = { imageClass },
-                        Source = bitmap,
-                        ClipToBounds = true
-                    };
-                    var caption = new TextBlock { Classes = { "pos_menu_caption" }, Text = textBlock.Text ?? string.Empty };
-                    var content = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
-                    Grid.SetRow(image, 0);
-                    Grid.SetRow(caption, 1);
-                    content.Children.Add(image);
-                    content.Children.Add(caption);
-                    request.Button.Content = content;
+                    bitmaps[(request.Kind, request.Id)] = DecodeBitmapOffUi(imageBase64);
                 }
-            });
+
+                return bitmaps;
+            }).ConfigureAwait(true);
+
+            if (version != _menuVersion)
+            {
+                return;
+            }
+
+            const int chunk = 6;
+            for (var index = 0; index < requests.Count; index++)
+            {
+                if (version != _menuVersion)
+                {
+                    return;
+                }
+
+                var request = requests[index];
+                if (prepared.TryGetValue((request.Kind, request.Id), out var bitmap) == false
+                    || bitmap is null)
+                {
+                    continue;
+                }
+
+                var label = ExtractMenuButtonLabel(request.Button);
+                if (string.IsNullOrEmpty(label))
+                {
+                    continue;
+                }
+
+                var price = ExtractMenuPrice(request.Button);
+                var imageClass = request.Fill ? "pos_menu_image_fill" : "pos_menu_image";
+                var image = new Image
+                {
+                    Classes = { imageClass },
+                    Source = bitmap,
+                    ClipToBounds = true
+                };
+                var portraitArticle = request.Fill && _layout.IsPortrait;
+                request.Button.Content = request.Button.Classes.Contains("pos_menu_subfamily")
+                    ? BuildSubfamilyTileContent(label, image)
+                    : BuildMenuTileContent(label, image, portraitArticle, price);
+
+                if ((index + 1) % chunk == 0)
+                {
+                    await YieldUiAsync(paintFrame: false);
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -599,9 +1501,50 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private readonly record struct MenuImageRequest(Button Button, ButtonImageKind Kind, Guid Id, bool Fill);
 
+    private void SelectPortraitFamily(Guid familyId, bool openSubfamilies)
+    {
+        _showFavorites = false;
+        _portraitTab = openSubfamilies ? PortraitBrowseTab.Subfamilies : PortraitBrowseTab.Families;
+        _familyId = familyId;
+        _subfamilyPage = 0;
+        _articlePage = 0;
+        if (openSubfamilies)
+        {
+            _subfamilyTreeAtRoot = false;
+        }
+
+        _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
+        RefreshMenus();
+    }
+
+    private void DrillIntoFamilySubfamilies(Guid familyId)
+    {
+        _showFavorites = false;
+        _portraitTab = PortraitBrowseTab.Subfamilies;
+        _subfamilyTreeAtRoot = false;
+        _familyId = familyId;
+        _subfamilyPage = 0;
+        _articlePage = 0;
+        _subfamilyId = SubfamiliesOfSelectedFamily().FirstOrDefault()?.Id;
+        RefreshMenus();
+    }
+
+    private void NavigateSubfamilyTreeUp()
+    {
+        _subfamilyTreeAtRoot = true;
+        _subfamilyId = null;
+        _articlePage = 0;
+        RefreshMenus();
+    }
+
     private void SelectFamily(Guid familyId)
     {
         _showFavorites = false;
+        if (_layout.IsPortrait)
+        {
+            _portraitTab = PortraitBrowseTab.Families;
+        }
+
         _familyId = familyId;
         _subfamilyPage = 0;
         _articlePage = 0;
@@ -612,6 +1555,12 @@ public partial class PosWindow : Window, IOfficeSurface
     private void SelectSubfamily(Guid subfamilyId)
     {
         _showFavorites = false;
+        if (_layout.IsPortrait)
+        {
+            _portraitTab = PortraitBrowseTab.Subfamilies;
+            _subfamilyTreeAtRoot = false;
+        }
+
         _subfamilyId = subfamilyId;
         _articlePage = 0;
         RefreshMenus();
@@ -629,17 +1578,69 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private IReadOnlyList<PosArticle> ArticlesForCurrentView()
     {
-        if (_showFavorites)
+        IEnumerable<PosArticle> articles;
+        if (_showFavorites || (_layout.IsPortrait && _portraitTab == PortraitBrowseTab.Favorites))
         {
-            return _catalog.Articles.Where(item => item.Favorite).ToList();
+            // Artigos com tag favorito; se a BD não tiver nenhum, mostra todos (evita grelha vazia).
+            var favorites = _catalog.Articles.Where(item => item.Favorite).ToList();
+            articles = favorites.Count > 0 ? favorites : _catalog.Articles;
         }
-
-        if (_subfamilyId is null)
+        else if (_layout.IsPortrait
+                 && _portraitTab == PortraitBrowseTab.Subfamilies
+                 && _subfamilyTreeAtRoot)
         {
             return Array.Empty<PosArticle>();
         }
+        else if (_layout.IsPortrait && _portraitTab == PortraitBrowseTab.Families && _familyId is Guid familyId)
+        {
+            var subIds = _catalog.Subfamilies
+                .Where(item => item.ParentId == familyId)
+                .Select(item => item.Id)
+                .ToHashSet();
+            articles = _catalog.Articles.Where(item => subIds.Contains(item.SubfamilyId));
+            // Família sem match: não deixar a grelha vazia se o catálogo tem artigos.
+            var matched = articles.ToList();
+            if (matched.Count == 0 && _catalog.Articles.Count > 0)
+            {
+                articles = _catalog.Articles;
+            }
+            else
+            {
+                articles = matched;
+            }
+        }
+        else if (_subfamilyId is null)
+        {
+            // Landscape sem subfamília: mostrar todos da família (via subIds) ou catálogo completo.
+            if (_familyId is Guid selectedFamilyId)
+            {
+                var subIds = _catalog.Subfamilies
+                    .Where(item => item.ParentId == selectedFamilyId)
+                    .Select(item => item.Id)
+                    .ToHashSet();
+                var matched = _catalog.Articles.Where(item => subIds.Contains(item.SubfamilyId)).ToList();
+                articles = matched.Count > 0 ? matched : _catalog.Articles;
+            }
+            else
+            {
+                articles = _catalog.Articles;
+            }
+        }
+        else
+        {
+            articles = _catalog.Articles.Where(item => item.SubfamilyId == _subfamilyId.Value);
+        }
 
-        return _catalog.Articles.Where(item => item.SubfamilyId == _subfamilyId.Value).ToList();
+        if (_layout.IsPortrait && string.IsNullOrWhiteSpace(_articleSearch) == false)
+        {
+            var term = _articleSearch.Trim();
+            articles = articles.Where(item =>
+                TextSearch.Contains(item.Text, term)
+                || TextSearch.Contains(item.Code, term)
+                || TextSearch.Contains(item.Barcode, term));
+        }
+
+        return articles.ToList();
     }
 
     private int FamilyPageCount() => PageCount(_catalog.Families.Count, _layout.FamilyRows);
@@ -714,28 +1715,47 @@ public partial class PosWindow : Window, IOfficeSurface
         bool selected,
         Action? click,
         string? imageBase64 = null,
-        string? assetImageUri = null)
+        string? assetImageUri = null,
+        bool subfamily = false,
+        bool photoTile = false,
+        bool favorites = false,
+        string? priceText = null)
     {
+        // Em portrait os artigos seguem a referência: fundo verde (não cinzento landscape).
+        var colorClass = favorites
+            ? "pos_menu_button_pink"
+            : article && _layout.IsPortrait == false
+                ? "pos_menu_button_grey"
+                : "pos_menu_button_green";
         var button = new Button
         {
-            Classes = { "pos_menu_button", article ? "pos_menu_button_grey" : "pos_menu_button_green" }
+            Classes = { "pos_menu_button", colorClass }
         };
-
-        var image = TryLoadMenuImage(imageBase64, assetImageUri, fill: article);
-        if (image is not null)
+        if (article && _layout.IsPortrait)
         {
-            var caption = new TextBlock { Classes = { "pos_menu_caption" }, Text = text };
-            var content = new Grid
-            {
-                RowDefinitions = new RowDefinitions("*,Auto")
-            };
-            Grid.SetRow(image, 0);
-            Grid.SetRow(caption, 1);
-            content.Children.Add(image);
-            content.Children.Add(caption);
-            button.Content = content;
+            button.Classes.Add("pos_fo_article");
         }
-        else
+        else if (article)
+        {
+            button.Classes.Add("pos_menu_article");
+        }
+
+        var usePhotoTile = subfamily || photoTile;
+        if (usePhotoTile)
+        {
+            button.Classes.Add("pos_menu_subfamily");
+        }
+
+        var image = TryLoadMenuImage(imageBase64, assetImageUri, fill: article || usePhotoTile);
+        if (usePhotoTile)
+        {
+            button.Content = BuildSubfamilyTileContent(text, image);
+        }
+        else if (image is not null || (article && _layout.IsPortrait))
+        {
+            button.Content = BuildMenuTileContent(text, image, article && _layout.IsPortrait, priceText);
+        }
+        else if (string.IsNullOrEmpty(priceText))
         {
             button.Content = new TextBlock
             {
@@ -743,6 +1763,18 @@ public partial class PosWindow : Window, IOfficeSurface
                 Text = text,
                 VerticalAlignment = VerticalAlignment.Center
             };
+        }
+        else
+        {
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            stack.Children.Add(new TextBlock
+            {
+                Classes = { "pos_menu_caption" },
+                Text = text,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            stack.Children.Add(MenuPrice(priceText));
+            button.Content = stack;
         }
 
         if (selected)
@@ -752,7 +1784,7 @@ public partial class PosWindow : Window, IOfficeSurface
 
         if (article)
         {
-            button.IsEnabled = _terminalOpen;
+            button.IsEnabled = ArticleButtonEnabled();
         }
 
         if (click is not null)
@@ -761,6 +1793,130 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         return button;
+    }
+
+    private static Control BuildMenuTileContent(string text, Image? image, bool portraitArticle, string? priceText = null)
+    {
+        var caption = new TextBlock
+        {
+            Classes = { portraitArticle ? "pos_fo_article_caption" : "pos_menu_caption" },
+            Text = text
+        };
+        var content = new Grid { RowDefinitions = new RowDefinitions(string.IsNullOrEmpty(priceText) ? "*,Auto" : "*,Auto,Auto") };
+        if (image is not null)
+        {
+            // Clip frame + Center alignment so UniformToFill crops symmetrically (not bottom-biased).
+            var frame = new Border { Classes = { "pos_menu_image_clip" }, Child = image };
+            Grid.SetRow(frame, 0);
+            content.Children.Add(frame);
+        }
+
+        Grid.SetRow(caption, 1);
+        content.Children.Add(caption);
+        if (string.IsNullOrEmpty(priceText) == false)
+        {
+            var price = MenuPrice(priceText);
+            Grid.SetRow(price, 2);
+            content.Children.Add(price);
+        }
+
+        if (portraitArticle == false)
+        {
+            return content;
+        }
+
+        // Badge "+" canto superior direito (referência FO portrait).
+        var host = new Panel();
+        host.Children.Add(content);
+        host.Children.Add(new Border
+        {
+            Classes = { "pos_fo_article_plus" },
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Child = new TextBlock { Classes = { "pos_fo_article_plus_text" }, Text = "+" }
+        });
+        return host;
+    }
+
+    private static void DimIfNotSelected(Button button, bool groupHasSelection)
+    {
+        if (groupHasSelection && button.Classes.Contains("pos_menu_button_selected") == false)
+        {
+            button.Classes.Add("pos_menu_dimmed");
+        }
+    }
+
+    // Subfamily: image fills the button, caption overlaid at the bottom; ring/check mark the selection.
+    private static Control BuildSubfamilyTileContent(string text, Image? image)
+    {
+        var tile = new Grid();
+        if (image is not null)
+        {
+            tile.Children.Add(new Border { Classes = { "pos_menu_image_clip" }, Child = image });
+        }
+
+        tile.Children.Add(new Border
+        {
+            Classes = { image is null ? "pos_menu_subfamily_band_plain" : "pos_menu_subfamily_band" },
+            Child = new TextBlock { Classes = { "pos_menu_caption" }, Text = text }
+        });
+        tile.Children.Add(new Border { Classes = { "pos_menu_subfamily_ring" } });
+        tile.Children.Add(new Border
+        {
+            Classes = { "pos_menu_subfamily_check" },
+            Child = new TextBlock { Classes = { "pos_menu_subfamily_check_text" }, Text = "✓" }
+        });
+        return new Border { Classes = { "pos_menu_subfamily_clip" }, Child = tile };
+    }
+
+    private static string ExtractMenuButtonLabel(Button button)
+    {
+        return button.Content switch
+        {
+            TextBlock text => text.Text ?? string.Empty,
+            Border { Child: Panel tile } => tile.Children.OfType<Border>()
+                .Where(item => item.Classes.Contains("pos_menu_subfamily_check") == false)
+                .Select(item => item.Child).OfType<TextBlock>().LastOrDefault()?.Text ?? string.Empty,
+            Grid grid => LastCaption(grid.Children.OfType<TextBlock>()),
+            Panel panel => LastCaption(panel.Children.OfType<Grid>().SelectMany(g => g.Children.OfType<TextBlock>()))
+                is { Length: > 0 } nested
+                ? nested
+                : LastCaption(panel.Children.OfType<TextBlock>()),
+            _ => string.Empty
+        };
+    }
+
+    private static string LastCaption(IEnumerable<TextBlock> blocks) =>
+        blocks.Where(item => item.Classes.Contains("pos_menu_price") == false).LastOrDefault()?.Text ?? string.Empty;
+
+    private static TextBlock MenuPrice(string price) => new()
+    {
+        Classes = { "pos_menu_price" },
+        Text = price
+    };
+
+    private static string? ExtractMenuPrice(object? content)
+    {
+        switch (content)
+        {
+            case TextBlock text when text.Classes.Contains("pos_menu_price"):
+                return text.Text;
+            case Panel panel:
+                foreach (var child in panel.Children)
+                {
+                    var found = ExtractMenuPrice(child);
+                    if (found is not null)
+                    {
+                        return found;
+                    }
+                }
+
+                break;
+            case Decorator decorator:
+                return ExtractMenuPrice(decorator.Child);
+        }
+
+        return null;
     }
 
     private Image? TryLoadMenuImage(string? imageBase64, string? assetImageUri, bool fill)
@@ -797,37 +1953,42 @@ public partial class PosWindow : Window, IOfficeSurface
             return null;
         }
 
-        var payload = imageBase64.Trim();
-        var comma = payload.IndexOf(',');
-        if (payload.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
-        {
-            payload = payload[(comma + 1)..];
-        }
-
+        var payload = NormalizeImagePayload(imageBase64);
         if (_bitmaps.TryGetValue(payload, out var cached))
         {
             return cached;
         }
 
+        var bitmap = DecodeBitmapOffUi(payload);
+        if (bitmap is not null)
+        {
+            _bitmaps[payload] = bitmap;
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>
+    /// Decode Base64 / ficheiro sem tocar no cache de instância (seguro em Task.Run).
+    /// </summary>
+    internal static Bitmap? DecodeBitmapOffUi(string? imageBase64)
+    {
+        if (string.IsNullOrWhiteSpace(imageBase64))
+        {
+            return null;
+        }
+
+        var payload = NormalizeImagePayload(imageBase64);
         try
         {
             var bytes = Convert.FromBase64String(payload);
             // Keep the stream alive: Avalonia decodes from it while the bitmap is in use.
-            var bitmap = new Bitmap(new MemoryStream(bytes));
-            _bitmaps[payload] = bitmap;
-            return bitmap;
+            return new Bitmap(new MemoryStream(bytes));
         }
         catch (FormatException)
         {
             var path = ResolveButtonImagePath(payload);
-            if (path is null)
-            {
-                return null;
-            }
-
-            var bitmap = new Bitmap(path);
-            _bitmaps[payload] = bitmap;
-            return bitmap;
+            return path is null ? null : new Bitmap(path);
         }
         catch
         {
@@ -835,67 +1996,126 @@ public partial class PosWindow : Window, IOfficeSurface
         }
     }
 
-    private static string? ResolveButtonImagePath(string value)
+    private static string NormalizeImagePayload(string imageBase64)
     {
-        if (File.Exists(value))
+        var payload = imageBase64.Trim();
+        var comma = payload.IndexOf(',');
+        if (payload.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma > 0)
         {
-            return value;
+            payload = payload[(comma + 1)..];
         }
 
-        var relative = value.TrimStart('\\', '/');
-        var besideApp = Path.Combine(AppContext.BaseDirectory, relative);
-        return File.Exists(besideApp) ? besideApp : null;
+        return payload;
     }
 
-    private Button CreateScroll(string iconUri, Action click)
+    private static string? ResolveButtonImagePath(string value)
     {
+        try
+        {
+            if (File.Exists(value))
+            {
+                return value;
+            }
+
+            var relative = value.TrimStart('\\', '/');
+            var besideApp = Path.Combine(AppContext.BaseDirectory, relative);
+            return File.Exists(besideApp) ? besideApp : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private enum ScrollChevron
+    {
+        Up,
+        Down,
+        Left,
+        Right
+    }
+
+    private Button CreateScroll(ScrollChevron direction, Action click)
+    {
+        var file = direction switch
+        {
+            ScrollChevron.Up => "chevron_up.svg",
+            ScrollChevron.Down => "chevron_down.svg",
+            ScrollChevron.Left => "chevron_left.svg",
+            _ => "chevron_right.svg"
+        };
         var button = new Button
         {
             Classes = { "pos_scroll" },
-            Content = new Image
+            Content = new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
             {
                 Classes = { "pos_scroll_icon" },
-                Source = LoadBitmap(iconUri)
+                Path = $"avares://LogicPOS.App/Assets/Images/Pos/{file}"
             }
         };
         button.Click += (_, _) => click();
         return button;
     }
 
-    private void AddPadButton(string text, string iconFile, int column, int row, int columnSpan, string styleClass, Action click)
+    private void AddPadButton(string text, string iconFile, int column, int row, int columnSpan, string styleClass, Action click, int? half = null, bool forceCaption = false)
     {
         var layout = _layout;
+        var iconOnly = forceCaption == false && (layout.IsPortrait || half is not null);
         var button = new Button
         {
             Classes = { "pos_pad_button", styleClass },
-            Content = CreateIconContent($"avares://LogicPOS.App/Assets/Images/Pos/{iconFile}", text, layout.TicketIconSize)
+            Content = CreateIconContent(
+                $"avares://LogicPOS.App/Assets/Images/Pos/{iconFile}",
+                text,
+                layout.TicketIconSize,
+                iconOnly)
         };
+        ToolTip.SetTip(button, ListingLabelTips.Tooltip(text));
+        if (iconOnly || half is not null)
+        {
+            button.Classes.Add("pos_pad_button_compact");
+        }
+
         button.Click += (_, _) => click();
         _padButtons[text] = button;
+        var width = layout.TicketButtonWidth * columnSpan;
+        var x = layout.TicketPadX + PosLayout.Margin + (column * layout.TicketButtonWidth);
+        if (half is int index)
+        {
+            width /= 2;
+            x += index * width;
+        }
+
         Place(
             button,
-            layout.TicketPadX + PosLayout.Margin + (column * layout.TicketButtonWidth),
+            x,
             layout.TicketPadY + PosLayout.Margin + (row * layout.TicketButtonHeight),
-            layout.TicketButtonWidth * columnSpan,
+            width,
             layout.TicketButtonHeight,
             inset: 2);
     }
 
-    private Control CreateIconContent(string iconUri, string text, int iconSize)
+    private Control CreateIconContent(string iconUri, string text, int iconSize, bool iconOnly = false)
     {
+        var image = new Image
+        {
+            Classes = { "pos_button_icon" },
+            Width = iconSize,
+            Height = iconSize,
+            Source = LoadBitmap(iconUri)
+        };
+        if (iconOnly)
+        {
+            return image;
+        }
+
         var panel = new StackPanel
         {
             Spacing = 2,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center
         };
-        panel.Children.Add(new Image
-        {
-            Classes = { "pos_button_icon" },
-            Width = iconSize,
-            Height = iconSize,
-            Source = LoadBitmap(iconUri)
-        });
+        panel.Children.Add(image);
         panel.Children.Add(new TextBlock
         {
             Classes = { "pos_button_caption" },
@@ -941,6 +2161,17 @@ public partial class PosWindow : Window, IOfficeSurface
         control.Height = height - (inset * 2);
         Canvas.SetLeft(control, x + inset);
         Canvas.SetTop(control, y + inset);
+        // Reposicionar no mesmo Canvas (ex.: setas da pesquisa portrait) sem Add duplicado — evita ANR/crash.
+        if (ReferenceEquals(control.Parent, Surface))
+        {
+            return;
+        }
+
+        if (control.Parent is Panel panel)
+        {
+            panel.Children.Remove(control);
+        }
+
         Surface.Children.Add(control);
     }
 
@@ -954,7 +2185,9 @@ public partial class PosWindow : Window, IOfficeSurface
 
         try
         {
-            var state = await services.GetRequiredService<IPosOrderService>().GetWorkSessionAsync();
+            var state = await Task.Run(async () =>
+                    await services.GetRequiredService<IPosOrderService>().GetWorkSessionAsync())
+                .ConfigureAwait(true);
             _dayOpen = state.DayOpen;
             _terminalOpen = state.TerminalOpen;
         }
@@ -967,6 +2200,60 @@ public partial class PosWindow : Window, IOfficeSurface
         ApplyFrontOfficeRules();
     }
 
+    private async Task ReloadAccessAsync()
+    {
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            _access = FrontOfficeAccess.All;
+            return;
+        }
+
+        try
+        {
+            _access = await FrontOfficeAccess.LoadAsync(services);
+        }
+        catch
+        {
+            _access = FrontOfficeAccess.All;
+        }
+
+        await LoadVoltaRefundPreferenceAsync(services);
+    }
+
+    private async Task LoadVoltaRefundPreferenceAsync(IServiceProvider services)
+    {
+        try
+        {
+            var listing = services.GetService<IBackOfficeListingService>();
+            if (listing is null)
+            {
+                return;
+            }
+
+            var value = await listing.GetPreferenceValueAsync(VoltaRefundPreferenceToken);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                _voltaRefundEnabled = true;
+                return;
+            }
+
+            _voltaRefundEnabled = value.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("1", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            _voltaRefundEnabled = true;
+        }
+    }
+
+    /// <summary>
+    /// Day closed: the article stays clickable so the closed-day notice can show.
+    /// Day open: the terminal session still gates the button.
+    /// </summary>
+    private bool ArticleButtonEnabled()
+        => ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen;
+
     private void ApplyFrontOfficeRules()
     {
         var selling = _terminalOpen;
@@ -976,9 +2263,11 @@ public partial class PosWindow : Window, IOfficeSurface
 
         foreach (var control in _menuControls)
         {
-            if (control is Button button && button.Classes.Contains("pos_menu_button_grey"))
+            if (control is Button button
+                && (button.Classes.Contains("pos_menu_button_grey")
+                    || button.Classes.Contains("pos_fo_article")))
             {
-                button.IsEnabled = selling;
+                button.IsEnabled = ArticleButtonEnabled();
             }
         }
 
@@ -988,32 +2277,40 @@ public partial class PosWindow : Window, IOfficeSurface
         SetNamedButton(_padButtons, "Aumentar", selling && lineEditable);
         SetNamedButton(_padButtons, "Diminuir", selling && lineEditable);
         SetNamedButton(_padButtons, "Quantidade", selling && lineEditable);
-        SetNamedButton(_padButtons, "Preço", selling && lineEditable);
-        SetNamedButton(_padButtons, "Peso", selling && hasLines && editingTicket);
-        SetNamedButton(_padButtons, "Fin.pedido", selling && hasLines && editingTicket);
-        SetNamedButton(_padButtons, "Eliminar", selling && lineEditable);
-        SetNamedButton(_padButtons, "Pagamentos", selling && (hasLines || hasOrder));
-        SetNamedButton(_padButtons, "Dividir", selling && hasOrder && editingTicket == false && _openOrderId is not null);
-        SetNamedButton(_padButtons, "Ordens", selling);
-        SetNamedButton(_padButtons, "Alt. lista", selling);
+        SetNamedButton(_padButtons, "Preço", selling && lineEditable && _access.AllowsChangePrice);
+        SetNamedButton(_padButtons, "Peso", selling && lineEditable);
+        SetNamedButton(_padButtons, "Desconto", selling && lineEditable);
+        SetNamedButton(_padButtons, "Finalizar pedido", selling && hasLines && editingTicket);
+        SetNamedButton(_padButtons, "Eliminar", selling && lineEditable && _access.AllowsDeleteTicket);
+        SetNamedButton(_padButtons, "Pagamentos", selling && (hasLines || hasOrder) && _access.AllowsPayments);
+        SetNamedButton(_padButtons, "Dividir", selling && hasOrder && editingTicket == false && _openOrderId is not null && _access.AllowsPayments);
+        SetNamedButton(_padButtons, TablesPadLabel, selling);
+        SetNamedButton(_padButtons, "Alternar lista", selling);
         SetNamedButton(_padButtons, "Cartão", selling);
-        SetNamedButton(_padButtons, "Cód.Barras/Artigo", selling);
-        SetNamedButton(_padButtons, "Reemb. Volta", selling && hasLines == false);
+        SetNamedButton(_padButtons, "Código de barras/Artigo", selling);
+        if (_padButtons.TryGetValue("Reembolso de depósito", out var voltaRefund))
+        {
+            voltaRefund.IsVisible = _voltaRefundEnabled && FiscalFeatures.ShowsAtCommunication(FiscalFeatures.Current);
+        }
+
+        SetNamedButton(_padButtons, "Reembolso de depósito", selling && hasLines == false && _voltaRefundEnabled);
 
         var toolbarEnabled = hasLines == false;
-        SetNamedButton(_toolbarButtons, "BackOffice", toolbarEnabled);
+        SetNamedButton(_toolbarButtons, "BackOffice", toolbarEnabled && _access.AllowsBackOffice);
         SetNamedButton(_toolbarButtons, "Sair da Sessão", toolbarEnabled);
         SetNamedButton(_toolbarButtons, "Utilizador", toolbarEnabled);
-        SetNamedButton(_toolbarButtons, "Sessão", toolbarEnabled);
-        SetNamedButton(_toolbarButtons, "Relatórios", toolbarEnabled);
-        SetNamedButton(_toolbarButtons, "Documentos", toolbarEnabled);
-        SetNamedButton(_toolbarButtons, "Novo Doc.", toolbarEnabled);
+        SetNamedButton(_toolbarButtons, "Sessão", toolbarEnabled && _access.AllowsSession);
+        SetNamedButton(_toolbarButtons, "Gaveta", toolbarEnabled && _access.AllowsCashDrawer);
+        SetNamedButton(_toolbarButtons, "Relatórios", toolbarEnabled && _access.AllowsReports);
+        SetNamedButton(_toolbarButtons, "Documentos", toolbarEnabled && _access.AllowsDocuments);
+        SetNamedButton(_toolbarButtons, "Novo Doc.", toolbarEnabled && _access.AllowsNewDocument);
 
         DaySessionCaption.Text = _dayOpen ? "Fecho do dia" : "Abertura do dia";
-        // Close-day requires terminal closed first; open-day is always available
-        DaySessionButton.IsEnabled = _dayOpen == false || _terminalOpen == false;
+        var dayAllowed = _dayOpen ? _access.AllowsDayClose : _access.AllowsDayOpen;
+        // Close-day requires terminal closed first; open-day is always available when permitted
+        DaySessionButton.IsEnabled = dayAllowed && (_dayOpen == false || _terminalOpen == false);
         // Cash drawer is only available when the day is open
-        SessionMenuButton.IsEnabled = _dayOpen;
+        SessionMenuButton.IsEnabled = _dayOpen && _access.AllowsSession;
 
         if (_sessionStateLabel is not null)
         {
@@ -1021,6 +2318,17 @@ public partial class PosWindow : Window, IOfficeSurface
             var sessionText = _terminalOpen ? "Aberta" : "Fechada";
             _sessionStateLabel.Text = $"Dia: {dayText}  |  Sessão: {sessionText}";
         }
+    }
+
+    private bool RequireAccess(bool allowed, string message)
+    {
+        if (allowed)
+        {
+            return true;
+        }
+
+        ShowQuestion(TicketPrompt.Notice, "Permissão", message, question: false, confirmText: "Ok", showCancel: false);
+        return false;
     }
 
     private static void SetNamedButton(Dictionary<string, Button> buttons, string name, bool enabled)
@@ -1040,46 +2348,82 @@ public partial class PosWindow : Window, IOfficeSurface
     }
     private void UpdateClock()
     {
-        if (_clockLabel is not null)
+        if (_clockDateLabel is null || _clockTimeLabel is null)
         {
-            _clockLabel.Text = DateTime.Now.ToString(ClockFormat);
+            return;
         }
+
+        var now = DateTime.Now;
+        _clockDateLabel.Text = UiDateTimeFormat.FormatLongDate(now);
+        _clockTimeLabel.Text = UiDateTimeFormat.FormatClockTime(now);
     }
 
-    public async Task ShowNewDocumentAsync(Guid? draftId = null, Guid? copyFromDocumentId = null)
+    public async Task ShowNewDocumentAsync(
+        Guid? draftId = null,
+        Guid? copyFromDocumentId = null,
+        Guid? originFromDocumentId = null,
+        string? originTargetType = null)
     {
+        if (RequireAccess(_access.AllowsNewDocument, "Não tem permissão para criar documentos.") == false)
+        {
+            return;
+        }
+
         NewDocumentOverlay.IsVisible = true;
-        var created = await NewDocumentHost.ShowAsync(draftId, copyFromDocumentId);
+        FitHostedOverlays();
+        var created = await NewDocumentHost.ShowAsync(draftId, copyFromDocumentId, originFromDocumentId, originTargetType);
         NewDocumentOverlay.IsVisible = false;
         if (created)
         {
-            if (DocumentsOverlay.IsVisible)
-            {
-                await DocumentsHost.ReloadAsync();
-            }
-
             if (string.IsNullOrEmpty(NewDocumentHost.CreatedPdfPath) == false)
             {
-                await ShowPdfAsync(NewDocumentHost.CreatedPdfPath, NewDocumentHost.CreatedPdfTitle);
+                await ShowPdfAsync(
+                    NewDocumentHost.CreatedPdfPath,
+                    NewDocumentHost.CreatedPdfTitle,
+                    NewDocumentHost.CreatedDocumentId);
             }
         }
     }
 
-    public async Task ShowPdfAsync(string path, string? title, Guid? documentId = null)
+    public async Task ShowPdfAsync(
+        string path,
+        string? title,
+        Guid? documentId = null,
+        string? preferredPrinter = null,
+        LogicPOS.Core.BackOffice.BarcodeLabelPrintResult? barcode = null)
     {
         var reportsOpen = ReportsOverlay.IsVisible;
+        var newDocOpen = NewDocumentOverlay.IsVisible;
         ReportsOverlay.IsVisible = false;
+        // PDF por cima do Novo documento (senão o preview fica tapado).
+        NewDocumentOverlay.IsVisible = false;
         PdfOverlay.IsVisible = true;
-        await PdfHost.ShowAsync(path, title, documentId);
+        FitHostedOverlays();
+        await PdfHost.ShowAsync(path, title, documentId, preferredPrinter, barcode);
         PdfOverlay.IsVisible = false;
+        NewDocumentOverlay.IsVisible = newDocOpen;
         ReportsOverlay.IsVisible = reportsOpen;
     }
 
-    private void ShowReports()
+    private async void ShowReports()
     {
+        if (RequireAccess(_access.AllowsReports, "Não tem permissão para ver relatórios.") == false)
+        {
+            return;
+        }
+
         HideListingOverlays();
         ReportsOverlay.IsVisible = true;
-        _ = ReportsHost.ShowAsync();
+        FitHostedOverlays();
+        try
+        {
+            await ReportsHost.ShowAsync();
+        }
+        catch (Exception exception)
+        {
+            App.WriteCrash("ShowReports", exception);
+            ReportsOverlay.IsVisible = false;
+        }
     }
 
     private void HideListingOverlays()
@@ -1096,14 +2440,20 @@ public partial class PosWindow : Window, IOfficeSurface
     private async Task ShowDocumentsListingAsync()
     {
         HideListingOverlays();
+        FoDialogChrome.ApplyHosted(DocumentsHost);
+        ApplyFoListingTitleIcon(DocumentsTitleIcon, "Documentos");
         DocumentsOverlay.IsVisible = true;
+        FitHostedOverlays();
         await DocumentsHost.ReloadAsync();
     }
 
     private async Task ShowReceiptEmissionAsync()
     {
         HideListingOverlays();
+        FoDialogChrome.ApplyHosted(ReceiptHost);
+        ApplyFoListingTitleIcon(ReceiptTitleIcon, "Emissão Recibos");
         ReceiptOverlay.IsVisible = true;
+        FitHostedOverlays();
         await ReceiptHost.ReloadAsync();
     }
 
@@ -1111,7 +2461,10 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         HideListingOverlays();
         EntityTitle.Text = title;
+        ApplyFoEntityTitleIcon(title);
+        FoDialogChrome.ApplyHosted(EntityHost);
         EntityOverlay.IsVisible = true;
+        FitHostedOverlays();
         await EntityHost.ShowAsync(title);
     }
 
@@ -1119,7 +2472,10 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         HideListingOverlays();
         StockOverlay.IsVisible = true;
+        FitHostedOverlays();
         EnsureStockView();
+        FoDialogChrome.ApplyHosted(_stockView);
+        ApplyFoListingTitleIcon(StockTitleIcon, "Gestão de Stocks");
         if (_stockView is not null)
         {
             await _stockView.ReloadAsync();
@@ -1136,6 +2492,7 @@ public partial class PosWindow : Window, IOfficeSurface
         try
         {
             _stockView = new StockManagementView();
+            FoDialogChrome.ApplyHosted(_stockView);
             StockHost.Children.Clear();
             StockHost.Children.Add(_stockView);
         }
@@ -1151,6 +2508,24 @@ public partial class PosWindow : Window, IOfficeSurface
         }
     }
 
+    private void ApplyFoEntityTitleIcon(string title)
+        => ApplyFoListingTitleIcon(EntityTitleIcon, title);
+
+    private static void ApplyFoListingTitleIcon(Image? icon, string title)
+    {
+        // Prefer the same BO menu SVG used for that page; FO toolbar PNGs only as fallback.
+        var path = BackOfficePageIcons.UriFor(title)
+                   ?? title switch
+                   {
+                       "Sessões de Trabalho" => "avares://LogicPOS.App/Assets/Images/Pos/icon_pos_toolbar_cashdrawer.png",
+                       "Gestão de Stocks" => "avares://LogicPOS.App/Assets/Images/Pos/icon_pos_toolbar_merchandise_entry.png",
+                       "Documentos" => "avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png",
+                       _ => "avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png"
+                   };
+
+        DialogTitleIcons.Apply(icon, path);
+    }
+
     private void OnCloseNamedOverlayClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string name })
@@ -1158,11 +2533,29 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
+        CloseNamedOverlay(name);
+    }
+
+    /// <summary>Title-bar X: hides the overlay named by the button Tag.</summary>
+    private void CloseNamedOverlay(string name)
+    {
         if (this.FindControl<Panel>(name) is Panel overlay)
         {
             overlay.IsVisible = false;
         }
     }
+
+    /// <summary>
+    /// Document list is the top listing dialog (PDF, new document, reports, and the other listings stay put).
+    /// </summary>
+    private bool IsDocumentsOverlayTop()
+        => DocumentsOverlay.IsVisible
+           && StockOverlay.IsVisible == false
+           && EntityOverlay.IsVisible == false
+           && ReceiptOverlay.IsVisible == false
+           && PdfOverlay.IsVisible == false
+           && NewDocumentOverlay.IsVisible == false
+           && ReportsOverlay.IsVisible == false;
 
     private void OnTogglePopupSizeClick(object? sender, RoutedEventArgs e)
     {
@@ -1217,45 +2610,239 @@ public partial class PosWindow : Window, IOfficeSurface
         return true;
     }
 
+    private void OnStartupOverlayPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (StartupOverlay.IsVisible == false
+            || ClosedDayCommandGate.Allows(ClosedDayCommand.BackOffice, _dayOpen) == false
+            || e.Source is not Control source
+            || ReferenceEquals(source, StartupOverlay) == false)
+        {
+            return;
+        }
+
+        if (_toolbarButtons.TryGetValue("BackOffice", out var button) == false
+            || button.IsEffectivelyEnabled == false
+            || button.IsVisible == false)
+        {
+            return;
+        }
+
+        var point = e.GetPosition(button);
+        var width = button.Bounds.Width;
+        var height = button.Bounds.Height;
+        if (width <= 0 || height <= 0 || point.X < 0 || point.Y < 0 || point.X > width || point.Y > height)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        StartupOverlay.IsVisible = false;
+        ShowBackOffice();
+    }
+
     private void ShowBackOffice() => ShowBackOffice(null);
+
+    private BoShellWindow? _boShell;
+    private Window? _frontOfficeShell;
+    private bool _boShellStateWired;
+    private bool _suppressBoShellWindowSync;
+
+    /// <summary>
+    /// Desktop PosShellWindow pins the FO shell so BO↔FO swaps do not rely on TopLevel while the shell is hidden (Linux).
+    /// </summary>
+    internal void AttachFrontOfficeShell(Window shell) => _frontOfficeShell = shell;
 
     private void ShowBackOffice(string? page)
     {
+        if (RequireAccess(_access.AllowsBackOffice, "Não tem permissão para aceder ao BackOffice.") == false)
+        {
+            return;
+        }
+
         var session = SessionCaption.Format(_terminalName, _userName);
         if (_backOffice is null)
         {
             _backOffice = new BackOfficeWindow(session);
             _backOffice.ReturnToPos += async (_, _) =>
             {
-                _backOffice.Hide();
-                Show();
-                Activate();
+                if (OperatingSystem.IsAndroid())
+                {
+                    MobileHostView.SetHostedContent(this);
+                }
+                else
+                {
+                    RestoreFrontOfficeShell();
+                }
+
+                IsVisible = true;
                 await ReloadCatalogAsync();
             };
             _backOffice.LoggedOut += (_, _) => Logout();
         }
 
         _backOffice.SetSessionLabel(session);
-        Hide();
-        _backOffice.Show();
-        _backOffice.Activate();
-        _backOffice.RefreshSession();
+        _ = _backOffice.ApplyMenuAccessAsync();
+        IsVisible = false;
+
+        if (OperatingSystem.IsAndroid())
+        {
+            MobileHostView.SetHostedContent(_backOffice);
+            _ = _backOffice.ActivateHostedAsync();
+        }
+        else
+        {
+            if (_boShell is null)
+            {
+                _boShell = new BoShellWindow(_backOffice);
+            }
+
+            WireBoShellWindowSync(_boShell);
+            // Hide the FO shell so a full-screen black PosShell cannot sit behind a windowed BO.
+            HideFrontOfficeShell();
+            _boShell.Show();
+            _boShell.Activate();
+            _ = _backOffice.ActivateHostedAsync();
+        }
+
         if (string.IsNullOrWhiteSpace(page) == false)
         {
             _backOffice.OpenPage(page);
         }
     }
 
+    private Window? FrontOfficeShell
+        => _frontOfficeShell ?? TopLevel.GetTopLevel(this) as Window;
+
+    private void HideFrontOfficeShell()
+    {
+        if (FrontOfficeShell is not Window posShell)
+        {
+            return;
+        }
+
+        _suppressBoShellWindowSync = true;
+        try
+        {
+            if (global::Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop
+                && _boShell is not null)
+            {
+                desktop.MainWindow = _boShell;
+            }
+
+            posShell.Hide();
+        }
+        finally
+        {
+            _suppressBoShellWindowSync = false;
+        }
+    }
+
+    private void RestoreFrontOfficeShell()
+    {
+        if (FrontOfficeShell is not Window posShell)
+        {
+            return;
+        }
+
+        _suppressBoShellWindowSync = true;
+        try
+        {
+            if (global::Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.MainWindow = posShell;
+            }
+
+            // POS returns as the full-screen surface (BO may have been Normal/restored).
+            posShell.WindowDecorations = WindowDecorations.None;
+            posShell.CanResize = false;
+            posShell.WindowState = WindowState.FullScreen;
+            posShell.Show();
+            posShell.Activate();
+
+            if (_boShell is not null)
+            {
+                _boShell.Hide();
+            }
+        }
+        finally
+        {
+            // Defer: Hide() can raise WindowState on the next UI tick (seen on Linux) and re-hide the FO shell.
+            Dispatcher.UIThread.Post(() => _suppressBoShellWindowSync = false, DispatcherPriority.Background);
+        }
+    }
+
+    private void WireBoShellWindowSync(BoShellWindow boShell)
+    {
+        if (_boShellStateWired)
+        {
+            return;
+        }
+
+        _boShellStateWired = true;
+        boShell.PropertyChanged += (_, args) =>
+        {
+            if (_suppressBoShellWindowSync
+                || boShell.IsVisible == false
+                || args.Property != Window.WindowStateProperty
+                || FrontOfficeShell is not Window posShell
+                || ReferenceEquals(posShell, boShell))
+            {
+                return;
+            }
+
+            // Minimize FO with BO; otherwise keep FO hidden so it never paints behind a non-maximized BO.
+            if (boShell.WindowState == WindowState.Minimized)
+            {
+                if (posShell.WindowState != WindowState.Minimized)
+                {
+                    posShell.WindowState = WindowState.Minimized;
+                }
+
+                return;
+            }
+
+            if (posShell.WindowState == WindowState.Minimized)
+            {
+                posShell.WindowState = WindowState.FullScreen;
+            }
+
+            if (posShell.IsVisible)
+            {
+                posShell.Hide();
+            }
+        };
+    }
+
+    private void RequestHostClose()
+    {
+        if (TopLevel.GetTopLevel(this) is Window window)
+        {
+            window.Close();
+        }
+    }
+
     private void ShowQuit()
     {
         QuitOverlay.IsVisible = true;
+        FitHostedOverlays();
     }
 
-    private async void Logout()
+    private void Logout()
+    {
+        ShowQuestion(
+            TicketPrompt.Logout,
+            "Sair da Sessão",
+            "Confirma que deseja sair da sessão?",
+            question: true,
+            confirmText: "Sim",
+            showCancel: true);
+    }
+
+    private async Task ConfirmLogoutAsync()
     {
         await ReleaseLicenceSeatAsync().ConfigureAwait(true);
         LoggedOut?.Invoke(this, EventArgs.Empty);
-        Close();
+        RequestHostClose();
     }
 
     private async void OnQuitConfirmClick(object? sender, RoutedEventArgs e)
@@ -1265,9 +2852,22 @@ public partial class PosWindow : Window, IOfficeSurface
         if (global::Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow?.Close();
+            return;
         }
 
-        Close();
+        // Android: sem janela — usar callback registado pelo MainActivity.
+        App.ExitApplication?.Invoke();
+    }
+
+    private async Task<bool> ShowPaymentDialogAsync(PaymentWindow payment)
+    {
+        if (TopLevel.GetTopLevel(this) is Window owner)
+        {
+            return await payment.ShowDialog<bool>(owner);
+        }
+
+        Toast.Warning(this, "Pagamento ainda não está disponível neste dispositivo.");
+        return false;
     }
 
     private static async Task ReleaseLicenceSeatAsync()
@@ -1311,8 +2911,41 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
+        // Ticket/Pedido notices and confirms: Escape dismisses (Não / Ok) and must not
+        // fall through to Quantidade or other pad actions behind the overlay.
+        if (TicketOverlay.IsVisible && _prompt is not TicketPrompt.None)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                OnTicketDialogDismissClick(this, new RoutedEventArgs());
+                return;
+            }
+
+            // Tab/Space/Enter must stay inside the modal (Cycle + re-focus if focus escaped).
+            if (e.Key is Key.Tab or Key.Enter or Key.Space)
+            {
+                if (TicketOverlay.IsKeyboardFocusWithin == false)
+                {
+                    e.Handled = true;
+                    FocusTicketDefaultButton();
+                }
+            }
+
+            return;
+        }
+
+        // Document list: same close as the title-bar X, including when a filter TextBox has focus.
+        // Other listings keep the TextBox guard below.
+        if (e.Key == Key.Escape && IsDocumentsOverlayTop())
+        {
+            CloseNamedOverlay("DocumentsOverlay");
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape
-            && FocusManager?.GetFocusedElement() is not TextBox
+            && TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not TextBox
             && TryCloseListingOverlay())
         {
             e.Handled = true;
@@ -1364,7 +2997,7 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         // Do not steal keys while the operator types in a focused text box.
-        if (FocusManager?.GetFocusedElement() is TextBox)
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox)
         {
             return false;
         }
@@ -1377,7 +3010,7 @@ public partial class PosWindow : Window, IOfficeSurface
         switch (e.Device)
         {
             case ScannerDevice.BarCodeReader:
-                if (_terminalOpen == false)
+                if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
                 {
                     ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
                     break;
@@ -1388,6 +3021,11 @@ public partial class PosWindow : Window, IOfficeSurface
             case ScannerDevice.CardReader:
             {
                 var result = await LookupCardAsync(e.Code);
+                if (result.Found == false && string.IsNullOrWhiteSpace(e.Code))
+                {
+                    break;
+                }
+
                 ShowQuestion(
                     TicketPrompt.Notice,
                     "Cartão",
@@ -1414,8 +3052,9 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private void AddArticle(PosArticle article)
     {
-        if (_terminalOpen == false)
+        if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
         {
+            ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -1423,7 +3062,7 @@ public partial class PosWindow : Window, IOfficeSurface
         if (article.RequiresPriceEntry)
         {
             _pendingPriceArticle = article;
-            ShowKeypad(TicketPrompt.Price, "Preço do Produto", 0m);
+            ShowKeypad(TicketPrompt.Price, "Preço", 0m);
             return;
         }
 
@@ -1463,7 +3102,8 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (SelectedOrderLine is { } line)
         {
-            _ = ChangeOrderLineAsync(line, line.Quantity + 1m, line.NetUnitPrice);
+            var step = line.QuantityStep > 0m ? line.QuantityStep : 1m;
+            _ = ChangeOrderLineAsync(line, line.Quantity + step, line.NetUnitPrice);
             return;
         }
 
@@ -1475,7 +3115,8 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (SelectedOrderLine is { } line)
         {
-            _ = ChangeOrderLineAsync(line, Math.Max(0m, line.Quantity - 1m), line.NetUnitPrice);
+            var step = line.QuantityStep > 0m ? line.QuantityStep : 1m;
+            _ = ChangeOrderLineAsync(line, Math.Max(0m, line.Quantity - step), line.NetUnitPrice);
             return;
         }
 
@@ -1488,7 +3129,7 @@ public partial class PosWindow : Window, IOfficeSurface
             ? _orderLines[_orderSelectedIndex]
             : null;
 
-    private async Task ChangeOrderLineAsync(PosTicketLine line, decimal quantity, decimal netUnitPrice)
+    private async Task ChangeOrderLineAsync(PosTicketLine line, decimal quantity, decimal netUnitPrice, decimal? discount = null)
     {
         var services = AppComposition.Services;
         if (_orderEditBusy || services is null || _openOrderId is not Guid orderId)
@@ -1496,10 +3137,11 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
-        // Stored lines are matched by article and unit price, so a price change replaces the whole line
-        var priceChanged = netUnitPrice != line.NetUnitPrice;
-        var reduce = priceChanged ? line.Quantity : Math.Max(0m, line.Quantity - quantity);
-        var add = priceChanged ? quantity : Math.Max(0m, quantity - line.Quantity);
+        var nextDiscount = discount ?? line.Discount;
+        // Stored lines are matched by article and unit price, so a price/discount change replaces the whole line
+        var replaceLine = netUnitPrice != line.NetUnitPrice || nextDiscount != line.Discount;
+        var reduce = replaceLine ? line.Quantity : Math.Max(0m, line.Quantity - quantity);
+        var add = replaceLine ? quantity : Math.Max(0m, quantity - line.Quantity);
         if (reduce == 0m && add == 0m)
         {
             return;
@@ -1518,7 +3160,19 @@ public partial class PosWindow : Window, IOfficeSurface
 
             if (error is null && add > 0m)
             {
-                var saved = await orders.SaveAsync(orderId, [new PosStoredLine(line.ArticleId, add, netUnitPrice)], _currentTable?.Id);
+                var unitPrice = netUnitPrice == line.NetUnitPrice
+                    ? line.DisplayUnitPrice
+                    : DocumentReopenedLinePrice.FromStoredNet(netUnitPrice, line.VatPercentage, line.PriceIncludesVat).UnitPrice;
+                var saved = await orders.SaveAsync(
+                    orderId,
+                    [new PosStoredLine(
+                        line.ArticleId,
+                        add,
+                        netUnitPrice,
+                        unitPrice: unitPrice,
+                        priceWithVat: line.PriceIncludesVat,
+                        discount: nextDiscount)],
+                    _currentTable?.Id);
                 error = saved.Succeeded ? null : saved.Error ?? "Não foi possível alterar a ordem.";
             }
         }
@@ -1563,7 +3217,13 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         var lines = _ticket.Lines
-            .Select(line => new PosStoredLine(line.ArticleId, line.Quantity, line.NetUnitPrice))
+            .Select(line => new PosStoredLine(
+                line.ArticleId,
+                line.Quantity,
+                line.NetUnitPrice,
+                unitPrice: line.DisplayUnitPrice,
+                priceWithVat: line.PriceIncludesVat,
+                discount: line.Discount))
             .ToList();
         var saved = await services.GetRequiredService<IPosOrderService>().SaveAsync(_openOrderId, lines, _currentTable?.Id);
         if (saved.Succeeded == false)
@@ -1587,8 +3247,20 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private string CurrentTableCaption()
     {
-        return _currentTable is null ? string.Empty : $"Ordem {_currentTable.Name}";
+        return _currentTable is null ? string.Empty : $"{TableSingularLabel} {_currentTable.Name}";
     }
+
+    private static bool UsesRetailOrderVocabulary()
+    {
+        var module = AppComposition.Services?.GetService<IConfiguration>()?["DatabaseSettings:Module"];
+        return OperationModes.UsesRetailOrderVocabulary(module);
+    }
+
+    private string TablesPadLabel => UsesRetailOrderVocabulary() ? "Ordens" : "Mesas";
+
+    private string TableSingularLabel => UsesRetailOrderVocabulary() ? "Ordem" : "Mesa";
+
+    private string TablesDialogTitle => TablesPadLabel;
 
     private async Task LoadDefaultTableAsync()
     {
@@ -1644,17 +3316,33 @@ public partial class PosWindow : Window, IOfficeSurface
             _orderTicketCount = stored.Select(line => line.TicketKey).Distinct().Count();
             foreach (var storedLine in stored)
             {
-                var article = _catalog.Articles.FirstOrDefault(item => item.Id == storedLine.ArticleId);
-                if (article is null)
-                {
-                    continue;
-                }
+                var article = _catalog.Articles.FirstOrDefault(item => item.Id == storedLine.ArticleId)
+                    ?? new PosArticle(
+                        storedLine.ArticleId,
+                        Guid.Empty,
+                        storedLine.Designation ?? "Artigo",
+                        storedLine.Designation ?? "Artigo",
+                        string.Empty,
+                        null,
+                        favorite: false,
+                        catalogPrice: storedLine.NetUnitPrice,
+                        priceIncludesVat: false,
+                        vatPercentage: storedLine.VatPercentage ?? 0m,
+                        defaultQuantity: 1m,
+                        discount: storedLine.Discount ?? 0m,
+                        vatRateId: Guid.Empty);
 
-                _orderLines.Add(new PosTicketLine(article)
+                var line = new PosTicketLine(article)
                 {
                     Quantity = storedLine.Quantity,
                     NetUnitPrice = storedLine.NetUnitPrice
-                });
+                };
+                if (storedLine.Discount is decimal discount)
+                {
+                    line.Discount = discount;
+                }
+
+                _orderLines.Add(line);
             }
         }
 
@@ -1674,18 +3362,269 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (_orderListMode == false || _openOrderId is null || _orderLines.Count == 0)
         {
-            ShowQuestion(TicketPrompt.Notice, "Dividir conta", "Mostre a ordem antes de a dividir.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Dividir conta", UsesRetailOrderVocabulary() ? "Mostre a ordem antes de a dividir." : "Mostre a mesa antes de a dividir.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
+        _splitPeople = 0;
         ShowKeypad(TicketPrompt.Split, "Dividir conta", 2);
+        TicketDialogConfirmText.Text = "Fechar";
     }
 
-    private async Task RunSplitAsync(int people)
+    private void OnSplitPeopleClick(object? sender, RoutedEventArgs e)
     {
-        if (_openOrderId is not Guid orderId || people < 2 || people > 8)
+        if (sender is not Button button || button.Tag is not string tag || int.TryParse(tag, NumberStyles.Integer, CultureInfo.InvariantCulture, out var delta) == false)
         {
-            ShowQuestion(TicketPrompt.Notice, "Dividir conta", "Indique entre 2 e 8 pessoas.", question: false, confirmText: "Ok", showCancel: false);
+            return;
+        }
+
+        SetSplitPeople(_splitPeople + delta);
+    }
+
+    private void SetSplitPeople(int people)
+    {
+        if (_splitHost is null || _splitList is null || _splitNotice is null)
+        {
+            return;
+        }
+
+        if (_prompt != TicketPrompt.Split)
+        {
+            _splitHost.IsVisible = false;
+            SplitPeopleButtons.IsVisible = false;
+            return;
+        }
+
+        _splitHost.IsVisible = true;
+        SplitPeopleButtons.IsVisible = true;
+        if (people is < 2 or > 8)
+        {
+            _splitNotice.Text = people < 2
+                ? "A divisão precisa de pelo menos 2 pessoas."
+                : "O máximo é 8 pessoas.";
+            UpdateSplitPeopleButtons();
+            return;
+        }
+
+        if (_splitSeats.Any(seat => seat.Paid) && people != _splitPeople)
+        {
+            _splitNotice.Text = "O número de divisores fica bloqueado depois do primeiro pagamento.";
+            UpdateSplitPeopleButtons();
+            return;
+        }
+
+        if (people == _splitPeople && _splitSeats.Count == people)
+        {
+            _splitNotice.Text = string.Empty;
+            UpdateSplitPeopleButtons();
+            return;
+        }
+
+        _splitPeople = people;
+        _splitNotice.Text = string.Empty;
+        ClearSplitSeats();
+        var total = OrderBill();
+        var share = people == 0 ? 0m : MoneyRound(total / people);
+        decimal used = 0;
+        _splitFilling = true;
+        for (var number = 1; number <= people; number++)
+        {
+            var amount = number == people ? MoneyRound(total - used) : share;
+            used += amount;
+            _splitList.Children.Add(CreateSplitSeat(number, amount));
+        }
+
+        _splitFilling = false;
+        FitSplitFrame();
+        UpdateSplitPeopleButtons();
+    }
+
+    private void UpdateSplitPeopleButtons()
+    {
+        var locked = _splitSeats.Any(seat => seat.Paid);
+        SplitAddButton.IsEnabled = locked == false && _splitPeople < 8;
+        SplitRemoveButton.IsEnabled = locked == false && _splitPeople > 2;
+    }
+
+    private void FitSplitFrame()
+    {
+        var rows = Math.Clamp(_splitSeats.Count, 2, 6);
+        TicketFrame.Width = 460;
+        TicketFrame.Height = 196 + (rows * 34);
+        if (_splitScroll is not null)
+        {
+            _splitScroll.MaxHeight = rows * 34;
+        }
+    }
+
+    private Control CreateSplitSeat(int number, decimal amount)
+    {
+        var seat = new SplitSeat { Number = number };
+        var caption = new TextBlock
+        {
+            Text = number.ToString(CultureInfo.CurrentCulture),
+            Classes = { "pos_ticket_cell" },
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var box = new TextBox
+        {
+            Classes = { "pos_split_amount", "bo_touch_ready" },
+            Text = amount.ToString("0.00", CultureInfo.CurrentCulture)
+        };
+        var keyboard = new Button
+        {
+            Classes = { "bo_touch_key" },
+            Content = new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+            {
+                Classes = { "bo_touch_key_icon" },
+                Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_teclado.svg"
+            }
+        };
+        ToolTip.SetTip(keyboard, "Teclado virtual");
+        keyboard.Click += (_, _) =>
+        {
+            if (seat.Paid)
+            {
+                return;
+            }
+
+            box.Focus();
+            TouchKeyboard.Show(numeric: true);
+        };
+        var pay = new Button
+        {
+            Classes = { "pos_split_pay" },
+            Content = "Pagar"
+        };
+        seat.Amount = box;
+        seat.Keyboard = keyboard;
+        seat.Pay = pay;
+        box.LostFocus += (_, _) =>
+        {
+            if (_splitFilling == false && seat.Paid == false)
+            {
+                DistributeFrom(seat);
+            }
+        };
+        pay.Click += async (_, _) => await PaySplitSeatAsync(seat);
+        _splitSeats.Add(seat);
+
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("48,*,36,88"),
+            Margin = new Avalonia.Thickness(0, 2)
+        };
+        Grid.SetColumn(box, 1);
+        Grid.SetColumn(keyboard, 2);
+        Grid.SetColumn(pay, 3);
+        row.Children.Add(caption);
+        row.Children.Add(box);
+        row.Children.Add(keyboard);
+        row.Children.Add(pay);
+        return row;
+    }
+
+    private void DistributeFrom(SplitSeat edited)
+    {
+        var index = _splitSeats.IndexOf(edited);
+        if (index < 0 || edited.Paid || TrySeatAmount(edited, out var value) == false || value < 0)
+        {
+            return;
+        }
+
+        var before = 0m;
+        for (var i = 0; i < index; i++)
+        {
+            if (_splitSeats[i].Paid)
+            {
+                continue;
+            }
+
+            if (TrySeatAmount(_splitSeats[i], out var prior))
+            {
+                before += prior;
+            }
+        }
+
+        var room = Math.Max(0m, OrderBill() - before);
+        if (index == _splitSeats.Count - 1)
+        {
+            _splitFilling = true;
+            SetSeatAmount(edited, Math.Min(value, room));
+            _splitFilling = false;
+            return;
+        }
+
+        var copies = Math.Max(0, _splitSeats.Count - index - 2);
+        var group = copies + 1;
+        decimal last;
+        if (value * group > room)
+        {
+            value = MoneyRound(room / (group + 1));
+            last = MoneyRound(room - (value * group));
+        }
+        else
+        {
+            last = MoneyRound(room - (value * group));
+        }
+
+        _splitFilling = true;
+        SetSeatAmount(edited, value);
+        for (var i = index + 1; i < _splitSeats.Count - 1; i++)
+        {
+            if (_splitSeats[i].Paid == false)
+            {
+                SetSeatAmount(_splitSeats[i], value);
+            }
+        }
+
+        if (_splitSeats.Count > index + 1 && _splitSeats[^1].Paid == false)
+        {
+            SetSeatAmount(_splitSeats[^1], Math.Max(0m, last));
+        }
+
+        _splitFilling = false;
+    }
+
+    private async Task PaySplitSeatAsync(SplitSeat seat)
+    {
+        if (seat.Paid || _openOrderId is not Guid orderId || _splitNotice is null)
+        {
+            return;
+        }
+
+        if (TrySeatAmount(seat, out var amount) == false || amount <= 0)
+        {
+            _splitNotice.Text = "Indique o valor a pagar.";
+            return;
+        }
+
+        var total = OrderBill();
+        var lastSeat = _splitSeats.Count(item => item.Paid == false) == 1;
+        if (lastSeat == false && amount > total + 0.009m)
+        {
+            _splitNotice.Text = "O valor é superior ao que falta na conta.";
+            return;
+        }
+
+        var remainingTarget = lastSeat ? 0m : (total - amount).Round();
+        var remaining = OrderSplitBalance.Remaining(_orderLines, remainingTarget);
+        var removed = new List<PosTicketLine>();
+        for (var i = 0; i < _orderLines.Count; i++)
+        {
+            var quantity = _orderLines[i].Quantity - remaining[i].Quantity;
+            if (quantity > 0)
+            {
+                removed.Add(_orderLines[i].WithQuantity(quantity));
+            }
+        }
+
+        var share = SplitBillShare.ForAmount(removed, amount, takeAll: true);
+        var billed = share.Sum(item => item.Line.Total).Round();
+        if (share.Count == 0 || billed != amount.Round())
+        {
+            _splitNotice.Text = "O valor não chega para igualar o pagamento à divisão.";
             return;
         }
 
@@ -1695,67 +3634,121 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
-        var orderService = services.GetRequiredService<IPosOrderService>();
-        var stored = _orderLines.Select(line => new PosStoredLine(line.ArticleId, line.Quantity, line.NetUnitPrice)).ToList();
-        var share = _orderLines.Select(line => line.WithQuantity(line.Quantity / people)).Where(line => line.Quantity > 0).ToList();
-        if (share.Count == 0)
+        seat.Pay.IsEnabled = false;
+        var payment = new PaymentWindow(share.Select(item => item.Line).ToList(), _saleCustomer, $"Divisor {seat.Number} de {_splitPeople}");
+        var paid = await ShowPaymentDialogAsync(payment);
+        if (paid != true)
         {
-            ShowQuestion(TicketPrompt.Notice, "Dividir conta", "As quantidades não chegam para dividir.", question: false, confirmText: "Ok", showCancel: false);
+            seat.Pay.IsEnabled = true;
             return;
         }
 
-        for (var part = 1; part <= people; part++)
+        var orders = services.GetRequiredService<IPosOrderService>();
+        for (var i = 0; i < _orderLines.Count; i++)
         {
-            var payment = new PaymentWindow(share, _saleCustomer, $"Cliente {part} de {people}");
-            var paid = await payment.ShowDialog<bool>(this);
-            if (paid != true)
+            var line = _orderLines[i];
+            var next = remaining[i];
+            if (next.Quantity == line.Quantity && next.NetUnitPrice == line.NetUnitPrice)
             {
+                continue;
+            }
+
+            var reduced = await orders.SetLineRemainingAsync(orderId, line.ArticleId, line.NetUnitPrice, line.Quantity, next.Quantity, next.NetUnitPrice);
+            if (reduced.Succeeded == false)
+            {
+                _splitNotice.Text = reduced.Error ?? "Não foi possível reduzir a ordem.";
+                seat.Pay.IsEnabled = true;
                 await ReloadCurrentTableAsync();
                 return;
             }
-
-            if (part == 1)
-            {
-                var split = await orderService.SplitAsync(orderId, people, stored);
-                if (split.Succeeded == false)
-                {
-                    ShowQuestion(TicketPrompt.Notice, "Dividir conta", split.Error ?? "Não foi possível dividir a ordem.", question: false, confirmText: "Ok", showCancel: false);
-                    await ReloadCurrentTableAsync();
-                    return;
-                }
-            }
         }
 
-        try
-        {
-            await orderService.CloseAsync(orderId);
-        }
-        catch (Exception exception)
-        {
-            ShowQuestion(TicketPrompt.Notice, "Dividir conta", $"Os pagamentos foram registados, mas a ordem não fechou: {exception.Message}", question: false, confirmText: "Ok", showCancel: false);
-        }
-
-        _saleCustomer = null;
+        seat.Paid = true;
+        seat.Amount.IsReadOnly = true;
+        seat.Keyboard.IsEnabled = false;
+        seat.Pay.Content = "Pago";
+        seat.Pay.IsEnabled = false;
+        _splitNotice.Text = string.Empty;
         await ReloadCurrentTableAsync();
+
+        if (_splitSeats.All(item => item.Paid) || _orderLines.Count == 0)
+        {
+            try
+            {
+                await orders.CloseAsync(orderId);
+            }
+            catch (Exception exception)
+            {
+                _splitNotice.Text = $"Os pagamentos foram registados, mas a ordem não fechou: {exception.Message}";
+                return;
+            }
+
+            _saleCustomer = null;
+            CloseTicketDialog();
+            await ReloadCurrentTableAsync();
+        }
+    }
+
+    private void ClearSplitSeats()
+    {
+        _splitSeats.Clear();
+        _splitList?.Children.Clear();
+    }
+
+    private decimal OrderBill() => _orderLines.Sum(line => line.Total);
+
+    private static decimal MoneyRound(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+
+    private static string FormatQuantity(decimal quantity)
+    {
+        var thousandths = decimal.Round(quantity, 3, MidpointRounding.AwayFromZero);
+        var cents = decimal.Round(quantity, 2, MidpointRounding.AwayFromZero);
+        var format = thousandths == cents ? "0.00" : "0.000";
+        return quantity.ToString(format, CultureInfo.CurrentCulture);
+    }
+
+    private static bool TrySeatAmount(SplitSeat seat, out decimal amount)
+        => MoneyFormat.TryParse(seat.Amount.Text, out amount);
+
+    private static void SetSeatAmount(SplitSeat seat, decimal amount)
+    {
+        var text = amount.ToString("0.00", CultureInfo.CurrentCulture);
+        if (seat.Amount.Text != text)
+        {
+            seat.Amount.Text = text;
+        }
+    }
+
+    private sealed class SplitSeat
+    {
+        public int Number { get; init; }
+
+        public TextBox Amount { get; set; } = null!;
+
+        public Button Keyboard { get; set; } = null!;
+
+        public Button Pay { get; set; } = null!;
+
+        public bool Paid { get; set; }
     }
 
     private void RequestChangeTable()
     {
         if (_openOrderId is null)
         {
-            ShowQuestion(TicketPrompt.Notice, "Mudar mesa", "Não há uma ordem aberta nesta mesa.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, UsesRetailOrderVocabulary() ? "Mudar ordem" : "Mudar mesa", UsesRetailOrderVocabulary() ? "Não há uma ordem aberta." : "Não há um pedido aberto nesta mesa.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
         _tablePurpose = TablePurpose.ChangeOrder;
-        ListTitle.Text = "Mudar ordem";
+        ListTitle.Text = UsesRetailOrderVocabulary() ? "Mudar ordem" : "Mudar mesa";
     }
 
     private void RequestMoveLine()
     {
         if (_openOrderId is null || SelectedOrderLine is not PosTicketLine line)
         {
-            ShowQuestion(TicketPrompt.Notice, "Mover linha", "Selecione a linha da ordem.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Mover linha", UsesRetailOrderVocabulary() ? "Selecione a linha da ordem." : "Selecione a linha do pedido.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -1818,21 +3811,37 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         ListTitle.Text = _tablePurpose switch
         {
-            TablePurpose.ChangeOrder => "Mudar ordem",
+            TablePurpose.ChangeOrder => UsesRetailOrderVocabulary() ? "Mudar ordem" : "Mudar mesa",
             TablePurpose.MoveLine => "Mover linha",
-            _ => "Ordens"
+            _ => TablesDialogTitle
         };
+        TablesChangeText.Text = UsesRetailOrderVocabulary() ? "Mudar ordem" : "Mudar mesa";
+        if (TablesBar.Child is Panel tablesActions)
+        {
+            foreach (var child in tablesActions.Children.OfType<Control>())
+            {
+                child.IsVisible = true;
+            }
+
+            foreach (var filter in tablesActions.Children.OfType<Button>().Where(item => item.Tag is string))
+            {
+                filter.Classes.Set("selected", string.Equals(filter.Tag as string, _tableFilter, StringComparison.Ordinal));
+            }
+        }
+
         TablesChangeButton.IsVisible = _openOrderId is not null;
         TablesMoveButton.IsVisible = _orderListMode && SelectedOrderLine is not null;
+        UpdateTablesActions();
         ListTitleIcon.IsVisible = true;
         ListTitleIcon.Source = LoadBitmap("avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_tables_retail.png");
-        ListFrame.Width = 760;
+        ListFrame.Width = 880;
         ListFrame.Height = 520;
         ListFrame.MaxHeight = double.PositiveInfinity;
         TablesBar.IsVisible = true;
         ListActions.IsVisible = false;
         RenderTables();
         ListOverlay.IsVisible = true;
+        FitHostedOverlays();
     }
 
     private void RestoreListChrome()
@@ -1972,8 +3981,8 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private StackPanel CreateTablesScroller(Action previous, Action next, bool canPrevious, bool canNext)
     {
-        var previousButton = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_left.png", previous);
-        var nextButton = CreateScroll("avares://LogicPOS.App/Assets/Images/Pos/button_subfamily_article_scroll_right.png", next);
+        var previousButton = CreateScroll(ScrollChevron.Left, previous);
+        var nextButton = CreateScroll(ScrollChevron.Right, next);
         previousButton.Classes.Add("pos_tables_scroll");
         nextButton.Classes.Add("pos_tables_scroll");
         previousButton.IsEnabled = canPrevious;
@@ -2020,6 +4029,12 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private async void OnTablesOrdersClick(object? sender, RoutedEventArgs e)
     {
+        var picked = _tableSlots.FirstOrDefault(item => item.Id.ToString() == _pickedTableKey);
+        await ShowOpenOrdersAsync(picked?.Id, picked?.Name).ConfigureAwait(true);
+    }
+
+    private async Task ShowOpenOrdersAsync(Guid? tableId, string? tableName)
+    {
         var services = AppComposition.Services;
         if (services is null)
         {
@@ -2027,40 +4042,156 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         var orders = await services.GetRequiredService<IPosOrderService>().ListOpenAsync();
-        var picked = _tableSlots.FirstOrDefault(item => item.Id.ToString() == _pickedTableKey);
-        if (picked is not null)
+        if (tableId is Guid tid)
         {
-            orders = orders.Where(order => order.Id == picked.OrderId).ToList();
+            orders = orders.Where(order => order.TableId == tid || order.Id == _tableSlots.FirstOrDefault(t => t.Id == tid)?.OrderId)
+                .ToList();
         }
 
-        OrdersTitle.Text = picked is null ? "Ordens" : $"Ordens :: Ordem {picked.Name}";
-        OrdersHost.Children.Clear();
-        if (orders.Count == 0)
+        _ordersViewTableId = tableId;
+        _ordersViewItems = orders;
+        OrdersTitle.Text = tableId is null || string.IsNullOrWhiteSpace(tableName)
+            ? TablesDialogTitle
+            : $"{TablesDialogTitle} :: {TableSingularLabel} {tableName}";
+        RenderOpenOrdersList();
+        if (OrdersDeleteAllButton is not null)
         {
-            OrdersHost.Children.Add(new TextBlock { Classes = { "pos_list_empty" }, Text = "Não existem ordens abertas." });
-        }
-
-        foreach (var order in orders)
-        {
-            var key = order.Id.ToString();
-            var button = new Button { Classes = { "pos_list_item" }, Content = order.Label };
-            button.Click += async (_, _) =>
-            {
-                OrdersOverlay.IsVisible = false;
-                await OpenOrderAsync(key);
-            };
-            OrdersHost.Children.Add(button);
+            OrdersDeleteAllButton.IsEnabled = orders.Count > 0;
+            OrdersDeleteAllButton.IsVisible = tableId is not null;
         }
 
         OrdersOverlay.IsVisible = true;
+        FitHostedOverlays();
+    }
+
+    private void RenderOpenOrdersList()
+    {
+        OrdersHost.Children.Clear();
+        if (_ordersViewItems.Count == 0)
+        {
+            OrdersHost.Children.Add(new TextBlock { Classes = { "pos_list_empty" }, Text = "Não existem ordens abertas." });
+            return;
+        }
+
+        foreach (var order in _ordersViewItems)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 0, 0, 6) };
+            var open = new Button { Classes = { "pos_list_item" }, Content = order.Label, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+            var orderId = order.Id;
+            open.Click += async (_, _) =>
+            {
+                OrdersOverlay.IsVisible = false;
+                await OpenOrderAsync(orderId.ToString());
+            };
+            var delete = new Button
+            {
+                Classes = { "login_alert_action" },
+                Width = 72,
+                Height = 44,
+                Margin = new Thickness(8, 0, 0, 0),
+                Content = new TextBlock { Classes = { "login_alert_action_text" }, Text = "Eliminar", TextWrapping = TextWrapping.NoWrap }
+            };
+            delete.Click += (_, _) =>
+            {
+                _pendingDeleteOrderId = orderId;
+                ShowQuestion(
+                    TicketPrompt.DeleteOpenOrder,
+                    "Eliminar pedido",
+                    "Confirma que deseja eliminar este pedido?",
+                    question: true,
+                    confirmText: "Sim",
+                    showCancel: true);
+            };
+            Grid.SetColumn(delete, 1);
+            row.Children.Add(open);
+            row.Children.Add(delete);
+            OrdersHost.Children.Add(row);
+        }
+    }
+
+    private void OnOrdersDeleteAllClick(object? sender, RoutedEventArgs e)
+    {
+        if (_ordersViewTableId is null || _ordersViewItems.Count == 0)
+        {
+            return;
+        }
+
+        ShowQuestion(
+            TicketPrompt.DeleteOpenOrdersAll,
+            "Eliminar todas",
+            $"Eliminar todas as {_ordersViewItems.Count} ordens abertas desta {TableSingularLabel.ToLowerInvariant()}?",
+            question: true,
+            confirmText: "Eliminar",
+            showCancel: true);
+    }
+
+    private async Task ConfirmDeleteAllOpenOrdersAsync()
+    {
+        foreach (var order in _ordersViewItems.ToList())
+        {
+            await DeleteOpenOrderAsync(order.Id, reloadUi: false).ConfigureAwait(true);
+        }
+
+        var table = _tableSlots.FirstOrDefault(item => item.Id == _ordersViewTableId);
+        await ShowOpenOrdersAsync(_ordersViewTableId, table?.Name).ConfigureAwait(true);
+        await ReloadTablesAfterOrderChangeAsync().ConfigureAwait(true);
+    }
+
+    private async Task DeleteOpenOrderAsync(Guid orderId, bool reloadUi = true)
+    {
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return;
+        }
+
+        var result = await services.GetRequiredService<IPosOrderService>().DeleteOpenOrderAsync(orderId);
+        if (result.Succeeded == false)
+        {
+            ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, result.Error ?? "Não foi possível eliminar a ordem.", question: false, confirmText: "Ok", showCancel: false);
+            return;
+        }
+
+        if (reloadUi == false)
+        {
+            return;
+        }
+
+        var table = _tableSlots.FirstOrDefault(item => item.Id == _ordersViewTableId);
+        await ShowOpenOrdersAsync(_ordersViewTableId, table?.Name).ConfigureAwait(true);
+        await ReloadTablesAfterOrderChangeAsync().ConfigureAwait(true);
+    }
+
+    private async Task ReloadTablesAfterOrderChangeAsync()
+    {
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _tableSlots = (await services.GetRequiredService<IPosOrderService>().ListTablesAsync()).ToList();
+            if (TablesBar.IsVisible)
+            {
+                RenderTables();
+            }
+        }
+        catch
+        {
+            // Best-effort refresh after delete.
+        }
     }
 
     private void OnOrdersDismissClick(object? sender, RoutedEventArgs e)
     {
         OrdersOverlay.IsVisible = false;
+        _ordersViewItems = Array.Empty<PosOpenOrder>();
+        _ordersViewTableId = null;
     }
 
-    private const string VoltaTitleBase = "Talão Reembolso Volta";
+    private const string VoltaTitleBase = "Talão de reembolso de depósito";
     private const string VoltaArticleCode = "SDRVDEP";
     private const string VoltaPaymentToken = "OU";
     private PosArticle? _voltaArticle;
@@ -2072,7 +4203,7 @@ public partial class PosWindow : Window, IOfficeSurface
             string.Equals(item.Code, VoltaArticleCode, StringComparison.OrdinalIgnoreCase));
         if (_voltaArticle is null)
         {
-            ShowQuestion(TicketPrompt.Notice, VoltaTitleBase, "Crie o artigo de depósito SDRVDEP antes de emitir o Talão Reembolso Volta.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, VoltaTitleBase, "Crie o artigo de depósito de vasilhame antes de emitir o talão de reembolso de depósito.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -2101,6 +4232,7 @@ public partial class PosWindow : Window, IOfficeSurface
         VoltaNotice.Text = string.Empty;
         UpdateVoltaTitle();
         VoltaOverlay.IsVisible = true;
+        FitHostedOverlays();
         VoltaQuantity.Focus();
     }
 
@@ -2226,7 +4358,7 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (_voltaArticle is null)
         {
-            VoltaNotice.Text = "Crie o artigo de depósito SDRVDEP antes de emitir o Talão Reembolso Volta.";
+            VoltaNotice.Text = "Crie o artigo de depósito de vasilhame antes de emitir o talão de reembolso de depósito.";
             return;
         }
 
@@ -2253,15 +4385,16 @@ public partial class PosWindow : Window, IOfficeSurface
                 .IssueDocumentAsync("TRV", _voltaCustomer.Id, [line], header);
             if (result.Succeeded == false)
             {
-                VoltaNotice.Text = result.Error ?? "Não foi possível emitir o Talão Reembolso Volta.";
+                VoltaNotice.Text = result.Error ?? "Não foi possível emitir o talão de reembolso de depósito.";
                 return;
             }
 
+            DocumentListingRefresh.NotifyChanged(this);
             VoltaOverlay.IsVisible = false;
             var printError = await FrontOfficePrinting.PrintInvoiceAsync(result.DocumentId);
             var message = printError is null
                 ? $"Documento {result.Number} emitido."
-                : $"Documento {result.Number} emitido.{Environment.NewLine}Erro ao imprimir: {printError}";
+                : $"Documento {result.Number} emitido.{Environment.NewLine}Não foi possível imprimir: {printError}";
             ShowQuestion(TicketPrompt.Notice, VoltaTitleBase, message, question: false, confirmText: "Ok", showCancel: false);
         }
         catch (Exception exception)
@@ -2282,8 +4415,20 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         var services = AppComposition.Services;
         var table = _tableSlots.FirstOrDefault(item => item.Id.ToString() == _pickedTableKey);
-        if (services is null || table is null || table.Id == _currentTable?.Id)
+        if (services is null || table is null)
         {
+            return;
+        }
+
+        if (table.State is not (PosTableState.Free or PosTableState.Reserved))
+        {
+            ShowQuestion(
+                TicketPrompt.Notice,
+                TablesDialogTitle,
+                "Só pode reservar uma mesa livre ou libertar uma mesa reservada.",
+                question: false,
+                confirmText: "Ok",
+                showCancel: false);
             return;
         }
 
@@ -2291,7 +4436,7 @@ public partial class PosWindow : Window, IOfficeSurface
         PosDocumentResult result;
         try
         {
-            // GTK: free table -> reserve; reserved or orphan open table -> release
+            // 1.4 / GTK: free → reserve; reserved → release. Works on any selected table, including current.
             result = table.State == PosTableState.Free
                 ? await orderService.ReserveTableAsync(table.Id)
                 : await orderService.FreeTableAsync(table.Id);
@@ -2308,14 +4453,21 @@ public partial class PosWindow : Window, IOfficeSurface
         RenderTables();
         if (result.Succeeded == false)
         {
-            ShowQuestion(TicketPrompt.Notice, "Ordens", result.Error ?? "Não foi possível alterar a reserva.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, result.Error ?? "Não foi possível alterar a reserva.", question: false, confirmText: "Ok", showCancel: false);
         }
     }
 
     private void UpdateTablesActions()
     {
         var table = _tableSlots.FirstOrDefault(item => item.Id.ToString() == _pickedTableKey);
-        TablesReserveButton.IsEnabled = table is not null && table.Id != _currentTable?.Id;
+        var canReserveOrFree = table is not null
+            && table.State is PosTableState.Free or PosTableState.Reserved;
+        TablesReserveButton.IsEnabled = canReserveOrFree;
+        if (TablesReserveText is not null)
+        {
+            TablesReserveText.Text = table?.State == PosTableState.Reserved ? "Libertar" : "Reservar";
+        }
+
         TablesOkButton.IsEnabled = table is not null && table.State != PosTableState.Reserved;
     }
 
@@ -2355,7 +4507,7 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (_openOrderId is not Guid orderId || _moveLine is not PosTicketLine line)
         {
-            ShowQuestion(TicketPrompt.Notice, "Mover linha", "Selecione a linha da ordem.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Mover linha", UsesRetailOrderVocabulary() ? "Selecione a linha da ordem." : "Selecione a linha do pedido.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -2395,20 +4547,20 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         if (_pickedTableKey is null)
         {
-            ShowQuestion(TicketPrompt.Notice, "Ordens", "Selecione uma mesa.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, "Selecione uma mesa.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
         var table = _tableSlots.First(item => item.Id.ToString() == _pickedTableKey);
         if (table.State == PosTableState.Reserved)
         {
-            ShowQuestion(TicketPrompt.Notice, "Ordens", "Mesa reservada.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, "Mesa reservada.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
         if (_ticket.HasLines && table.Id != _currentTable?.Id)
         {
-            ShowQuestion(TicketPrompt.Notice, "Aviso", "Finalize ou cancele o ticket atual antes de mudar de mesa.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Aviso", "Finalize ou cancele o pedido atual antes de mudar de mesa.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -2434,7 +4586,13 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private void ShowDocuments()
     {
+        if (RequireAccess(_access.AllowsDocuments, "Não tem permissão para ver documentos.") == false)
+        {
+            return;
+        }
+
         DocumentsMenuOverlay.IsVisible = true;
+        FitHostedOverlays();
     }
 
     private void OnDocumentsMenuCloseClick(object? sender, RoutedEventArgs e)
@@ -2458,10 +4616,10 @@ public partial class PosWindow : Window, IOfficeSurface
                 await ShowEntityListingAsync("Recibos");
                 return;
             case "current-account":
-                await ShowEntityListingAsync("Conta.Corr.");
+                await ShowEntityListingAsync("Conta corrente");
                 return;
             case "sessions":
-                await ShowEntityListingAsync("Sessões de Trab.");
+                await ShowEntityListingAsync("Sessões de Trabalho");
                 return;
             case "stock":
                 await ShowStockOverlayAsync();
@@ -2536,7 +4694,11 @@ public partial class PosWindow : Window, IOfficeSurface
                 button.Classes.Add("selected");
             }
 
-            var panel = new Panel();
+            var panel = new StackPanel
+            {
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+                Spacing = 2
+            };
             panel.Children.Add(new Image
             {
                 Classes = { "login_user_icon" },
@@ -2544,10 +4706,10 @@ public partial class PosWindow : Window, IOfficeSurface
                     ? "avares://LogicPOS.App/Assets/Images/BackOffice/icon_other_tables.png"
                     : "avares://LogicPOS.App/Assets/Images/icon_user_default.png")
             });
-            panel.Children.Add(new Border
+            panel.Children.Add(new TextBlock
             {
-                Classes = { "login_user_caption" },
-                Child = new TextBlock { Classes = { "login_user_name" }, Text = item.Text }
+                Classes = { "login_user_name" },
+                Text = item.Text
             });
             button.Content = panel;
             button.Click += async (_, _) => await onClick(key);
@@ -2568,7 +4730,7 @@ public partial class PosWindow : Window, IOfficeSurface
         if (_ticket.HasLines)
         {
             ListOverlay.IsVisible = false;
-            ShowQuestion(TicketPrompt.Notice, "Aviso", "Finalize ou cancele o ticket atual antes de abrir uma ordem.", question: false, confirmText: "Ok", showCancel: false);
+            ShowQuestion(TicketPrompt.Notice, "Aviso", $"Finalize ou cancele o pedido atual antes de abrir {(UsesRetailOrderVocabulary() ? "uma ordem" : "uma mesa")}.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
@@ -2593,15 +4755,27 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private void RequestDeleteTicket()
     {
+        if (RequireAccess(_access.AllowsDeleteTicket, "Não tem permissão para eliminar linhas.") == false)
+        {
+            return;
+        }
+
         if (SelectedOrderLine is { } orderLine)
         {
-            ShowQuestion(
-                TicketPrompt.DeleteOrderLine,
-                "Aviso",
-                $"Tem a certeza que deseja remover \"{orderLine.Designation}\" da ordem?",
+            _prompt = TicketPrompt.DeleteOrderLine;
+            TicketBarcode.Text = string.Empty;
+            TicketBarcode.Watermark = $"Motivo para remover \"{orderLine.Designation}\"";
+            ShowDialogChrome(
+                "Remover linha",
                 question: true,
-                confirmText: "Sim",
-                showCancel: true);
+                confirmText: "Remover",
+                showCancel: true,
+                cancelText: "Cancelar");
+            TicketQuestionBody.IsVisible = false;
+            TicketKeypad.IsVisible = false;
+            PricePad.IsVisible = false;
+            TicketBarcode.IsVisible = true;
+            TicketBarcode.Focus();
             return;
         }
 
@@ -2632,7 +4806,7 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private void RequestWeight()
     {
-        var line = _ticket.Selected;
+        var line = _orderListMode ? SelectedOrderLine : _ticket.Selected;
         if (line is null)
         {
             return;
@@ -2641,7 +4815,7 @@ public partial class PosWindow : Window, IOfficeSurface
         ShowKeypad(TicketPrompt.Weight, "Peso", line.Quantity);
     }
 
-    private void RequestPrice()
+    private void RequestDiscount()
     {
         var line = _orderListMode ? SelectedOrderLine : _ticket.Selected;
         if (line is null)
@@ -2649,14 +4823,75 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
-        ShowKeypad(TicketPrompt.Price, "Preço do Produto", line.DisplayUnitPrice);
+        ShowKeypad(TicketPrompt.Discount, "Desconto %", line.Discount);
+    }
+
+    private void OpenCashDrawer()
+    {
+        if (RequireAccess(_access.AllowsCashDrawer, "Não tem permissão para abrir a gaveta.") == false)
+        {
+            return;
+        }
+
+        var userId = AppComposition.Services?.GetService<IAuditingInformationService>()?.GetUserId();
+        if (userId is not Guid id || id == Guid.Empty)
+        {
+            ShowQuestion(TicketPrompt.Notice, "Gaveta", "Não há utilizador autenticado.", question: false, confirmText: "Ok", showCancel: false);
+            return;
+        }
+
+        _pendingUserId = id;
+        ShowKeypad(TicketPrompt.OpenDrawer, "Gaveta", 0);
+    }
+
+    private async Task<string?> VerifyDrawerPinAsync()
+    {
+        if (_pendingUserId is not Guid userId)
+        {
+            return "Não há utilizador autenticado.";
+        }
+
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return "A aplicação não está pronta.";
+        }
+
+        var result = await services.GetRequiredService<ILoginService>().VerifyPinAsync(userId, _pinEntry?.Text ?? string.Empty);
+        if (result.Succeeded)
+        {
+            return null;
+        }
+
+        if (_pinEntry is not null)
+        {
+            _pinEntry.Text = string.Empty;
+        }
+
+        return string.IsNullOrWhiteSpace(result.Message) ? "PIN inválido" : result.Message;
+    }
+
+    private void RequestPrice()
+    {
+        if (RequireAccess(_access.AllowsChangePrice, "Não tem permissão para alterar o preço.") == false)
+        {
+            return;
+        }
+
+        var line = _orderListMode ? SelectedOrderLine : _ticket.Selected;
+        if (line is null)
+        {
+            return;
+        }
+
+        ShowKeypad(TicketPrompt.Price, "Preço", line.DisplayUnitPrice);
     }
 
     private void RequestCard()
     {
         _prompt = TicketPrompt.Card;
         TicketBarcode.Text = string.Empty;
-        ShowDialogChrome("Cartão de Cliente", question: true, confirmText: "Ok", showCancel: true);
+        ShowDialogChrome("Cartão de Cliente", question: true, confirmText: "Ok", showCancel: true, cancelText: "Cancelar");
         TicketQuestionBody.IsVisible = false;
         TicketKeypad.IsVisible = false;
         TicketBarcode.IsVisible = true;
@@ -2743,12 +4978,6 @@ public partial class PosWindow : Window, IOfficeSurface
         _pendingUserName = name;
         ListOverlay.IsVisible = false;
         ShowKeypad(TicketPrompt.ChangeUser, name, 0);
-        if (_keypadValue is not null)
-        {
-            _keypadValue.Text = string.Empty;
-        }
-
-        _replaceKeypad = true;
     }
 
     private async Task<string?> ApplyUserPinAsync()
@@ -2758,7 +4987,7 @@ public partial class PosWindow : Window, IOfficeSurface
             return "Selecione um utilizador.";
         }
 
-        var pin = (_keypadValue?.Text ?? string.Empty).Replace(",", string.Empty).Trim();
+        var pin = (_pinEntry?.Text ?? string.Empty).Trim();
         var services = AppComposition.Services;
         if (services is null)
         {
@@ -2768,6 +4997,11 @@ public partial class PosWindow : Window, IOfficeSurface
         var result = await services.GetRequiredService<ILoginService>().SignInAsync(userId, pin);
         if (result.Succeeded == false)
         {
+            if (_pinEntry is not null)
+            {
+                _pinEntry.Text = string.Empty;
+            }
+
             return result.Message;
         }
 
@@ -2777,11 +5011,23 @@ public partial class PosWindow : Window, IOfficeSurface
             _terminalLabel.Text = SessionCaption.Format(_terminalName, _userName);
         }
 
+        await ReloadAccessAsync();
+        ApplyFrontOfficeRules();
+        if (_backOffice is not null)
+        {
+            await _backOffice.ApplyMenuAccessAsync();
+        }
+
         return null;
     }
 
     private void ShowSession()
     {
+        if (RequireAccess(_access.AllowsSession, "Não tem permissão para a sessão de trabalho.") == false)
+        {
+            return;
+        }
+
         SessionOverlay.IsVisible = true;
         SessionNotice.Text = string.Empty;
         SessionHome.IsVisible = true;
@@ -2790,52 +5036,78 @@ public partial class PosWindow : Window, IOfficeSurface
         SessionFrame.Width = 428;
         SessionFrame.Height = 165;
         _sessionAction = null;
+        FitHostedOverlays();
     }
 
     private async void OnDaySessionClick(object? sender, RoutedEventArgs e)
     {
         if (_dayOpen)
         {
-            // Close day
-            var result = await RunSessionAsync("close-day", null);
-            string? printError = null;
-            if (result.Succeeded)
+            if (RequireAccess(_access.AllowsDayClose, "Não tem permissão para fechar o dia.") == false)
             {
-                SessionOverlay.IsVisible = false;
-                printError = await PrintDayReportAsync();
+                return;
             }
 
+            ShowQuestion(
+                TicketPrompt.CloseDay,
+                "Fecho do dia",
+                "Confirma que deseja fechar o dia?",
+                question: true,
+                confirmText: "Sim",
+                showCancel: true);
+            return;
+        }
+
+        if (RequireAccess(_access.AllowsDayOpen, "Não tem permissão para abrir o dia.") == false)
+        {
+            return;
+        }
+
+        // Only open the day; then show cash drawer so user can choose opening amount
+        var result = await RunSessionAsync("open-day", null);
+        if (result.Succeeded)
+        {
+            OnShowCashDrawerClick(sender, e);
+        }
+        else
+        {
             var message = result.Error ?? result.Message ?? string.Empty;
-            if (string.IsNullOrWhiteSpace(printError) == false)
-            {
-                message = string.IsNullOrWhiteSpace(message) ? printError : message + " " + printError;
-            }
             if (string.IsNullOrWhiteSpace(message) == false)
             {
                 ShowQuestion(TicketPrompt.Notice, "Sessão de Trabalho", message, question: false, confirmText: "Ok", showCancel: false);
             }
         }
-        else
+    }
+
+    private async Task ConfirmCloseDayAsync()
+    {
+        var result = await RunSessionAsync("close-day", null);
+        string? printError = null;
+        if (result.Succeeded)
         {
-            // Only open the day; then show cash drawer so user can choose opening amount
-            var result = await RunSessionAsync("open-day", null);
-            if (result.Succeeded)
-            {
-                OnShowCashDrawerClick(sender, e);
-            }
-            else
-            {
-                var message = result.Error ?? result.Message ?? string.Empty;
-                if (string.IsNullOrWhiteSpace(message) == false)
-                {
-                    ShowQuestion(TicketPrompt.Notice, "Sessão de Trabalho", message, question: false, confirmText: "Ok", showCancel: false);
-                }
-            }
+            SessionOverlay.IsVisible = false;
+            printError = await PrintDayReportAsync();
+        }
+
+        var message = result.Error ?? result.Message ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(printError) == false)
+        {
+            message = string.IsNullOrWhiteSpace(message) ? printError : message + " " + printError;
+        }
+
+        if (string.IsNullOrWhiteSpace(message) == false)
+        {
+            ShowQuestion(TicketPrompt.Notice, "Sessão de Trabalho", message, question: false, confirmText: "Ok", showCancel: false);
         }
     }
 
     private async void OnShowCashDrawerClick(object? sender, RoutedEventArgs e)
     {
+        if (RequireAccess(_access.AllowsSession, "Não tem permissão para a sessão de trabalho.") == false)
+        {
+            return;
+        }
+
         _cashTotal = await LoadCashTotalAsync();
 
         SessionHome.IsVisible = false;
@@ -2846,25 +5118,32 @@ public partial class PosWindow : Window, IOfficeSurface
         SessionAmount.IsVisible = true;
         SessionConfirm.IsVisible = true;
         SessionNotice.Text = string.Empty;
+        FitHostedOverlays();
 
         // GTK: button enable state and initial selection depend on terminal session state
         if (_terminalOpen)
         {
             // Terminal open: can close, cash-in, cash-out. Cannot open again.
             SessionOpen.IsEnabled = false;
-            SessionClose.IsEnabled = true;
-            SessionIn.IsEnabled = true;
-            SessionOut.IsEnabled = true;
-            ActivateCashButton(SessionClose, "close-session");
+            SessionClose.IsEnabled = _access.AllowsTerminalClose;
+            SessionIn.IsEnabled = _access.AllowsCashDrawer || _access.AllowsSession;
+            SessionOut.IsEnabled = _access.AllowsCashDrawer || _access.AllowsSession;
+            if (SessionClose.IsEnabled)
+            {
+                ActivateCashButton(SessionClose, "close-session");
+            }
         }
         else
         {
             // Terminal closed: only open is available
-            SessionOpen.IsEnabled = true;
+            SessionOpen.IsEnabled = _access.AllowsTerminalOpen;
             SessionClose.IsEnabled = false;
             SessionIn.IsEnabled = false;
             SessionOut.IsEnabled = false;
-            ActivateCashButton(SessionOpen, "open-session");
+            if (SessionOpen.IsEnabled)
+            {
+                ActivateCashButton(SessionOpen, "open-session");
+            }
         }
     }
 
@@ -2887,11 +5166,12 @@ public partial class PosWindow : Window, IOfficeSurface
         var totalText = _cashTotal.ToString("0.00", CultureInfo.CurrentCulture);
         if (action == "open-session")
         {
-            // GTK: amount field shows current total, read-only, description not required
+            // Opening float: start from current drawer total, editable so the user can set the initial value.
             SessionAmount.Text = totalText;
-            SessionAmount.IsReadOnly = true;
+            SessionAmount.IsReadOnly = false;
             SessionNote.Text = string.Empty;
-            SessionDescLabel.Text = "Descrição";
+            SessionDescLabel.Text = "Valor inicial";
+            SessionAmount.Focus();
         }
         else if (action == "close-session")
         {
@@ -2926,15 +5206,15 @@ public partial class PosWindow : Window, IOfficeSurface
             return;
         }
 
-        // Open allows zero, so we only need a selection
-        if (_sessionAction == "open-session")
-        {
-            SessionConfirm.IsEnabled = true;
-            return;
-        }
-
         // Parse the amount
         var hasAmount = MoneyFormat.TryParse(SessionAmount.Text, out var amount) && amount >= 0;
+
+        // Open allows zero, but the amount field must be filled.
+        if (_sessionAction == "open-session")
+        {
+            SessionConfirm.IsEnabled = hasAmount;
+            return;
+        }
 
         if (_sessionAction == "close-session")
         {
@@ -2989,6 +5269,11 @@ public partial class PosWindow : Window, IOfficeSurface
             if (string.IsNullOrWhiteSpace(printError) == false)
             {
                 ShowQuestion(TicketPrompt.Notice, "Caixa", printError, question: false, confirmText: "Ok", showCancel: false);
+            }
+
+            if (action == "open-session")
+            {
+                ShowFirstSaleTipIfNeeded();
             }
         }
     }
@@ -3087,7 +5372,7 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         _prompt = TicketPrompt.Barcode;
         TicketBarcode.Text = string.Empty;
-        ShowDialogChrome("Código Barras / Código Artigo", question: true, confirmText: "Ok", showCancel: true);
+        ShowDialogChrome("Código Barras / Código Artigo", question: true, confirmText: "Ok", showCancel: true, cancelText: "Cancelar");
         TicketQuestionBody.IsVisible = false;
         TicketKeypad.IsVisible = false;
         TicketBarcode.IsVisible = true;
@@ -3096,6 +5381,11 @@ public partial class PosWindow : Window, IOfficeSurface
 
     private async void RequestPayments()
     {
+        if (RequireAccess(_access.AllowsPayments, "Não tem permissão para pagamentos.") == false)
+        {
+            return;
+        }
+
         if (_ticket.HasLines == false && _orderLines.Count == 0)
         {
             return;
@@ -3113,7 +5403,7 @@ public partial class PosWindow : Window, IOfficeSurface
         }
 
         var payment = new PaymentWindow(_orderLines.ToList(), _saleCustomer);
-        var paid = await payment.ShowDialog<bool>(this);
+        var paid = await ShowPaymentDialogAsync(payment);
         if (paid == false)
         {
             return;
@@ -3126,15 +5416,15 @@ public partial class PosWindow : Window, IOfficeSurface
                 var orders = AppComposition.Services?.GetService<IPosOrderService>();
                 if (orders is not null)
                 {
-                    foreach (var index in payment.PaidLineIndexes)
+                    foreach (var paidLine in payment.PaidLines)
                     {
-                        if (index < 0 || index >= _orderLines.Count)
+                        if (paidLine.Index < 0 || paidLine.Index >= _orderLines.Count)
                         {
                             continue;
                         }
 
-                        var line = _orderLines[index];
-                        var reduced = await orders.ReduceLineAsync(partialOrderId, line.ArticleId, line.NetUnitPrice, line.Quantity);
+                        var line = _orderLines[paidLine.Index];
+                        var reduced = await orders.ReduceLineAsync(partialOrderId, line.ArticleId, line.NetUnitPrice, paidLine.Quantity);
                         if (reduced.Succeeded == false)
                         {
                             await ReloadCurrentTableAsync();
@@ -3162,11 +5452,21 @@ public partial class PosWindow : Window, IOfficeSurface
                 }
             }
 
-            foreach (var index in payment.PaidLineIndexes.OrderByDescending(item => item))
+            foreach (var paidLine in payment.PaidLines.OrderByDescending(item => item.Index))
             {
-                if (index >= 0 && index < _orderLines.Count)
+                if (paidLine.Index < 0 || paidLine.Index >= _orderLines.Count)
                 {
-                    _orderLines.RemoveAt(index);
+                    continue;
+                }
+
+                var line = _orderLines[paidLine.Index];
+                if (paidLine.Quantity >= line.Quantity)
+                {
+                    _orderLines.RemoveAt(paidLine.Index);
+                }
+                else
+                {
+                    line.Quantity -= paidLine.Quantity;
                 }
             }
 
@@ -3215,7 +5515,9 @@ public partial class PosWindow : Window, IOfficeSurface
         TicketDialogMessage.Text = message;
         TicketQuestionBody.IsVisible = true;
         TicketKeypad.IsVisible = false;
+        SplitPeopleButtons.IsVisible = false;
         PricePad.IsVisible = false;
+        TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketBarcode.IsVisible = false;
     }
 
@@ -3224,10 +5526,11 @@ public partial class PosWindow : Window, IOfficeSurface
         _prompt = prompt;
         _replaceKeypad = true;
         _keypadValue!.Text = value.ToString("0.00", CultureInfo.CurrentCulture);
-        ShowDialogChrome(title, question: true, confirmText: "Ok", showCancel: true);
+        ShowDialogChrome(title, question: true, confirmText: "Ok", showCancel: true, cancelText: "Cancelar");
         TicketQuestionBody.IsVisible = false;
         TicketBarcode.IsVisible = false;
-        TicketDialogCancelText.Text = "Não";
+        TicketDialogCancelText.Text = "Cancelar";
+        HidePinPad();
 
         if (prompt == TicketPrompt.Price)
         {
@@ -3236,25 +5539,118 @@ public partial class PosWindow : Window, IOfficeSurface
             PriceEntry.Text = value > 0 ? value.ToString("0.00", CultureInfo.CurrentCulture) : string.Empty;
             TicketKeypad.IsVisible = false;
             PricePad.IsVisible = true;
+            TicketFrame.Classes.Set("pos_ticket_money", true);
             TicketDialogCancelText.Text = "Cancelar";
             TicketDialogIcon.Source = LoadBitmap("avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_window_payments.png");
-            TicketFrame.Width = 540;
-            TicketFrame.Height = 530;
+            // ShowDialogChrome fitted before PricePad was visible — re-fit to the price layout.
+            FitHostedOverlays();
             return;
         }
 
         PricePad.IsVisible = false;
+        TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketKeypad.IsVisible = true;
-        TicketFrame.Width = 420;
-        TicketFrame.Height = 390;
+        if (prompt is TicketPrompt.ChangeUser or TicketPrompt.OpenDrawer)
+        {
+            ShowPinPad();
+            if (prompt == TicketPrompt.OpenDrawer)
+            {
+                TicketDialogConfirmText.Text = "Ok";
+            }
+
+            FitHostedOverlays();
+            return;
+        }
+
+        if (prompt == TicketPrompt.Split)
+        {
+            if (_keypadValue is not null)
+            {
+                _keypadValue.IsVisible = false;
+            }
+
+            if (_quantityPad is not null)
+            {
+                _quantityPad.IsVisible = false;
+            }
+
+            SetSplitPeople(2);
+            FitHostedOverlays();
+            return;
+        }
+
+        if (_keypadValue is not null)
+        {
+            _keypadValue.IsVisible = true;
+        }
+
+        if (_quantityPad is not null)
+        {
+            _quantityPad.IsVisible = true;
+        }
+
+        SplitPeopleButtons.IsVisible = false;
+        if (_splitHost is not null)
+        {
+            _splitHost.IsVisible = false;
+        }
+
+        TicketDialogIcon.Source = LoadBitmap("avares://LogicPOS.App/Assets/Images/Pos/icon_pos_ticketpad_change_quantity.png");
+        FitHostedOverlays();
     }
 
-    private void ShowDialogChrome(string title, bool question, string confirmText, bool showCancel)
+    private void ShowPinPad()
     {
-        TicketFrame.Width = 400;
-        TicketFrame.Height = 300;
+        if (_keypadValue is not null)
+        {
+            _keypadValue.IsVisible = false;
+        }
+
+        if (_quantityPad is not null)
+        {
+            _quantityPad.IsVisible = false;
+        }
+
+        if (_splitHost is not null)
+        {
+            _splitHost.IsVisible = false;
+        }
+
+        SplitPeopleButtons.IsVisible = false;
+        if (_pinEntry is not null)
+        {
+            _pinEntry.Text = string.Empty;
+            _pinEntry.IsVisible = true;
+        }
+
+        if (_pinPad is not null)
+        {
+            _pinPad.IsVisible = true;
+        }
+
+        TicketDialogCancelText.Text = "Cancelar";
+        TicketDialogConfirmText.Text = "Entrar";
+    }
+
+    private void HidePinPad()
+    {
+        if (_pinEntry is not null)
+        {
+            _pinEntry.Text = string.Empty;
+            _pinEntry.IsVisible = false;
+        }
+
+        if (_pinPad is not null)
+        {
+            _pinPad.IsVisible = false;
+        }
+    }
+
+    private void ShowDialogChrome(string title, bool question, string confirmText, bool showCancel, string cancelText = "Não")
+    {
         TicketDialogTitle.Text = title;
         TicketDialogConfirmText.Text = confirmText;
+        TicketDialogCancelText.Text = cancelText;
         TicketDialogCancel.IsVisible = showCancel;
         var icon = question ? "question" : "info";
         TicketDialogIcon.Source = LoadBitmap($"avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_{icon}_window.png");
@@ -3264,67 +5660,140 @@ public partial class PosWindow : Window, IOfficeSurface
             : "avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png");
         TicketDialogActions.IsVisible = true;
         TicketOverlay.IsVisible = true;
+        // Block pointer and accidental activation of the POS pad under the modal.
+        Surface.IsHitTestVisible = false;
+        FloatingToolbarHost.IsHitTestVisible = false;
+
+        // Destructive Sim/Não: Não is default + cancel so Enter/Escape never confirm by mistake.
+        // Ok-only notices and Ok/Cancel keypads keep confirm as the default action.
+        var cancelIsSafeDefault = TicketDialogDefaults.PreferCancelAsDefault(showCancel, confirmText);
+        TicketDialogCancel.IsDefault = cancelIsSafeDefault;
+        TicketDialogCancel.IsCancel = showCancel;
+        TicketDialogConfirm.IsDefault = cancelIsSafeDefault == false;
+        TicketDialogConfirm.IsCancel = false;
+        // Match chrome to the safe choice: Não filled primary, Sim outlined secondary.
+        var cancelPrimary = TicketDialogDefaults.CancelUsesPrimaryStyle(showCancel, confirmText);
+        TicketDialogCancel.Classes.Set("action_secondary", cancelPrimary == false);
+        TicketDialogConfirm.Classes.Set("action_secondary", cancelPrimary);
+
+        FitHostedOverlays();
+        Dispatcher.UIThread.Post(FocusTicketDefaultButton, DispatcherPriority.Input);
+    }
+
+    private void FocusTicketDefaultButton()
+    {
+        if (TicketOverlay.IsVisible == false)
+        {
+            return;
+        }
+
+        // NavigationMethod.Tab shows the focus adorner (:focus-visible) so the default is visible.
+        var target = TicketDialogCancel.IsDefault ? (IInputElement)TicketDialogCancel : TicketDialogConfirm;
+        target.Focus(NavigationMethod.Tab);
+    }
+
+    private void OnTicketOverlayKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (TicketOverlay.IsVisible == false)
+        {
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            OnTicketDialogDismissClick(this, new RoutedEventArgs());
+            return;
+        }
+
+        if (e.Key is Key.Tab or Key.Enter or Key.Space)
+        {
+            if (TicketOverlay.IsKeyboardFocusWithin == false)
+            {
+                e.Handled = true;
+                FocusTicketDefaultButton();
+            }
+        }
     }
 
     private void BuildKeypad()
     {
-        _keypadValue = new TextBlock
+        _keypadValue = new TextBlock { Classes = { "pos_qty_value" } };
+
+        _splitNotice = new TextBlock
         {
             Classes = { "pos_ticket_cell" },
-            FontSize = 16,
-            FontWeight = Avalonia.Media.FontWeight.Bold,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Avalonia.Thickness(0, 4, 0, 2)
+            Margin = new Avalonia.Thickness(8, 0, 8, 2)
         };
-        TicketKeypad.Children.Add(_keypadValue);
-
-        var pad = new Grid
+        ListingNotice.BindToast(_splitNotice, this);
+        _splitList = new StackPanel();
+        _splitScroll = new ScrollViewer
         {
-            ColumnDefinitions = new ColumnDefinitions("72,*,72"),
-            RowDefinitions = new RowDefinitions("*,*,*,*,*"),
-            Height = 250
+            MaxHeight = 68,
+            Content = _splitList
         };
-
-        AddQuantityShortcut(pad, "1", 0, 0);
-        AddQuantityShortcut(pad, "2", 1, 0);
-        AddQuantityShortcut(pad, "3", 2, 0);
-        AddQuantityShortcut(pad, "4", 3, 0);
-        AddQuantityShortcut(pad, "5", 4, 0);
-        AddQuantityShortcut(pad, "6", 0, 2);
-        AddQuantityShortcut(pad, "7", 1, 2);
-        AddQuantityShortcut(pad, "8", 2, 2);
-        AddQuantityShortcut(pad, "9", 3, 2);
-        AddQuantityShortcut(pad, "10", 4, 2);
-
-        var keys = new Grid
+        var splitScroll = _splitScroll;
+        var splitHeader = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
-            RowDefinitions = new RowDefinitions("*,*,*,*"),
-            Margin = new Avalonia.Thickness(4, 0)
+            ColumnDefinitions = new ColumnDefinitions("48,*,88"),
+            Margin = new Avalonia.Thickness(0, 2, 0, 0)
         };
-        Grid.SetRowSpan(keys, 5);
-        Grid.SetColumn(keys, 1);
-        AddQuantityDigit(keys, "7", 0, 0);
-        AddQuantityDigit(keys, "8", 0, 1);
-        AddQuantityDigit(keys, "9", 0, 2);
-        AddQuantityDigit(keys, "4", 1, 0);
-        AddQuantityDigit(keys, "5", 1, 1);
-        AddQuantityDigit(keys, "6", 1, 2);
-        AddQuantityDigit(keys, "1", 2, 0);
-        AddQuantityDigit(keys, "2", 2, 1);
-        AddQuantityDigit(keys, "3", 2, 2);
-        AddQuantityDigit(keys, "0", 3, 0);
-        AddQuantityDigit(keys, ",", 3, 1);
+        splitHeader.Children.Add(new TextBlock { Text = "Nº", Classes = { "pos_ticket_cell" }, HorizontalAlignment = HorizontalAlignment.Center });
+        var valueHeader = new TextBlock { Text = "Valor", Classes = { "pos_ticket_cell" }, HorizontalAlignment = HorizontalAlignment.Center };
+        Grid.SetColumn(valueHeader, 1);
+        splitHeader.Children.Add(valueHeader);
+        _splitHost = new StackPanel { IsVisible = false, Width = 400 };
+        _splitHost.Children.Add(splitHeader);
+        _splitHost.Children.Add(splitScroll);
+        _splitHost.Children.Add(_splitNotice);
+        TicketKeypad.Children.Add(_splitHost);
+
+        _quantityPad = new Grid
+        {
+            Classes = { "pos_qty_pad" },
+            ColumnDefinitions = new ColumnDefinitions("*,*,*,*"),
+            RowDefinitions = new RowDefinitions("Auto,*,*,*,*"),
+            Width = 372,
+            Height = 364,
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        var pad = _quantityPad;
+
+        var display = new Border { Classes = { "pos_qty_display" }, Child = _keypadValue };
+        Grid.SetColumnSpan(display, 4);
+        pad.Children.Add(display);
+
+        AddQuantityDigit(pad, "7", 1, 0);
+        AddQuantityDigit(pad, "8", 1, 1);
+        AddQuantityDigit(pad, "9", 1, 2);
+        AddQuantityDigit(pad, "4", 2, 0);
+        AddQuantityDigit(pad, "5", 2, 1);
+        AddQuantityDigit(pad, "6", 2, 2);
+        AddQuantityDigit(pad, "1", 3, 0);
+        AddQuantityDigit(pad, "2", 3, 1);
+        AddQuantityDigit(pad, "3", 3, 2);
+        AddQuantityDigit(pad, "0", 4, 0);
+        Grid.SetColumnSpan(pad.Children[^1], 2);
+        AddQuantityDigit(pad, ",", 4, 2);
+
+        var backspace = new Button
+        {
+            Classes = { "pos_price_digit" },
+            Content = new PathIcon { Classes = { "pos_qty_backspace" } }
+        };
+        backspace.Click += (_, _) => RemoveKeypadDigit();
+        Grid.SetRow(backspace, 1);
+        Grid.SetColumn(backspace, 3);
+        Grid.SetRowSpan(backspace, 2);
+        pad.Children.Add(backspace);
 
         var clear = new Button
         {
-            Classes = { "login_pin_key", "login_pin_ce" },
-            Content = "CE",
-            Width = double.NaN,
-            Height = double.NaN,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch,
-            Margin = new Avalonia.Thickness(2)
+            Classes = { "pos_price_money", "pos_qty_clear" },
+            Content = "CE"
         };
         clear.Click += (_, _) =>
         {
@@ -3336,13 +5805,69 @@ public partial class PosWindow : Window, IOfficeSurface
             _replaceKeypad = true;
         };
         Grid.SetRow(clear, 3);
-        Grid.SetColumn(clear, 2);
-        keys.Children.Add(clear);
-        pad.Children.Add(keys);
+        Grid.SetColumn(clear, 3);
+        Grid.SetRowSpan(clear, 2);
+        pad.Children.Add(clear);
         TicketKeypad.Children.Add(pad);
+        BuildPinPad();
     }
 
-    private void AddQuantityShortcut(Grid pad, string caption, int row, int column)
+    private void BuildPinPad()
+    {
+        _pinEntry = new TextBox
+        {
+            Classes = { "pos_price_entry" },
+            IsReadOnly = true,
+            PasswordChar = '*',
+            Watermark = "Introduza o PIN",
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Avalonia.Thickness(8, 4, 8, 8),
+            IsVisible = false
+        };
+        TicketKeypad.Children.Add(_pinEntry);
+
+        _pinPad = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            RowDefinitions = new RowDefinitions("*,*,*,*"),
+            Width = 280,
+            Height = 280,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            IsVisible = false
+        };
+
+        AddPinDigit(_pinPad, "7", 0, 0);
+        AddPinDigit(_pinPad, "8", 0, 1);
+        AddPinDigit(_pinPad, "9", 0, 2);
+        AddPinDigit(_pinPad, "4", 1, 0);
+        AddPinDigit(_pinPad, "5", 1, 1);
+        AddPinDigit(_pinPad, "6", 1, 2);
+        AddPinDigit(_pinPad, "1", 2, 0);
+        AddPinDigit(_pinPad, "2", 2, 1);
+        AddPinDigit(_pinPad, "3", 2, 2);
+
+        var clear = new Button
+        {
+            Classes = { "pos_price_money", "pos_qty_clear" },
+            Content = "CE"
+        };
+        clear.Click += (_, _) =>
+        {
+            if (_pinEntry is not null)
+            {
+                _pinEntry.Text = string.Empty;
+            }
+        };
+        Grid.SetRow(clear, 3);
+        Grid.SetColumn(clear, 0);
+        _pinPad.Children.Add(clear);
+
+        AddPinDigit(_pinPad, "0", 3, 1);
+        TicketKeypad.Children.Add(_pinPad);
+    }
+
+    private void AddPinDigit(Grid pad, string caption, int row, int column)
     {
         var button = new Button
         {
@@ -3351,14 +5876,12 @@ public partial class PosWindow : Window, IOfficeSurface
         };
         button.Click += (_, _) =>
         {
-            if (decimal.TryParse(caption, NumberStyles.Number, CultureInfo.InvariantCulture, out var quantity) == false)
+            if (_pinEntry is null || caption.Length != 1 || char.IsDigit(caption[0]) == false)
             {
                 return;
             }
 
-            _ticket.SetSelectedQuantity(quantity);
-            RefreshTicket();
-            CloseTicketDialog();
+            _pinEntry.Text = (_pinEntry.Text ?? string.Empty) + caption;
         };
         Grid.SetRow(button, row);
         Grid.SetColumn(button, column);
@@ -3369,7 +5892,7 @@ public partial class PosWindow : Window, IOfficeSurface
     {
         var button = new Button
         {
-            Classes = { "pos_price_money" },
+            Classes = { "pos_price_digit" },
             Content = caption
         };
         button.Click += (_, _) => AppendKey(caption);
@@ -3401,6 +5924,18 @@ public partial class PosWindow : Window, IOfficeSurface
         _keypadValue.Text = current == "0" && caption != "," ? caption : current + caption;
     }
 
+    private void RemoveKeypadDigit()
+    {
+        if (_keypadValue is null)
+        {
+            return;
+        }
+
+        var current = _keypadValue.Text ?? string.Empty;
+        _keypadValue.Text = current.Length <= 1 ? "0" : current[..^1];
+        _replaceKeypad = false;
+    }
+
     private async void OnTicketDialogConfirmClick(object? sender, RoutedEventArgs e)
     {
         switch (_prompt)
@@ -3410,9 +5945,36 @@ public partial class PosWindow : Window, IOfficeSurface
                 _orderListMode = true;
                 RefreshTicket();
                 break;
+            case TicketPrompt.DeleteOpenOrder:
+                CloseTicketDialog();
+                if (_pendingDeleteOrderId is Guid orderId)
+                {
+                    _pendingDeleteOrderId = null;
+                    await DeleteOpenOrderAsync(orderId).ConfigureAwait(true);
+                }
+
+                return;
+            case TicketPrompt.DeleteOpenOrdersAll:
+                CloseTicketDialog();
+                await ConfirmDeleteAllOpenOrdersAsync();
+                return;
+            case TicketPrompt.CloseDay:
+                CloseTicketDialog();
+                await ConfirmCloseDayAsync();
+                return;
+            case TicketPrompt.Logout:
+                CloseTicketDialog();
+                await ConfirmLogoutAsync();
+                return;
             case TicketPrompt.DeleteOrderLine:
                 if (SelectedOrderLine is { } removedLine)
                 {
+                    if (string.IsNullOrWhiteSpace(TicketBarcode.Text))
+                    {
+                        TicketBarcode.Focus();
+                        return;
+                    }
+
                     CloseTicketDialog();
                     await ChangeOrderLineAsync(removedLine, 0m, removedLine.NetUnitPrice);
                     return;
@@ -3420,14 +5982,7 @@ public partial class PosWindow : Window, IOfficeSurface
 
                 break;
             case TicketPrompt.Split:
-                if (TryReadKeypad(out var people) && people == decimal.Truncate(people))
-                {
-                    CloseTicketDialog();
-                    await RunSplitAsync((int)people);
-                    return;
-                }
-
-                ShowQuestion(TicketPrompt.Notice, "Dividir conta", "Indique um número inteiro de pessoas.", question: false, confirmText: "Ok", showCancel: false);
+                CloseTicketDialog();
                 return;
             case TicketPrompt.Quantity:
             case TicketPrompt.Weight:
@@ -3444,6 +5999,22 @@ public partial class PosWindow : Window, IOfficeSurface
                     RefreshTicket();
                 }
 
+                break;
+            case TicketPrompt.Discount:
+                if (TryReadKeypad(out var discount) == false || discount < 0m || discount > 100m)
+                {
+                    return;
+                }
+
+                if (SelectedOrderLine is { } discountLine)
+                {
+                    CloseTicketDialog();
+                    await ChangeOrderLineAsync(discountLine, discountLine.Quantity, discountLine.NetUnitPrice, discount);
+                    return;
+                }
+
+                _ticket.SetSelectedDiscount(discount);
+                RefreshTicket();
                 break;
             case TicketPrompt.Price:
                 if (TryReadKeypad(out var price) == false || price <= 0m)
@@ -3494,6 +6065,22 @@ public partial class PosWindow : Window, IOfficeSurface
                 }
 
                 return;
+            case TicketPrompt.OpenDrawer:
+                var pinError = await VerifyDrawerPinAsync();
+                if (pinError is not null)
+                {
+                    ShowQuestion(TicketPrompt.Notice, "Gaveta", pinError, question: false, confirmText: "Ok", showCancel: false);
+                    return;
+                }
+
+                CloseTicketDialog();
+                var drawerError = await FrontOfficePrinting.OpenDrawerAsync();
+                if (string.IsNullOrWhiteSpace(drawerError) == false)
+                {
+                    ShowQuestion(TicketPrompt.Notice, "Gaveta", drawerError, question: false, confirmText: "Ok", showCancel: false);
+                }
+
+                return;
         }
 
         CloseTicketDialog();
@@ -3508,13 +6095,41 @@ public partial class PosWindow : Window, IOfficeSurface
     private void CloseTicketDialog()
     {
         _prompt = TicketPrompt.None;
+        _pendingUserId = null;
+        _pendingUserName = string.Empty;
         TicketOverlay.IsVisible = false;
+        Surface.IsHitTestVisible = true;
+        FloatingToolbarHost.IsHitTestVisible = true;
         TicketKeypad.IsVisible = false;
+        SplitPeopleButtons.IsVisible = false;
+        HidePinPad();
+        if (_keypadValue is not null)
+        {
+            _keypadValue.IsVisible = true;
+        }
+
+        if (_quantityPad is not null)
+        {
+            _quantityPad.IsVisible = true;
+        }
+
+        if (_splitHost is not null)
+        {
+            _splitHost.IsVisible = false;
+        }
+
+        ClearSplitSeats();
+        _splitPeople = 0;
         PricePad.IsVisible = false;
+        TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketBarcode.IsVisible = false;
+        TicketBarcode.Watermark = null;
         TicketQuestionBody.IsVisible = true;
         TicketDialogCancelText.Text = "Não";
-        TicketFrame.Height = 300;
+        // Restore non-destructive chrome for the next open.
+        TicketDialogCancel.Classes.Set("action_secondary", true);
+        TicketDialogConfirm.Classes.Set("action_secondary", false);
+        FitHostedOverlays();
     }
 
     private void OnPriceMoneyClick(object? sender, RoutedEventArgs e)
@@ -3531,8 +6146,20 @@ public partial class PosWindow : Window, IOfficeSurface
 
         if (_priceTyping)
         {
-            _priceMoney = 0;
+            if (MoneyFormat.TryParse(PriceEntry.Text, out var typed))
+            {
+                _priceMoney = typed;
+            }
+            else
+            {
+                _priceMoney = 0;
+            }
+
             _priceTyping = false;
+        }
+        else
+        {
+            _priceMoney = 0;
         }
 
         _priceMoney += amount;
@@ -3568,12 +6195,13 @@ public partial class PosWindow : Window, IOfficeSurface
         var current = PriceEntry.Text ?? string.Empty;
         PriceEntry.Text = current.Length <= 1 ? string.Empty : current[..^1];
         _priceTyping = true;
+        _priceMoney = 0;
     }
 
     private bool TryReadKeypad(out decimal value)
     {
         var text = _prompt == TicketPrompt.Price ? PriceEntry.Text : _keypadValue?.Text;
-        if (_prompt is TicketPrompt.Quantity or TicketPrompt.Weight)
+        if (_prompt is TicketPrompt.Quantity or TicketPrompt.Weight or TicketPrompt.Discount)
         {
             return QuantityFormat.TryParse(text, out value);
         }
@@ -3586,7 +6214,7 @@ public partial class PosWindow : Window, IOfficeSurface
         var text = code?.Trim();
         if (string.IsNullOrEmpty(text))
         {
-            return true;
+            return false;
         }
 
         var article = _catalog.Articles.FirstOrDefault(item =>
@@ -3641,7 +6269,7 @@ public partial class PosWindow : Window, IOfficeSurface
             columns.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(_layout.TotalColumnWidth)));
             AddTicketCell(columns, line.Designation, 0, false);
             AddTicketCell(columns, line.DisplayUnitPrice.ToString("0.00"), 1, true);
-            AddTicketCell(columns, line.Quantity.ToString("0.00"), 2, true);
+            AddTicketCell(columns, FormatQuantity(line.Quantity), 2, true);
             AddTicketCell(columns, line.Total.ToString("0.00"), 3, true);
             row.Child = columns;
             row.PointerPressed += (_, args) =>
@@ -3671,7 +6299,9 @@ public partial class PosWindow : Window, IOfficeSurface
         if (_amountDue is not null)
         {
             var ticketCount = _orderTicketCount + (_ticket.HasLines ? 1 : 0);
-            _amountDue.Text = $"{orderTotal + _ticket.Total:0.00} : #{ticketCount}";
+            var due = MoneyFormat.Format(orderTotal + _ticket.Total);
+            var pedidos = ticketCount == 1 ? "1 pedido" : $"{ticketCount} pedidos";
+            _amountDue.Text = $"{due} ({pedidos})";
         }
 
         selectedRow?.BringIntoView();

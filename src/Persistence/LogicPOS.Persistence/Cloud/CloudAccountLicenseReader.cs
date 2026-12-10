@@ -31,6 +31,20 @@ public sealed class CloudAccountLicenseReader : ICloudAccountLicenseReader
             IsActive: true,
             ModuleStocks: account.ModuleStocks,
             ModuleOnlineInvoicing: account.ModuleOnlineInvoicing,
-            ModuleSms: account.ModuleSms);
+            ModuleSms: account.ModuleSms,
+            Demo: account.Demo,
+            NumberOfDevices: account.AvailableDevices);
+    }
+
+    public void InvalidateCurrentTenant()
+    {
+        if (_settings.UseCloud == false)
+            return;
+
+        var clientId = TenantContext.AmbientClientId;
+        if (string.IsNullOrWhiteSpace(clientId))
+            return;
+
+        _catalog.Invalidate(clientId);
     }
 }

@@ -1,3 +1,5 @@
+using LogicPOS.Application.Features.Finance.Documents;
+using LogicPOS.Domain.Entities;
 using LogicPOS.Domain.Entities.Finance.Calculations;
 using LogicPOS.Domain.Entities.Finance.Documents.Receipts.Settlement;
 
@@ -64,6 +66,8 @@ public sealed class ReceiptPayOption
 
     public string Name { get; init; } = string.Empty;
 
+    public string Code { get; init; } = string.Empty;
+
     public decimal ExchangeRate { get; init; } = 1m;
 
     public override string ToString() => Name;
@@ -113,6 +117,58 @@ public sealed class ReceiptPayResult
         Ok = false,
         Message = message
     };
+}
+
+public static class ReceiptPayDefaults
+{
+    public static bool ShowExchange(bool portugal) => portugal == false;
+
+    public static ReceiptPaySetup For(bool portugal, decimal net, Guid documentCurrencyId, IReadOnlyList<ReceiptPayOption> currencies)
+    {
+        if (portugal)
+        {
+            var euro = currencies.FirstOrDefault(item => item.Code.Equals("EUR", StringComparison.OrdinalIgnoreCase))
+                ?? currencies.FirstOrDefault(item => item.Name.Equals("Euro", StringComparison.OrdinalIgnoreCase))
+                ?? currencies.FirstOrDefault(item => item.Id == documentCurrencyId)
+                ?? currencies.FirstOrDefault();
+            return new ReceiptPaySetup(euro, 1m, net);
+        }
+
+        var currency = currencies.FirstOrDefault(item => item.Id == documentCurrencyId) ?? currencies.FirstOrDefault();
+        var rate = currency is null || currency.ExchangeRate <= 0 ? 1m : currency.ExchangeRate;
+        var delivered = DocumentLineCalculator.FullCurrencyAmount(net, rate);
+        return new ReceiptPaySetup(currency, rate, delivered);
+    }
+}
+
+public readonly record struct ReceiptPaySetup(ReceiptPayOption? Currency, decimal Rate, decimal Delivered);
+
+public static class ReceiptEmissionDefaults
+{
+    /// <summary>
+    /// Product decision (Carlos, 2026-11-27): VAT on partial payments is proportional to the amount paid;
+    /// rounding adjusted on the largest base.
+    /// </summary>
+    public const AtQrPartialPaymentAllocation ReceiptAtQrPartialPaymentAllocation =
+        AtQrPartialPaymentAllocation.Proportional;
+
+    public const string CashCode = "NU";
+
+    public const string CashName = "Numerário";
+
+    public const string CashUnavailable = "Numerário não está disponível.";
+
+    public static ReceiptPayOption? Cash(IEnumerable<ReceiptPayOption> methods)
+        => methods.FirstOrDefault(item =>
+            item.Code.Equals(CashCode, StringComparison.OrdinalIgnoreCase)
+            || item.Name.Equals(CashName, StringComparison.OrdinalIgnoreCase));
+
+    public static string TakeNextReceiptNumber(DocumentSeries series)
+    {
+        var number = $"{series.Acronym}/{series.NextNumber}";
+        series.NextNumber++;
+        return number;
+    }
 }
 
 public static class ReceiptSettlement

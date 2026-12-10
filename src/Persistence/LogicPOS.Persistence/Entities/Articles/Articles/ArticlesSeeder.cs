@@ -1,5 +1,6 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using LogicPOS.Domain.Entities;
+using LogicPOS.Persistence.DataFixes;
 using LogicPOS.Persistence.Database;
 using Microsoft.Extensions.Logging;
 
@@ -25,6 +26,13 @@ public static class ArticlesSeeder
                 logger.LogError("Articles seed file is empty.");
                 return false;
             }
+
+            foreach (var article in articles)
+            {
+                if (DemoArticleSeedPrices.IsZeroPriceDemo(article))
+                    DemoArticleSeedPrices.Assign(article);
+            }
+
             database.Articles.AddRange(articles);
             database.SaveChanges();
             

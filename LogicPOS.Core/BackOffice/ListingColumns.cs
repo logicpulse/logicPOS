@@ -19,11 +19,26 @@ public static class ListingColumns
 
     private static readonly Dictionary<string, (string Key, string Header)[]> Profiles = new(StringComparer.Ordinal)
     {
-        ["Famílias"] = CodeDesignationUpdated,
+        ["Famílias"] =
+        [
+            ("ButtonImage", "Imagem"),
+            ("Code", "Código"),
+            ("Designation", "Designação"),
+            ("UpdatedAt", "Atualizado em")
+        ],
         ["Tipo de Preço"] = CodeDesignationUpdated,
         ["Unidades de tamanho"] = CodeDesignationUpdated,
         ["Armazém"] = CodeDesignationUpdated,
         ["País"] = CodeDesignationUpdated,
+        ["Códigos-postais"] =
+        [
+            ("Street", "Morada"),
+            ("ZipCode", "Código-Postal"),
+            ("City", "Cidade"),
+            ("Locality", "Localidade"),
+            ("CountryId", "País"),
+            ("UpdatedAt", "Atualizado em")
+        ],
         ["Tipo de clientes"] = CodeDesignationUpdated,
         ["Grupo de descontos"] = CodeDesignationUpdated,
         ["Tipo de Movimento"] = CodeDesignationUpdated,
@@ -35,11 +50,12 @@ public static class ListingColumns
         ["Unidades de medida"] = CodeDesignationAcronymUpdated,
         ["Moeda"] = CodeDesignationAcronymUpdated,
         ["Tipo de documento"] = CodeDesignationAcronymUpdated,
-        ["Cond. de Pagamento"] = CodeDesignationAcronymUpdated,
+        ["Condições de Pagamento"] = CodeDesignationAcronymUpdated,
         ["Métodos de pagamento"] = CodeDesignationAcronymUpdated,
         ["Motivo de isenção de IVA"] = CodeDesignationAcronymUpdated,
         ["Subfamílias"] =
         [
+            ("ButtonImage", "Imagem"),
             ("Code", "Código"),
             ("Designation", "Designação"),
             ("FamilyId", "Família do artigo"),
@@ -47,10 +63,12 @@ public static class ListingColumns
         ],
         ["Artigos"] =
         [
+            ("ButtonImage", "Imagem"),
             ("Code", "Código"),
             ("Designation", "Designação"),
+            ("Disabled", "Inativo"),
             ("IsComposed", "Artigo composto"),
-            ("SubfamilyId", "Subfamília do artigo"),
+            ("FamilyId", "Família"), ("SubfamilyId", "Subfamília do artigo"),
             ("TypeId", "Tipo de artigo"),
             ("UpdatedAt", "Atualizado em")
         ],
@@ -120,13 +138,14 @@ public static class ListingColumns
             ("Code", "Código"),
             ("Designation", "Designação"),
             ("PlaceId", "Locais"),
+            ("Status", "Estado"),
             ("UpdatedAt", "Atualizado em")
         ],
         ["Terminais"] =
         [
             ("Code", "Código"),
             ("Designation", "Designação"),
-            ("IsDefault", "Por padrão"),
+            ("IsDefault", "Predefinido"),
             ("HardwareId", "Hardware ID"),
             ("UpdatedAt", "Atualizado em")
         ],
@@ -139,9 +158,11 @@ public static class ListingColumns
             ("Designation", "Designação"),
             ("UpdatedAt", "Atualizado em")
         ],
-        ["Sessões de Trab."] =
+        ["Sessões de Trabalho"] =
         [
             ("Designation", "Designação"),
+            ("Type", "Tipo"),
+            ("Status", "Estado"),
             ("StartDate", "Data Inicial"),
             ("EndDate", "Data Final")
         ],

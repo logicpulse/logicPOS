@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -1847,7 +1847,7 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
     <value>Möchten Sie ein Dokument auf dem Quittungsdrucker drucken?</value>
   </data>
   <data name="global_printer_thermal_cut_command" xml:space="preserve">
-    <value>Commando de Corte.</value>
+    <value>Schneidebefehl.</value>
   </data>
   <data name="global_printer_thermal_encoding" xml:space="preserve">
     <value>Codierung</value>
@@ -2731,6 +2731,9 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
   <data name="pos_button_label_payment_type_money" xml:space="preserve">
     <value>Geld</value>
   </data>
+  <data name="pos_button_label_payment_type_virtual_money" xml:space="preserve">
+    <value>Elektronisches Geld</value>
+  </data>
   <data name="pos_button_label_payment_type_visa" xml:space="preserve">
     <value>Visa</value>
   </data>
@@ -2814,7 +2817,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Altes Passwort eingeben</value>
   </data>
   <data name="pos_pinpad_message_type_password" xml:space="preserve">
-    <value>Geben Sie das Benutzerkennwort ein</value>
+    <value>Geben Sie die PIN ein</value>
   </data>
   <data name="pos_ticketlist_label_designation" xml:space="preserve">
     <value>Bezeichnung</value>
@@ -2833,6 +2836,9 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
   </data>
   <data name="pos_ticketlist_label_vat" xml:space="preserve">
     <value>MwSt</value>
+  </data>
+  <data name="prefparam_app_button_gloss" xml:space="preserve">
+    <value>Erscheinungsbild :: Button-Glanzstufe</value>
   </data>
   <data name="prefparam_app_screen_size" xml:space="preserve">
     <value>Anwendung :: Bildschirmauflösung</value>
@@ -2937,16 +2943,16 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Fahrkarte :: QRcode-Druckmethode</value>
   </data>
   <data name="prefparam_track_api_url" xml:space="preserve">
-    <value>track.API :: track.API-URL</value>
+    <value>access.track API :: access.track API-URL</value>
   </data>
   <data name="prefparam_track_api_username" xml:space="preserve">
-    <value>track.API :: track.API-Benutzername</value>
+    <value>access.track API :: access.track API-Benutzername</value>
   </data>
   <data name="prefparam_track_api_password" xml:space="preserve">
-    <value>track.API :: track.API-Passwort</value>
+    <value>access.track API :: access.track API-Passwort</value>
   </data>
   <data name="prefparam_track_api_client_id" xml:space="preserve">
-    <value>track.API :: track.API-Client-ID</value>
+    <value>access.track API :: access.track API-Client-ID</value>
   </data>
   <data name="prefparam_report_filename_logo" xml:space="preserve">
     <value>Bericht :: Logo Dateiname</value>
@@ -3774,5 +3780,35 @@ Hinweis: Sie können nur Dokumente auf A4-Drucker oder Export in PDF eröffnen</
   </data>
   <data name="global_warehouse_location" xml:space="preserve">
     <value>Lagerort</value>
+  </data>
+  <data name="bo_field_SaftDocumentType" xml:space="preserve">
+    <value>SAFT document type</value>
+  </data>
+  <data name="bo_field_StockMode" xml:space="preserve">
+    <value>Stock movement</value>
+  </data>
+  <data name="enum_SaftDocumentType_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_SaftDocumentType_SalesInvoices" xml:space="preserve">
+    <value>Sales invoices</value>
+  </data>
+  <data name="enum_SaftDocumentType_MovementOfGoods" xml:space="preserve">
+    <value>Movement of goods</value>
+  </data>
+  <data name="enum_SaftDocumentType_WorkingDocuments" xml:space="preserve">
+    <value>Working documents</value>
+  </data>
+  <data name="enum_SaftDocumentType_Payments" xml:space="preserve">
+    <value>Payments</value>
+  </data>
+  <data name="enum_StockMode_None" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="enum_StockMode_Out" xml:space="preserve">
+    <value>Out</value>
+  </data>
+  <data name="enum_StockMode_In" xml:space="preserve">
+    <value>In</value>
   </data>
 </root>

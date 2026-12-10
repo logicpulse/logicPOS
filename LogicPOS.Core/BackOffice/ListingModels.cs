@@ -1,4 +1,4 @@
-﻿namespace LogicPOS.Core.BackOffice;
+namespace LogicPOS.Core.BackOffice;
 
 public sealed class ListingColumn
 {
@@ -49,6 +49,15 @@ public sealed class ListingField
 
     /// <summary>Fixed values for Kind "choice".</summary>
     public IReadOnlyList<string>? Options { get; init; }
+
+    /// <summary>Enum / choice pairs: Value is persisted, Label is shown.</summary>
+    public IReadOnlyList<ListingChoice>? Choices { get; init; }
+}
+
+/// <summary>Combo option where the stored value differs from the visible label.</summary>
+public sealed record ListingChoice(string Value, string Label)
+{
+    public override string ToString() => Label;
 }
 
 public sealed class ListingSnapshot
@@ -72,11 +81,19 @@ public sealed class ListingSnapshot
     public string? Notice { get; init; }
 }
 
+public static class ListingSaveErrorCodes
+{
+    public const string InvalidFiscalNumberCode = "invalid-fiscal-number";
+}
+
 public sealed class ListingSaveResult
 {
     public bool Succeeded { get; init; }
 
     public string? Error { get; init; }
+
+    /// <summary>Stable, machine-readable code for errors the UI translates.</summary>
+    public string? ErrorCode { get; init; }
 
     public string? Message { get; init; }
 
@@ -111,10 +128,11 @@ public sealed class ListingSaveResult
         Ids = ids
     };
 
-    public static ListingSaveResult Fail(string error) => new()
+    public static ListingSaveResult Fail(string error, string? errorCode = null) => new()
     {
         Succeeded = false,
-        Error = error
+        Error = error,
+        ErrorCode = errorCode
     };
 }
 
@@ -167,6 +185,35 @@ public static class LookupChoice
     }
 }
 
+public sealed class PostalLocalityMatch
+{
+    public string ZipCode { get; init; } = string.Empty;
+
+    public string Street { get; init; } = string.Empty;
+
+    public string Locality { get; init; } = string.Empty;
+
+    public string City { get; init; } = string.Empty;
+
+    public string Label
+    {
+        get
+        {
+            var place = string.IsNullOrWhiteSpace(Locality) ? City : Locality;
+            if (string.IsNullOrWhiteSpace(Street) == false)
+            {
+                return string.IsNullOrWhiteSpace(place)
+                    ? ZipCode + " — " + Street
+                    : ZipCode + " — " + Street + ", " + place;
+            }
+
+            return string.IsNullOrWhiteSpace(place)
+                ? ZipCode
+                : ZipCode + " — " + place + (string.IsNullOrWhiteSpace(City) || City == Locality ? string.Empty : " (" + City + ")");
+        }
+    }
+}
+
 public sealed class LookupOption
 {
     public Guid Id { get; init; }
@@ -177,9 +224,18 @@ public sealed class LookupOption
 
     public string? Search { get; init; }
 
+    public Guid? SubfamilyId { get; init; }
+
+    public Guid? FamilyId { get; init; }
+
+    public string? FamilyLabel { get; init; }
+
     public override string ToString() => Label;
 
     public static LookupOption FromArticle(Guid id, string? code, string? designation, string? barcode)
+        => FromArticle(id, code, designation, barcode, null);
+
+    public static LookupOption FromArticle(Guid id, string? code, string? designation, string? barcode, Guid? subfamilyId)
     {
         var number = (code ?? string.Empty).Trim();
         var name = (designation ?? string.Empty).Trim();
@@ -196,6 +252,7 @@ public sealed class LookupOption
         {
             Id = id,
             Label = label,
+            SubfamilyId = subfamilyId,
             Search = string.Join(' ', parts.Where(part => part.Length > 0))
         };
     }

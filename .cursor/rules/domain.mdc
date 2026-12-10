@@ -1,0 +1,7 @@
+﻿---
+description: Documentação de domínio e ADR
+globs: docs/adr/**,GLOSSARY.md
+alwaysApply: false
+---
+
+@docs/agents/domain.md

@@ -1,98 +1,212 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
+             xmlns:views="using:LogicPOS.App.Views"
              x:Class="LogicPOS.App.Views.ReportsWindow">
-    <Border Classes="login_alert_frame bo_entity_editor">
-        <DockPanel Classes="login_alert_inner">
-            <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                <StackPanel Classes="login_alert_title_row">
-                    <Image Classes="login_alert_title_icon"
-                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
-                    <TextBlock Classes="login_alert_title" Text="Relatórios" />
-                </StackPanel>
-            </Border>
-            <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                <DockPanel>
-                    <TextBlock x:Name="Notice" Classes="bo_entity_notice" VerticalAlignment="Center" />
-                    <StackPanel Classes="login_alert_action_buttons">
-                        <Button Classes="login_alert_action" Click="OnGenerateClick">
-                            <StackPanel Classes="login_alert_action_content">
-                                <Image Classes="login_alert_action_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
-                                <TextBlock Classes="login_alert_action_text" Text="Gerar" />
-                            </StackPanel>
+    <Panel>
+        <Border x:Name="ReportsFrame" Classes="login_alert_frame bo_entity_editor bo_reports_dialog">
+            <DockPanel Classes="login_alert_inner">
+                <Border Classes="login_alert_titlebar pos_pay_titlebar" DockPanel.Dock="Top">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Classes="login_alert_title_row">
+                            <Image Classes="login_alert_title_icon"
+                                   Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                            <TextBlock Classes="login_alert_title" Text="Relatórios" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="bo_window_button" Click="OnCloseClick" ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnCloseClick">
-                            <StackPanel Classes="login_alert_action_content">
-                                <Image Classes="login_alert_action_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
-                                <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                    </Grid>
+                </Border>
+                <Border Classes="pos_pay_footer" DockPanel.Dock="Bottom">
+                    <DockPanel>
+                        <StackPanel Classes="login_alert_action_buttons" DockPanel.Dock="Right">
+                            <Button Classes="login_alert_action action_primary" Click="OnGenerateClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Gerar" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="login_alert_action action_secondary" Click="OnCloseClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="Notice" Classes="bo_reports_notice" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Border>
+                <Border Classes="bo_reports_body">
+                    <DockPanel>
+                        <Border Classes="bo_reports_tabs" DockPanel.Dock="Top">
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="TabBar" Classes="bo_entity_tab_headers bo_reports_tab_headers" />
+                            </ScrollViewer>
+                        </Border>
+                        <ScrollViewer Classes="bo_reports_scroll">
+                            <StackPanel x:Name="Groups" Classes="bo_reports_list" />
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </DockPanel>
+        </Border>
+
+        <Panel x:Name="FiltersOverlay" Classes="login_alert_overlay pos_pay_scrim" ZIndex="10" IsVisible="False">
+            <Border x:Name="FiltersFrame" Classes="login_alert_frame bo_entity_editor bo_reports_filters">
+                <DockPanel Classes="login_alert_inner">
+                    <Border Classes="login_alert_titlebar pos_pay_titlebar" DockPanel.Dock="Top">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                                <TextBlock x:Name="FiltersTitle" Classes="login_alert_title" Text="Filtros" />
                             </StackPanel>
-                        </Button>
-                    </StackPanel>
+                            <Button Grid.Column="1" Classes="bo_window_button" Click="OnFiltersCancelClick" ToolTip.Tip="Fechar">
+                                <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Border Classes="pos_pay_footer" DockPanel.Dock="Bottom">
+                        <DockPanel>
+                            <StackPanel Classes="login_alert_action_buttons" DockPanel.Dock="Right">
+                                <Button Classes="login_alert_action action_primary" Click="OnFiltersGenerateClick">
+                                    <StackPanel Classes="login_alert_action_content">
+                                        <Image Classes="login_alert_action_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                        <TextBlock Classes="login_alert_action_text" Text="Gerar" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="login_alert_action action_secondary" Click="OnFiltersCancelClick">
+                                    <StackPanel Classes="login_alert_action_content">
+                                        <Image Classes="login_alert_action_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                        <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock x:Name="FiltersNotice" Classes="bo_reports_notice" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <Border Classes="bo_reports_body">
+                        <StackPanel x:Name="Filters" Classes="bo_new_doc_fields bo_reports_filters_body" Spacing="14">
+                            <TextBlock x:Name="FiltersReportName" Classes="bo_reports_filter_title" TextWrapping="Wrap" />
+                            <StackPanel x:Name="DatesRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
+                                <StackPanel x:Name="PeriodPanel">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Período" />
+                                    <views:PeriodRangeField x:Name="Period" />
+                                    <StackPanel Classes="bo_reports_quick_period" Orientation="Horizontal" Spacing="6">
+                                        <Button x:Name="QuickDayButton"
+                                                Classes="bo_reports_quick_button"
+                                                Content="Dia"
+                                                Click="OnQuickDayClick"
+                                                ToolTip.Tip="Repor o dia de hoje" />
+                                        <Button x:Name="QuickMonthButton"
+                                                Classes="bo_reports_quick_button"
+                                                Content="Mês"
+                                                Click="OnQuickMonthClick"
+                                                ToolTip.Tip="Repor o mês actual" />
+                                        <Button x:Name="QuickYearButton"
+                                                Classes="bo_reports_quick_button"
+                                                Content="Ano"
+                                                Click="OnQuickYearClick"
+                                                ToolTip.Tip="Repor o ano actual" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel x:Name="DocumentTypePanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Tipo de documento" />
+                                    <ComboBox x:Name="DocumentTypeBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="TerminalPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Terminal" />
+                                    <ComboBox x:Name="TerminalBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="FieldsRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
+                                <StackPanel x:Name="CustomerPanel" IsVisible="False">
+                                    <TextBlock x:Name="CustomerCaption" Classes="bo_reports_filter_caption" Text="Cliente" />
+                                    <ComboBox x:Name="CustomerBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="VatPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Taxa IVA" />
+                                    <ComboBox x:Name="VatBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="WarehousePanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Armazém" />
+                                    <ComboBox x:Name="WarehouseBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="ArticlePanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Artigo" />
+                                    <ComboBox x:Name="ArticleBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                            </StackPanel>
+                            <StackPanel x:Name="ExtraRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
+                                <StackPanel x:Name="FamilyPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Família" />
+                                    <ComboBox x:Name="FamilyBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="SubfamilyPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Família / Sub-família" />
+                                    <ContentControl x:Name="ReportClassification" />
+                                </StackPanel>
+                                <StackPanel x:Name="SerialPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="N.º de série" />
+                                    <TextBox x:Name="SerialBox" Classes="bo_new_doc_text bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="DocumentNumberPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="N.º documento" />
+                                    <TextBox x:Name="DocumentNumberBox" Classes="bo_new_doc_text bo_reports_filter_input" />
+                                </StackPanel>
+                                <StackPanel x:Name="ReceiptOptionsPanel" IsVisible="False">
+                                    <TextBlock Classes="bo_reports_filter_caption" Text="Opções" />
+                                    <CheckBox x:Name="IncludeInvoiceReceiptsBox" Classes="bo_entity_input" Content="Incluir FS/FR" />
+                                    <CheckBox x:Name="IncludeCancelledBox" Classes="bo_entity_input" Content="Incluir anulados" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </DockPanel>
             </Border>
-            <DockPanel Classes="bo_new_doc_body">
-                <StackPanel x:Name="Filters" Classes="bo_new_doc_fields" DockPanel.Dock="Top" Spacing="8">
-                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
-                        <StackPanel x:Name="StartDatePanel">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Data inicial" />
-                            <CalendarDatePicker x:Name="StartDate" Classes="bo_doc_date" />
+        </Panel>
+
+        <views:ListingBusy x:Name="Busy" ZIndex="30" />
+
+        <Panel x:Name="EmptyDataOverlay" Classes="login_alert_overlay" ZIndex="40" IsVisible="False">
+            <Border Classes="login_alert_frame login_alert_message_box">
+                <DockPanel Classes="login_alert_inner">
+                    <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
+                        <StackPanel Classes="login_alert_title_row">
+                            <Image Classes="login_alert_title_icon"
+                                   Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_info_window.png" />
+                            <TextBlock x:Name="EmptyDataTitle" Classes="login_alert_title" Text="Informação" />
                         </StackPanel>
-                        <StackPanel x:Name="EndDatePanel" Grid.Column="1">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Data final" />
-                            <CalendarDatePicker x:Name="EndDate" Classes="bo_doc_date" />
+                    </Border>
+                    <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
+                        <StackPanel Classes="login_alert_action_buttons">
+                            <Button x:Name="EmptyDataOkButton"
+                                    Classes="login_alert_action"
+                                    IsDefault="True"
+                                    IsCancel="True"
+                                    Click="OnEmptyDataOkClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Ok" />
+                                </StackPanel>
+                            </Button>
                         </StackPanel>
-                        <StackPanel x:Name="DocumentTypePanel" Grid.Column="2" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Tipo de documento" />
-                            <ComboBox x:Name="DocumentTypeBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="TerminalPanel" Grid.Column="3" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Terminal" />
-                            <ComboBox x:Name="TerminalBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
+                    </Border>
+                    <Grid Classes="login_alert_body">
+                        <Image Classes="login_alert_symbol"
+                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_info.png" />
+                        <TextBlock x:Name="EmptyDataMessage"
+                                   Classes="login_alert_message"
+                                   TextWrapping="Wrap" />
                     </Grid>
-                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
-                        <StackPanel x:Name="CustomerPanel" IsVisible="False">
-                            <TextBlock x:Name="CustomerCaption" Classes="bo_new_doc_caption" Text="Cliente" />
-                            <ComboBox x:Name="CustomerBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="VatPanel" Grid.Column="1" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Taxa IVA" />
-                            <ComboBox x:Name="VatBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="WarehousePanel" Grid.Column="2" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Armazém" />
-                            <ComboBox x:Name="WarehouseBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="ArticlePanel" Grid.Column="3" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Artigo" />
-                            <ComboBox x:Name="ArticleBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                    </Grid>
-                    <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
-                        <StackPanel x:Name="FamilyPanel" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Família" />
-                            <ComboBox x:Name="FamilyBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="SubfamilyPanel" Grid.Column="1" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Subfamília" />
-                            <ComboBox x:Name="SubfamilyBox" Classes="bo_new_doc_combo" />
-                        </StackPanel>
-                        <StackPanel x:Name="SerialPanel" Grid.Column="2" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="N.º de série" />
-                            <TextBox x:Name="SerialBox" Classes="bo_new_doc_text" />
-                        </StackPanel>
-                        <StackPanel x:Name="DocumentNumberPanel" Grid.Column="3" IsVisible="False">
-                            <TextBlock Classes="bo_new_doc_caption" Text="N.º documento" />
-                            <TextBox x:Name="DocumentNumberBox" Classes="bo_new_doc_text" />
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-                <StackPanel x:Name="TabBar" Classes="bo_entity_tab_headers" DockPanel.Dock="Top" />
-                <ScrollViewer>
-                    <StackPanel x:Name="Groups" />
-                </ScrollViewer>
-            </DockPanel>
-        </DockPanel>
-    </Border>
+                </DockPanel>
+            </Border>
+        </Panel>
+    </Panel>
 </UserControl>

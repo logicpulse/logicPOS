@@ -1,6 +1,6 @@
 [
   {
-    "Value": 18.000000,
+    "Value": 16.000000,
     "ReasonCode": null,
     "TaxType": "IVA",
     "TaxCode": "NOR",
@@ -66,10 +66,10 @@
     "DeletedAt": "0001-01-01T00:00:00"
   },
   {
-    "Value": 5.000000,
+    "Value": 4.000000,
     "ReasonCode": null,
     "TaxType": "IVA",
-    "TaxCode": "ISE",
+    "TaxCode": "RED",
     "CountryRegion": "PT-MA",
     "ExpirationDate": null,
     "Description": "Região Autónoma Madeira",
@@ -113,7 +113,7 @@
     "Value": 9.000000,
     "ReasonCode": null,
     "TaxType": "IVA",
-    "TaxCode": "RED",
+    "TaxCode": "INT",
     "CountryRegion": "PT-AC",
     "ExpirationDate": null,
     "Description": "Região Autónoma Açores",
@@ -157,7 +157,7 @@
     "Value": 4.000000,
     "ReasonCode": null,
     "TaxType": "IVA",
-    "TaxCode": "ISE",
+    "TaxCode": "RED",
     "CountryRegion": "PT-AC",
     "ExpirationDate": null,
     "Description": "Região Autónoma Açores",
@@ -179,7 +179,7 @@
     "Value": 12.000000,
     "ReasonCode": null,
     "TaxType": "IVA",
-    "TaxCode": "RED",
+    "TaxCode": "INT",
     "CountryRegion": "PT-MA",
     "ExpirationDate": null,
     "Description": "Região Autónoma Madeira",

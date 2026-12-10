@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -6,10 +6,16 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using LogicPOS.App.Hardware;
+using LogicPOS.Application.Features.Finance.PaymentMethods;
+using LogicPOS.Application.Features.System;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
@@ -41,11 +47,24 @@ public partial class PaymentWindow : Window
     private readonly List<PosCustomer> _customerMatches = new();
     private string? _pendingSeriesDocumentType;
     private IReadOnlyList<PosTicketLine>? _pendingSeriesLines;
-    private IReadOnlyList<int>? _pendingSeriesPartialIndexes;
+    private IReadOnlyList<PartialPaidLine>? _pendingSeriesPartial;
+    private bool _pendingSettledSale = true;
+    private readonly List<PartialRow> _partialRows = new();
+    private CompanyFiscalMarkState _companyMarks = CompanyFiscalMarkState.None;
+    private bool _parkingInvoiceRequested;
+    private readonly List<MixedPaymentRow> _mixedRows = new();
+    private readonly List<(string Token, string Label)> _posPaymentMethods;
+
+    private bool _mixedPayment;
+    private Dictionary<string, Guid> _paymentMethodIds = new(StringComparer.OrdinalIgnoreCase);
+    private bool _issuing;
+    private bool _closingWithResult;
 
     public bool PartialPayment { get; private set; }
 
-    public IReadOnlyList<int> PaidLineIndexes { get; private set; } = [];
+    public IReadOnlyList<PartialPaidLine> PaidLines { get; private set; } = [];
+
+    public IReadOnlyList<int> PaidLineIndexes => PaidLines.Select(line => line.Index).ToList();
 
     public PaymentWindow()
         : this(Array.Empty<PosTicketLine>())
@@ -59,13 +78,77 @@ public partial class PaymentWindow : Window
         _shareLabel = shareLabel;
         _orderTotal = lines.Sum(line => line.Total);
         InitializeComponent();
-        SelectSaleDocument("FS");
-        BuildMethods();
+        EnglishUi.Apply(this);
+        CustomerSuggest.PlacementTarget = CustomerName;
+        if (ZipCode.Parent is Panel zipHost)
+        {
+            PostalZipSuggest.Attach(ZipCode, zipHost, PostalZipSuggest.SearchCompanyAsync, ApplyPaymentPostal);
+        }
+
+        if (Address.Parent is Panel addressHost)
+        {
+            PostalZipSuggest.Attach(Address, addressHost, PostalZipSuggest.SearchCompanyAsync, ApplyPaymentPostal);
+        }
+
+        if (Locality.Parent is Panel localityHost)
+        {
+            PostalZipSuggest.Attach(Locality, localityHost, PostalZipSuggest.SearchCompanyAsync, ApplyPaymentPostal);
+        }
+
+        if (City.Parent is Panel cityHost)
+        {
+            PostalZipSuggest.Attach(City, cityHost, PostalZipSuggest.SearchCompanyAsync, ApplyPaymentPostal);
+        }
+        ListingNotice.BindToast(CustomerSearchNotice, this);
+        ApplySaleDocumentType();
+        var portugal = AppComposition.Services?.GetService<ISystemInformationService>()?.IsPortugal() == true;
+        _posPaymentMethods = PosPaymentMethods.For(portugal).ToList();
+        BuildMethods(portugal);
+        FullPaymentButton.Click += OnFullPaymentClick;
         TouchFields.Attach(this);
+        // Block Alt+F4 while issuing; after success always Close(true) so PosWindow clears the order.
+        Closing += (_, args) =>
+        {
+            if (PaymentWindowCloseDecision.ShouldCancelWhileIssuing(_issuing, _confirmPayment))
+            {
+                args.Cancel = true;
+                return;
+            }
+
+            if (PaymentWindowCloseDecision.ShouldForceSuccessClose(_confirmPayment, _closingWithResult))
+            {
+                args.Cancel = true;
+                _closingWithResult = true;
+                Close(true);
+            }
+        };
+        KeyDown += OnWindowKeyDown;
         Opened += (_, _) => CoverOwner();
         Opened += async (_, _) => await LoadCustomerAsync();
+        Opened += async (_, _) => await LoadCompanyMarksAsync();
         RefreshTotals();
     }
+
+    private async Task LoadCompanyMarksAsync()
+    {
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _companyMarks = await services.GetRequiredService<ICompanyFiscalMarkService>().LoadAsync();
+        }
+        catch
+        {
+            _companyMarks = CompanyFiscalMarkState.None;
+        }
+    }
+
+    private void ApplyPaymentPostal(PostalLocalityMatch match)
+        => PostalZipSuggest.Apply(match, ZipCode, Address, Locality, City);
 
     private void CoverOwner()
     {
@@ -80,15 +163,26 @@ public partial class PaymentWindow : Window
         Height = owner.Bounds.Height;
     }
 
-    private void BuildMethods()
+    private void BuildMethods(bool portugal)
     {
         AddMethod("MONEY", "Numerário", "icon_pos_payment_type_money.png", 0, 0, 1);
-        AddMethod("CASH_MACHINE", "MB", "icon_pos_payment_type_cash_machine.png", 1, 0, 1);
-        AddMethod("DEBIT_CARD", "Cartão Débito", "icon_pos_payment_type_debit_card.png", 2, 0, 1);
+        AddMethod(PosPaymentMethods.MultibancoToken, PosPaymentMethods.MultibancoDesignation, "icon_pos_payment_type_cash_machine.png", 1, 0, 1);
+        AddMethod("DEBIT_CARD", "Cartão de Débito", "icon_pos_payment_type_debit_card.png", 2, 0, 1);
         AddMethod("BANK_CHECK", "Cheque", "icon_pos_payment_type_bank_check.png", 0, 1, 1);
-        AddMethod("CREDIT_CARD", "Cartão Crédito", "icon_pos_payment_type_credit_card.png", 1, 1, 1);
+        AddMethod("CREDIT_CARD", "Cartão de Crédito", "icon_pos_payment_type_credit_card.png", 1, 1, 1);
         AddMethod("CURRENT_ACCOUNT", "Conta Corrente", "icon_pos_payment_type_current_account.png", 2, 1, 1);
-        _customerCard = AddMethod("CUSTOMER_CARD", "Cartão Cliente", "icon_pos_payment_type_customer_card.png", 0, 2, 3);
+        if (portugal)
+        {
+            AddMethod(PosPaymentMethods.MbWayToken, PosPaymentMethods.MbWayDesignation, "icon_pos_payment_type_cash_machine.png", 0, 2, 1);
+        }
+
+        _customerCard = AddMethod(
+            "CUSTOMER_CARD",
+            "Cartão Cliente",
+            "icon_pos_payment_type_customer_card.png",
+            portugal ? 1 : 0,
+            2,
+            portugal ? 2 : 3);
         _customerCard.Classes.Add("pos_pay_method_wide");
         SetEnabled(_customerCard, false);
     }
@@ -138,6 +232,8 @@ public partial class PaymentWindow : Window
 
         button.Classes.Add("selected");
         _methodToken = token;
+        _mixedPayment = false;
+        _mixedRows.Clear();
         _cash = token == CashToken;
 
         if (_cash)
@@ -175,13 +271,12 @@ public partial class PaymentWindow : Window
     private void ShowCustomer(PosCustomer customer)
     {
         _customerSearch++;
-        CustomerMatches.Children.Clear();
-        _customerMatches.Clear();
+        HideCustomerSuggest();
         CustomerSearchNotice.IsVisible = false;
         _filling = true;
         _customerId = customer.Id;
         _finalConsumer = customer.IsFinalConsumer;
-        _defaultCountry = customer.Country ?? string.Empty;
+        _defaultCountry = string.IsNullOrWhiteSpace(customer.Country) ? "Portugal" : customer.Country;
         CustomerName.Text = customer.Name;
         FiscalNumber.Text = customer.FiscalNumber;
         CardNumber.Text = customer.CardNumber ?? string.Empty;
@@ -191,7 +286,8 @@ public partial class PaymentWindow : Window
         ZipCode.Text = customer.ZipCode ?? string.Empty;
         City.Text = customer.City ?? string.Empty;
         Country.Text = _defaultCountry;
-        _filling = false;
+        // TextChanged is posted after this call; keep ignoring it until the UI queue drains.
+        Dispatcher.UIThread.Post(() => _filling = false, DispatcherPriority.Input);
         SetEnabled(_customerCard, HasCard());
         RefreshTotals();
     }
@@ -221,15 +317,31 @@ public partial class PaymentWindow : Window
         SetEnabled(_customerCard, HasCard());
     }
 
-    private void OnClearCustomerClick(object? sender, RoutedEventArgs e)
+    private async void OnClearCustomerClick(object? sender, RoutedEventArgs e)
     {
+        Notes.Text = string.Empty;
+        try
+        {
+            var finalConsumer = AppComposition.Services is { } services
+                ? await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync()
+                : null;
+            if (finalConsumer is not null)
+            {
+                ShowCustomer(finalConsumer);
+                return;
+            }
+        }
+        catch
+        {
+            // Fall back to clearing the fields; IssueAsync will ask for a customer.
+        }
+
         _customerSearch++;
-        CustomerMatches.Children.Clear();
-        _customerMatches.Clear();
+        HideCustomerSuggest();
         CustomerSearchNotice.IsVisible = false;
         _filling = true;
         _customerId = null;
-        _finalConsumer = false;
+        _finalConsumer = true;
         CustomerName.Text = string.Empty;
         FiscalNumber.Text = string.Empty;
         CardNumber.Text = string.Empty;
@@ -239,39 +351,125 @@ public partial class PaymentWindow : Window
         ZipCode.Text = string.Empty;
         City.Text = string.Empty;
         Country.Text = _defaultCountry;
-        Notes.Text = string.Empty;
-        _filling = false;
+        Dispatcher.UIThread.Post(() => _filling = false, DispatcherPriority.Input);
         SetEnabled(_customerCard, false);
         RefreshTotals();
     }
 
+    private void OnFullPaymentClick(object? sender, RoutedEventArgs e)
+    {
+        PartialOverlay.IsVisible = false;
+        MixedOverlay.IsVisible = false;
+        _mixedPayment = false;
+        _mixedRows.Clear();
+        FullPaymentButton.Classes.Add("selected");
+    }
+
     private async void OnInvoiceClick(object? sender, RoutedEventArgs e)
     {
-        if (_finalConsumer || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(FiscalNumber.Text))
+        if (BeginIssuing() == false)
         {
-            ShowNotice(
-                "Aviso",
-                "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.",
-                error: true);
             return;
         }
 
-        await IssueAsync("FT", _lines, partialIndexes: null);
+        try
+        {
+            if (PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()))
+            {
+                _parkingInvoiceRequested = true;
+                ApplySaleDocumentType();
+                ShowNotice("Pagamento", "Confirme com Ok para emitir a fatura pedida.", error: false);
+                return;
+            }
+
+            if (_finalConsumer || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(FiscalNumber.Text))
+            {
+                ShowNotice(
+                    "Aviso",
+                    "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.",
+                    error: true);
+                return;
+            }
+
+            await IssueAsync("FT", _lines, partial: null, settledSale: false);
+        }
+        finally
+        {
+            ReleaseIssuingIfIdle();
+        }
     }
 
     private void OnPartialPaymentClick(object? sender, RoutedEventArgs e)
     {
+        FullPaymentButton.Classes.Remove("selected");
+        if (sender is Button partialButton)
+        {
+            partialButton.Classes.Add("selected");
+        }
+
         PartialLines.Children.Clear();
+        _partialRows.Clear();
         for (var index = 0; index < _lines.Count; index++)
         {
             var line = _lines[index];
-            PartialLines.Children.Add(new CheckBox
+            var payQuantity = line.Quantity >= 1m ? 1m : line.Quantity;
+            var check = new CheckBox
             {
                 Classes = { "bo_doc_column_check" },
-                Content = $"{line.Designation}  {line.Quantity:0.##}  {MoneyFormat.Format(line.Total)}",
+                Content = line.Designation,
                 IsChecked = true,
-                Tag = index
-            });
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var quantity = new TextBox
+            {
+                Classes = { "pos_split_amount", "bo_touch_ready" },
+                Width = 72,
+                Text = payQuantity.ToString("0.###", CultureInfo.CurrentCulture),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var keyboard = new Button
+            {
+                Classes = { "bo_touch_key" },
+                Content = new Avalonia.Svg.Skia.Svg(new Uri("avares://LogicPOS.App/"))
+                {
+                    Classes = { "bo_touch_key_icon" },
+                    Path = "avares://LogicPOS.App/Assets/Images/Listing/botao_teclado.svg"
+                }
+            };
+            ToolTip.SetTip(keyboard, "Teclado virtual");
+            keyboard.Click += (_, _) =>
+            {
+                quantity.Focus();
+                TouchKeyboard.Show(numeric: true);
+            };
+            var total = new TextBlock
+            {
+                Classes = { "pos_ticket_cell" },
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Text = MoneyFormat.Format(line.WithQuantity(payQuantity).Total)
+            };
+            quantity.TextChanged += (_, _) =>
+            {
+                if (TryPartialQuantity(quantity.Text, line.Quantity, out var typed))
+                {
+                    total.Text = MoneyFormat.Format(line.WithQuantity(typed).Total);
+                }
+            };
+            var row = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,80,36,110"),
+                Margin = new Avalonia.Thickness(0, 4)
+            };
+            Grid.SetColumn(quantity, 1);
+            Grid.SetColumn(keyboard, 2);
+            Grid.SetColumn(total, 3);
+            row.Children.Add(check);
+            row.Children.Add(quantity);
+            row.Children.Add(keyboard);
+            row.Children.Add(total);
+            PartialLines.Children.Add(row);
+            _partialRows.Add(new PartialRow(index, line.Quantity, check, quantity));
         }
 
         PartialOverlay.IsVisible = true;
@@ -279,37 +477,102 @@ public partial class PaymentWindow : Window
 
     private async void OnPartialConfirmClick(object? sender, RoutedEventArgs e)
     {
-        var indexes = PartialLines.Children
-            .OfType<CheckBox>()
-            .Where(box => box.IsChecked == true && box.Tag is int)
-            .Select(box => (int)box.Tag!)
-            .ToList();
-        if (indexes.Count == 0)
+        if (BeginIssuing() == false)
         {
-            ShowNotice("Aviso", "Selecione pelo menos um artigo.", error: true);
             return;
         }
 
-        PartialOverlay.IsVisible = false;
-        var lines = indexes.Select(index => _lines[index]).ToList();
-        await IssueAsync(_saleDocumentType, lines, indexes);
+        try
+        {
+            var selected = new List<PartialPaidLine>();
+            var lines = new List<PosTicketLine>();
+            foreach (var row in _partialRows)
+            {
+                if (row.Check.IsChecked != true)
+                {
+                    continue;
+                }
+
+                if (TryPartialQuantity(row.Quantity.Text, row.Available, out var quantity) == false)
+                {
+                    ShowNotice("Aviso", $"Indique uma quantidade até {row.Available:0.###}.", error: true);
+                    return;
+                }
+
+                selected.Add(new PartialPaidLine(row.Index, quantity));
+                lines.Add(_lines[row.Index].WithQuantity(quantity));
+            }
+
+            if (selected.Count == 0)
+            {
+                ShowNotice("Aviso", "Selecione pelo menos um artigo.", error: true);
+                return;
+            }
+
+            PartialOverlay.IsVisible = false;
+            ApplySaleDocumentType(lines);
+            if (PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()) && _parkingInvoiceRequested == false)
+            {
+                await CloseParkingWithPaymentTicketAsync(lines, selected);
+                return;
+            }
+
+            await IssueAsync(_saleDocumentType, lines, selected);
+        }
+        finally
+        {
+            ReleaseIssuingIfIdle();
+        }
+    }
+
+    private static bool TryPartialQuantity(string? text, decimal available, out decimal quantity)
+    {
+        quantity = 0m;
+        return MoneyFormat.TryParse(text, out quantity)
+            && quantity > 0m
+            && quantity <= available + 0.0000001m;
     }
 
     private void OnPartialCancelClick(object? sender, RoutedEventArgs e) => PartialOverlay.IsVisible = false;
 
-    private void OnSaleDocumentClick(object? sender, RoutedEventArgs e)
+    private PosDocumentRules.SettledSaleContext BuildSettledSaleContext(IReadOnlyList<PosTicketLine> lines, decimal invoiceTotal)
+        => new(
+            CurrentModule(),
+            invoiceTotal,
+            IsAngolaSystem(),
+            _companyMarks.RegimeArtigo53,
+            _companyMarks.VendedorAmbulante,
+            PosDocumentRules.AllLinesAreProducts(lines.Select(line => line.ClassAcronym)),
+            PosDocumentRules.ResolveBuyerFiscalNumberForCap(
+                FiscalNumber.Text,
+                _finalConsumer,
+                _finalConsumer ? null : FiscalNumber.Text));
+
+    private void ApplySaleDocumentType(IReadOnlyList<PosTicketLine>? lines = null)
     {
-        if (sender is Button { Tag: string tag })
-        {
-            SelectSaleDocument(tag);
-        }
+        var basis = lines ?? _lines;
+        var total = basis.Sum(line => line.Total);
+        var payable = total - (total * DiscountPercent() / 100m);
+        var context = BuildSettledSaleContext(basis, payable);
+        _saleDocumentType = _parkingInvoiceRequested
+            ? PosDocumentRules.ResolveSettledSaleDocumentType(context)
+            : PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule())
+                ? "Talão"
+                : PosDocumentRules.ResolveSettledSaleDocumentType(context);
+        DocumentTypeValue.Text = _saleDocumentType;
     }
 
-    private void SelectSaleDocument(string tag)
+    private static string? CurrentModule()
+        => AppComposition.Services?.GetService<IConfiguration>()?["DatabaseSettings:Module"];
+
+    private static bool IsAngolaSystem()
+        => AppComposition.Services?.GetService<ISystemInformationService>()?.IsAngola() == true;
+
+    private void HideCustomerSuggest()
     {
-        _saleDocumentType = tag is "FR" ? "FR" : "FS";
-        DocumentFs.Classes.Set("selected", _saleDocumentType == "FS");
-        DocumentFr.Classes.Set("selected", _saleDocumentType == "FR");
+        _customerMatches.Clear();
+        CustomerSuggestList.Children.Clear();
+        CustomerSuggest.IsOpen = false;
     }
 
     private void OnCustomerTextChanged(object? sender, TextChangedEventArgs e)
@@ -340,11 +603,10 @@ public partial class PaymentWindow : Window
     {
         var term = text?.Trim() ?? string.Empty;
         var ticket = ++_customerSearch;
-        CustomerMatches.Children.Clear();
-        _customerMatches.Clear();
         CustomerSearchNotice.IsVisible = false;
         if (term.Length == 0 || AppComposition.Services is null)
         {
+            HideCustomerSuggest();
             return;
         }
 
@@ -365,23 +627,39 @@ public partial class PaymentWindow : Window
                 return;
             }
 
-            _customerMatches.AddRange(matches);
+            _customerMatches.Clear();
+            CustomerSuggestList.Children.Clear();
+            _customerMatches.AddRange(matches.Take(8));
             foreach (var match in _customerMatches)
             {
                 var customer = match;
                 var button = new Button
                 {
-                    Classes = { "pos_list_item" },
-                    Content = $"{customer.Name}  {customer.FiscalNumber}"
+                    Classes = { "bo_report_row" },
+                    Content = $"{customer.Name}  {customer.FiscalNumber}",
+                    HorizontalAlignment = HorizontalAlignment.Stretch
                 };
-                button.Click += (_, _) => ShowCustomer(customer);
-                CustomerMatches.Children.Add(button);
+                // Tunnel + Handled so the popup light-dismiss does not eat the first press.
+                button.AddHandler(
+                    InputElement.PointerPressedEvent,
+                    (_, args) =>
+                    {
+                        if (args.GetCurrentPoint(button).Properties.IsLeftButtonPressed == false)
+                        {
+                            return;
+                        }
+
+                        args.Handled = true;
+                        ShowCustomer(customer);
+                    },
+                    RoutingStrategies.Tunnel);
+                CustomerSuggestList.Children.Add(button);
             }
 
+            CustomerSuggest.IsOpen = _customerMatches.Count > 0;
             if (_customerMatches.Count == 0)
             {
                 CustomerSearchNotice.Text = "Não foi encontrado nenhum cliente.";
-                CustomerSearchNotice.IsVisible = true;
             }
         }
         catch (Exception)
@@ -391,8 +669,8 @@ public partial class PaymentWindow : Window
                 return;
             }
 
+            HideCustomerSuggest();
             CustomerSearchNotice.Text = "Não foi possível pesquisar os clientes.";
-            CustomerSearchNotice.IsVisible = true;
         }
     }
 
@@ -440,26 +718,62 @@ public partial class PaymentWindow : Window
 
     private async void OnConfirmClick(object? sender, RoutedEventArgs e)
     {
-        await IssueAsync(_saleDocumentType, _lines, partialIndexes: null);
+        if (BeginIssuing() == false)
+        {
+            return;
+        }
+
+        try
+        {
+            ApplySaleDocumentType();
+            if (PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()) && _parkingInvoiceRequested == false)
+            {
+                await CloseParkingWithPaymentTicketAsync(_lines, partial: null);
+                return;
+            }
+
+            await IssueAsync(_saleDocumentType, _lines, partial: null);
+        }
+        finally
+        {
+            ReleaseIssuingIfIdle();
+        }
     }
 
-    private async Task IssueAsync(string documentType, IReadOnlyList<PosTicketLine> lines, IReadOnlyList<int>? partialIndexes)
+    private async Task IssueAsync(
+        string documentType,
+        IReadOnlyList<PosTicketLine> lines,
+        IReadOnlyList<PartialPaidLine>? partial,
+        bool settledSale = true)
     {
-        if (_methodToken is null)
+        if (settledSale && _mixedPayment == false && _methodToken is null)
         {
             ShowNotice("Aviso", "Selecione um Método de Pagamento", error: true);
             return;
         }
 
+        if (_mixedPayment)
+        {
+            var payable = SettlementTotal(lines);
+            var mixedError = PosMixedPaymentValidation.ValidatePortions(
+                payable,
+                _mixedRows.Select(row => row.Amount).ToList());
+            if (mixedError is not null)
+            {
+                ShowNotice("Aviso", mixedError, error: true);
+                return;
+            }
+
+            if (_mixedRows.Count < 2)
+            {
+                ShowNotice("Aviso", "Indique pelo menos dois métodos de pagamento.", error: true);
+                return;
+            }
+        }
+
         if (_customerId is null)
         {
             ShowNotice("Aviso", "Selecione um cliente.", error: true);
-            return;
-        }
-
-        if (documentType == "FR" && (_finalConsumer || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(FiscalNumber.Text)))
-        {
-            ShowNotice("Aviso", "A fatura-recibo exige um cliente com nome e NIF.", error: true);
             return;
         }
 
@@ -469,12 +783,93 @@ public partial class PaymentWindow : Window
             return;
         }
 
-        await IssueWithSeriesAsync(documentType, lines, partialIndexes, createMissingSeries: false);
+        if (settledSale)
+        {
+            var total = lines.Sum(line => line.Total);
+            var payable = total - (total * DiscountPercent() / 100m);
+            var context = BuildSettledSaleContext(lines, payable);
+            var buyerError = PosDocumentRules.ValidateCompanyBuyerForSettledSale(
+                context,
+                CustomerName.Text,
+                Address.Text,
+                FiscalNumber.Text,
+                _finalConsumer);
+            if (buyerError is not null)
+            {
+                ShowNotice("Aviso", buyerError, error: true);
+                return;
+            }
+        }
+
+        await IssueWithSeriesAsync(documentType, lines, partial, createMissingSeries: false, settledSale);
+    }
+
+    private async Task CloseParkingWithPaymentTicketAsync(
+        IReadOnlyList<PosTicketLine> lines,
+        IReadOnlyList<PartialPaidLine>? partial)
+    {
+        if (_methodToken is null)
+        {
+            ShowNotice("Aviso", "Selecione um Método de Pagamento", error: true);
+            return;
+        }
+
+        var total = lines.Sum(line => line.Total);
+        var payable = total - (total * DiscountPercent() / 100m);
+        var printError = await FrontOfficePrinting.PrintParkingPaymentTicketAsync(payable, _methodToken!);
+        PartialPayment = partial is not null;
+        PaidLines = partial ?? [];
+        _confirmPayment = true;
+        var message = $"Pagamento registado.{Environment.NewLine}Total: {MoneyFormat.Format(payable)}";
+        if (printError is not null)
+        {
+            message += $"{Environment.NewLine}{Environment.NewLine}Não foi possível imprimir: {printError}";
+        }
+
+        ShowNotice("Pagamento", message, error: false);
     }
 
     private void OnCancelClick(object? sender, RoutedEventArgs e)
     {
+        if (_issuing)
+        {
+            return;
+        }
+
         Close(false);
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape)
+        {
+            return;
+        }
+
+        if (NoticeOverlay.IsVisible == false)
+        {
+            return;
+        }
+
+        if (PaymentWindowCloseDecision.ShouldCloseNoticeOnEscape(_confirmPayment, _closingWithResult))
+        {
+            e.Handled = true;
+            NoticeOverlay.IsVisible = false;
+            _pendingSeriesDocumentType = null;
+            _pendingSeriesLines = null;
+            _pendingSeriesPartial = null;
+            _pendingSettledSale = true;
+            SetNoticeButtons(confirm: false);
+            _closingWithResult = true;
+            Close(true);
+            return;
+        }
+
+        if (PaymentWindowCloseDecision.ShouldIgnoreEscapeBeforeSuccess(_confirmPayment))
+        {
+            // Before issue / series prompt: Escape must not Close(false) or confirm.
+            e.Handled = true;
+        }
     }
 
     private void OnNoticeCloseClick(object? sender, RoutedEventArgs e)
@@ -482,25 +877,117 @@ public partial class PaymentWindow : Window
         NoticeOverlay.IsVisible = false;
         _pendingSeriesDocumentType = null;
         _pendingSeriesLines = null;
-        _pendingSeriesPartialIndexes = null;
+        _pendingSeriesPartial = null;
+        _pendingSettledSale = true;
         SetNoticeButtons(confirm: false);
         if (_confirmPayment)
         {
+            _closingWithResult = true;
             Close(true);
+            return;
         }
+
+        EndIssuing();
     }
 
     private async void OnNoticeYesClick(object? sender, RoutedEventArgs e)
     {
+        // Series «Sim» stays enabled while Confirm/Fatura/Parcial are locked; guard double Yes here.
+        if (NoticeYesButton is { IsEnabled: false })
+        {
+            return;
+        }
+
+        if (_issuing == false && BeginIssuing() == false)
+        {
+            return;
+        }
+
+        if (NoticeYesButton is not null)
+        {
+            NoticeYesButton.IsEnabled = false;
+        }
+
+        SetIssueButtonsEnabled(false);
         var documentType = _pendingSeriesDocumentType ?? "FS";
         var lines = _pendingSeriesLines ?? _lines;
-        var partial = _pendingSeriesPartialIndexes;
+        var partial = _pendingSeriesPartial;
         NoticeOverlay.IsVisible = false;
         SetNoticeButtons(confirm: false);
         _pendingSeriesDocumentType = null;
         _pendingSeriesLines = null;
-        _pendingSeriesPartialIndexes = null;
-        await IssueWithSeriesAsync(documentType, lines, partial, createMissingSeries: true);
+        _pendingSeriesPartial = null;
+        var settledSale = _pendingSettledSale;
+        _pendingSettledSale = true;
+        try
+        {
+            await IssueWithSeriesAsync(documentType, lines, partial, createMissingSeries: true, settledSale);
+        }
+        finally
+        {
+            ReleaseIssuingIfIdle();
+        }
+    }
+
+    private bool BeginIssuing()
+    {
+        if (_issuing)
+        {
+            return false;
+        }
+
+        _issuing = true;
+        SetIssueButtonsEnabled(false);
+        return true;
+    }
+
+    private void EndIssuing()
+    {
+        _issuing = false;
+        SetIssueButtonsEnabled(true);
+        if (NoticeYesButton is not null)
+        {
+            NoticeYesButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>Keep locked after success (Ok closes) or while waiting for series confirmation.</summary>
+    private void ReleaseIssuingIfIdle()
+    {
+        if (_confirmPayment || string.IsNullOrWhiteSpace(_pendingSeriesDocumentType) == false)
+        {
+            return;
+        }
+
+        EndIssuing();
+    }
+
+    private void SetIssueButtonsEnabled(bool enabled)
+    {
+        if (InvoiceButton is not null)
+        {
+            InvoiceButton.IsEnabled = enabled;
+        }
+
+        if (ConfirmButton is not null)
+        {
+            ConfirmButton.IsEnabled = enabled;
+        }
+
+        if (PartialConfirmButton is not null)
+        {
+            PartialConfirmButton.IsEnabled = enabled;
+        }
+
+        if (CancelButton is not null)
+        {
+            CancelButton.IsEnabled = enabled;
+        }
+
+        if (CloseHeaderButton is not null)
+        {
+            CloseHeaderButton.IsEnabled = enabled;
+        }
     }
 
     private void ShowNotice(string title, string message, bool error)
@@ -511,6 +998,8 @@ public partial class PaymentWindow : Window
         NoticeMessage.Text = message;
         NoticeIcon.Source = LoadBitmap($"avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_{icon}_window.png");
         NoticeSymbol.Source = LoadBitmap($"avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_{icon}.png");
+        // Above CashOverlay / MixedPayment overlays when those are open.
+        NoticeOverlay.ZIndex = 100;
         NoticeOverlay.IsVisible = true;
     }
 
@@ -534,43 +1023,82 @@ public partial class PaymentWindow : Window
     private async Task IssueWithSeriesAsync(
         string documentType,
         IReadOnlyList<PosTicketLine> lines,
-        IReadOnlyList<int>? partialIndexes,
-        bool createMissingSeries)
+        IReadOnlyList<PartialPaidLine>? partial,
+        bool createMissingSeries,
+        bool settledSale = true)
     {
-        if (_methodToken is null || _customerId is null || AppComposition.Services is null)
+        if (_customerId is null || AppComposition.Services is null)
+        {
+            return;
+        }
+
+        if (settledSale && _mixedPayment == false && _methodToken is null)
         {
             return;
         }
 
         try
         {
-            var total = lines.Sum(line => line.Total);
-            var payable = total - (total * DiscountPercent() / 100m);
-            var result = await AppComposition.Services.GetRequiredService<IPosDocumentService>().IssueSimplifiedInvoiceAsync(
-                _customerId.Value,
-                _methodToken,
-                DiscountPercent(),
-                _cash ? _delivered : payable,
-                Notes.Text,
-                lines.Select(line => new PosSaleLine(
-                    line.ArticleId,
-                    line.Quantity,
-                    line.NetUnitPrice,
-                    line.Discount,
-                    line.VatRateId,
-                    unitPrice: line.DisplayUnitPrice,
-                    priceWithVat: line.PriceIncludesVat)).ToList(),
-                documentType,
-                createMissingSeries);
+            var payable = SettlementTotal(lines);
+            var saleLines = lines.Select(line => new PosSaleLine(
+                line.ArticleId,
+                line.Quantity,
+                line.NetUnitPrice,
+                line.Discount,
+                line.VatRateId,
+                unitPrice: line.DisplayUnitPrice,
+                priceWithVat: line.PriceIncludesVat)).ToList();
+            var documents = AppComposition.Services.GetRequiredService<IPosDocumentService>();
+            PosDocumentResult result;
+            if (settledSale)
+            {
+                IReadOnlyList<PosDocumentPaymentMethod>? mixedPayments = null;
+                if (_mixedPayment)
+                {
+                    await EnsurePaymentMethodCatalogAsync();
+                    mixedPayments = _mixedRows
+                        .Select(row => new PosDocumentPaymentMethod(
+                            _paymentMethodIds[row.Token],
+                            row.Amount))
+                        .ToList();
+                }
+
+                result = await documents.IssueSimplifiedInvoiceAsync(
+                    _customerId.Value,
+                    _mixedPayment ? null : _methodToken,
+                    DiscountPercent(),
+                    _mixedPayment ? null : _cash ? _delivered : payable,
+                    Notes.Text,
+                    saleLines,
+                    documentType,
+                    createMissingSeries,
+                    PosDocumentRules.ResolveInvoiceFaceFiscalNumber(FiscalNumber.Text, _finalConsumer, FiscalNumber.Text),
+                    mixedPayments);
+            }
+            else
+            {
+                var header = new PosDocumentHeader
+                {
+                    Notes = Notes.Text,
+                    DiscountPercent = DiscountPercent(),
+                };
+                result = await documents.IssueDocumentAsync(
+                    documentType,
+                    _customerId.Value,
+                    saleLines,
+                    header,
+                    createMissingSeries);
+            }
 
             if (createMissingSeries == false && result.NeedsSeriesConfirmation)
             {
                 _pendingSeriesDocumentType = result.MissingSeriesDocumentType ?? documentType;
                 _pendingSeriesLines = lines;
-                _pendingSeriesPartialIndexes = partialIndexes;
+                _pendingSeriesPartial = partial;
+                _pendingSettledSale = settledSale;
                 ShowConfirm(
                     "Série fiscal",
-                    $"Não existe série activa para «{_pendingSeriesDocumentType}».{Environment.NewLine}{Environment.NewLine}Deseja criar o ano fiscal e a série automaticamente?");
+                    $"Não existe série ativa para «{_pendingSeriesDocumentType}».{Environment.NewLine}{Environment.NewLine}Deseja criar o ano fiscal e a série automaticamente?");
                 return;
             }
 
@@ -580,27 +1108,40 @@ public partial class PaymentWindow : Window
                 return;
             }
 
-            PartialPayment = partialIndexes is not null;
-            PaidLineIndexes = partialIndexes ?? [];
-            var message = $"Pagamento efetuado.{Environment.NewLine}{result.Number}{Environment.NewLine}Total: {MoneyFormat.Format(payable)}";
-            if (string.IsNullOrWhiteSpace(_shareLabel) == false)
+            PartialPayment = partial is not null;
+            PaidLines = partial ?? [];
+            string message;
+            string title;
+            if (settledSale)
             {
-                message = $"{_shareLabel}{Environment.NewLine}{message}";
+                message = $"Pagamento efetuado.{Environment.NewLine}{result.Number}{Environment.NewLine}Total: {MoneyFormat.Format(payable)}";
+                if (string.IsNullOrWhiteSpace(_shareLabel) == false)
+                {
+                    message = $"{_shareLabel}{Environment.NewLine}{message}";
+                }
+
+                if (_cash)
+                {
+                    message += $"{Environment.NewLine}Troco: {MoneyFormat.Format(_delivered - payable)}";
+                }
+
+                title = "Pagamento";
+            }
+            else
+            {
+                message = $"{result.Number}{Environment.NewLine}Total: {MoneyFormat.Format(payable)}";
+                title = "Fatura";
             }
 
-            if (_cash)
-            {
-                message += $"{Environment.NewLine}Troco: {MoneyFormat.Format(_delivered - payable)}";
-            }
-
+            DocumentListingRefresh.NotifyChanged(this);
             var printError = await FrontOfficePrinting.PrintInvoiceAsync(result.DocumentId);
             if (printError is not null)
             {
-                message += $"{Environment.NewLine}{Environment.NewLine}Erro ao imprimir: {printError}";
+                message += $"{Environment.NewLine}{Environment.NewLine}Não foi possível imprimir: {printError}";
             }
 
             _confirmPayment = true;
-            ShowNotice("Pagamento", message, error: false);
+            ShowNotice(title, message, error: false);
         }
         catch (Exception exception)
         {
@@ -628,13 +1169,21 @@ public partial class PaymentWindow : Window
             return;
         }
 
-        if (_cashTyping)
+        // Keep the running total across note clicks; only seed from typed digits.
+        // Reset happens in ShowCashPad / OnCashClearClick, not here.
+        var wasTyping = _cashTyping;
+        decimal? typedValue = null;
+        if (wasTyping)
         {
-            _cashMoney = 0;
+            if (MoneyFormat.TryParse(CashEntry.Text, out var typed))
+            {
+                typedValue = typed;
+            }
+
             _cashTyping = false;
         }
 
-        _cashMoney += amount;
+        _cashMoney = CashPadAccumulation.ApplyNote(_cashMoney, amount, wasTyping, typedValue);
         CashEntry.Text = _cashMoney.ToString("0.00", CultureInfo.CurrentCulture);
     }
 
@@ -672,15 +1221,23 @@ public partial class PaymentWindow : Window
 
     private void OnCashOkClick(object? sender, RoutedEventArgs e)
     {
-        if (MoneyFormat.TryParse(CashEntry.Text, out var value) && value > 0)
+        if (MoneyFormat.TryParse(CashEntry.Text, out var value) == false || value <= 0)
         {
-            _delivered = value;
-        }
-        else
-        {
-            _delivered = Payable;
+            CashEntry.Text = Payable.ToString("0.00", CultureInfo.CurrentCulture);
+            return;
         }
 
+        if (value + 0.0001m < Payable)
+        {
+            // Keep the pad open until the delivered amount covers the total (no negative change).
+            ShowNotice(
+                "Aviso",
+                "O valor entregue é inferior ao total. Indique um valor igual ou superior ao devido.",
+                error: true);
+            return;
+        }
+
+        _delivered = value;
         CashOverlay.IsVisible = false;
         RefreshTotals();
     }
@@ -702,25 +1259,158 @@ public partial class PaymentWindow : Window
         return discount;
     }
 
-    private decimal Payable
+    private decimal Payable => SettlementTotal(_lines);
+
+    private decimal SettlementTotal(IReadOnlyList<PosTicketLine> lines)
     {
-        get
+        var total = lines.Sum(line => line.Total);
+        return total - (total * DiscountPercent() / 100m);
+    }
+
+    private void OnMixedPaymentClick(object? sender, RoutedEventArgs e)
+    {
+        FullPaymentButton.Classes.Remove("selected");
+        BuildMixedPaymentOverlay();
+        MixedOverlay.IsVisible = true;
+    }
+
+    private void BuildMixedPaymentOverlay()
+    {
+        MixedLines.Children.Clear();
+        _mixedRows.Clear();
+        AddMixedRow(_methodToken ?? "MONEY", Payable);
+        AddMixedRow("DEBIT_CARD", 0);
+        UpdateMixedRemaining();
+    }
+
+    private void AddMixedRow(string token, decimal amount)
+    {
+        var label = _posPaymentMethods.FirstOrDefault(item => item.Token == token).Label ?? token;
+        var combo = new ComboBox
         {
-            return _orderTotal - (_orderTotal * DiscountPercent() / 100m);
+            ItemsSource = _posPaymentMethods.Select(item => item.Label).ToList(),
+            SelectedItem = label,
+            Width = 140,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var amountBox = new TextBox
+        {
+            Classes = { "pos_split_amount", "bo_touch_ready" },
+            Width = 90,
+            Text = amount > 0 ? amount.ToString("0.00", CultureInfo.CurrentCulture) : string.Empty,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        amountBox.TextChanged += (_, _) => UpdateMixedRemaining();
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex < 0)
+            {
+                return;
+            }
+
+            var row = _mixedRows.FirstOrDefault(item => ReferenceEquals(item.AmountBox, amountBox));
+            if (row is not null)
+            {
+                row.Token = _posPaymentMethods[combo.SelectedIndex].Token;
+            }
+        };
+        var rowGrid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("150,*,100"),
+            Margin = new Avalonia.Thickness(0, 4)
+        };
+        Grid.SetColumn(combo, 0);
+        Grid.SetColumn(amountBox, 2);
+        rowGrid.Children.Add(combo);
+        rowGrid.Children.Add(amountBox);
+        MixedLines.Children.Add(rowGrid);
+        _mixedRows.Add(new MixedPaymentRow(token, amountBox));
+    }
+
+    private void OnMixedAddRowClick(object? sender, RoutedEventArgs e)
+    {
+        AddMixedRow("MONEY", 0);
+        UpdateMixedRemaining();
+    }
+
+    private void UpdateMixedRemaining()
+    {
+        decimal entered = 0;
+        foreach (var row in _mixedRows)
+        {
+            if (MoneyFormat.TryParse(row.AmountBox.Text, out var value))
+            {
+                row.Amount = value;
+                entered += value;
+            }
         }
+
+        MixedRemainingValue.Text = MoneyFormat.Format(Math.Max(0, Payable - entered));
+    }
+
+    private void OnMixedConfirmClick(object? sender, RoutedEventArgs e)
+    {
+        UpdateMixedRemaining();
+        if (_mixedRows.Count < 2)
+        {
+            ShowNotice("Aviso", "Indique pelo menos dois métodos de pagamento.", error: true);
+            return;
+        }
+
+        var error = PosMixedPaymentValidation.ValidatePortions(
+            Payable,
+            _mixedRows.Select(row => row.Amount).ToList());
+        if (error is not null)
+        {
+            ShowNotice("Aviso", error, error: true);
+            return;
+        }
+
+        _mixedPayment = true;
+        _methodToken = null;
+        _cash = false;
+        foreach (var method in _methodButtons)
+        {
+            method.Classes.Remove("selected");
+        }
+
+        MixedPaymentButton.Classes.Add("selected");
+        MixedOverlay.IsVisible = false;
+        RefreshTotals();
+    }
+
+    private void OnMixedCancelClick(object? sender, RoutedEventArgs e)
+    {
+        MixedOverlay.IsVisible = false;
+        _mixedRows.Clear();
+        _mixedPayment = false;
+    }
+
+    private async Task EnsurePaymentMethodCatalogAsync()
+    {
+        if (_paymentMethodIds.Count > 0 || AppComposition.Services is null)
+        {
+            return;
+        }
+
+        var methods = await AppComposition.Services.GetRequiredService<IPosDocumentService>().ListPaymentMethodsAsync();
+        _paymentMethodIds = methods
+            .Where(item => string.IsNullOrWhiteSpace(item.Code) == false)
+            .ToDictionary(item => item.Code, item => item.Id, StringComparer.OrdinalIgnoreCase);
     }
 
     private void RefreshTotals()
     {
-        if (_cash == false)
+        if (_cash == false || _mixedPayment)
         {
             _delivered = Payable;
         }
 
-        var change = _cash ? _delivered - Payable : 0;
+        var change = _cash && _mixedPayment == false ? _delivered - Payable : 0;
         TotalValue.Text = MoneyFormat.Format(Payable);
         DeliveryValue.Text = MoneyFormat.Format(_delivered);
         ChangeValue.Text = MoneyFormat.Format(change);
+        ApplySaleDocumentType();
     }
 
     private bool HasCard()
@@ -753,4 +1443,40 @@ public partial class PaymentWindow : Window
         _bitmaps[uri] = bitmap;
         return bitmap;
     }
+
+    private sealed class MixedPaymentRow
+    {
+        public MixedPaymentRow(string token, TextBox amountBox)
+        {
+            Token = token;
+            AmountBox = amountBox;
+        }
+
+        public string Token { get; set; }
+
+        public TextBox AmountBox { get; }
+
+        public decimal Amount { get; set; }
+    }
+
+    private sealed class PartialRow
+    {
+        public PartialRow(int index, decimal available, CheckBox check, TextBox quantity)
+        {
+            Index = index;
+            Available = available;
+            Check = check;
+            Quantity = quantity;
+        }
+
+        public int Index { get; }
+
+        public decimal Available { get; }
+
+        public CheckBox Check { get; }
+
+        public TextBox Quantity { get; }
+    }
 }
+
+public readonly record struct PartialPaidLine(int Index, decimal Quantity);

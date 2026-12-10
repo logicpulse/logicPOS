@@ -1,18 +1,42 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:LogicPOS.App.Views"
              x:Class="LogicPOS.App.Views.MobileHostView"
              Background="#111111">
     <Panel>
-        <Panel x:Name="Host">
-            <TextBlock x:Name="Status"
-                       Text="A carregar logicPOS…"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       FontSize="22"
-                       Foreground="White" />
+        <!-- Conteúdo (login / POS / BO). O overlay fica por cima e não limpa este painel. -->
+        <Panel x:Name="Host" />
+
+        <!-- Loading sempre acima do Host — visível no bootstrap e durante Entrar → sessão. -->
+        <Panel x:Name="LoadingOverlay"
+               Background="Transparent"
+               ZIndex="100"
+               IsVisible="True"
+               IsHitTestVisible="True">
+            <Border Classes="glass_card glass_compact">
+            <StackPanel HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="14">
+                <views:LogoLoader x:Name="LoadingLogo"
+                                  Width="74"
+                                  Height="74"
+                                  HorizontalAlignment="Center" />
+                <TextBlock x:Name="Status"
+                           Classes="startup_status"
+                           Text="A carregar logicPOS..."
+                           HorizontalAlignment="Center"
+                           TextAlignment="Center" />
+                <ProgressBar x:Name="LoadingBar"
+                             Classes="startup_progress"
+                             IsVisible="False"
+                             IsIndeterminate="True" />
+            </StackPanel>
+            </Border>
         </Panel>
+
         <Border x:Name="DevBanner"
                 Classes="dev_edition_banner"
+                ZIndex="200"
                 IsVisible="False">
             <TextBlock Classes="dev_edition_banner_text"
                        Text="Versão de desenvolvimento — não utilize para emitir documentos fiscais verdadeiros."

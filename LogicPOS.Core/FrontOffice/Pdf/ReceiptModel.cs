@@ -1,4 +1,6 @@
-﻿using LogicPOS.Application.Features.Finance.Documents.PdfGeneration;
+﻿using System.Globalization;
+using LogicPOS.Application.Features.Finance.Documents.PdfGeneration;
+using LogicPOS.Core.FrontOffice;
 using QrCodes;
 using QrCodes.Renderers;
 using QrCodes.Renderers.Abstractions;
@@ -19,7 +21,8 @@ public class ReceiptModel : IDocument
     public uint CopyNumber { get; set; } = 1;
     public bool IsSecondCopy;
     private DocumentPdfData Data { get; init; }
-    private string DocumentFormattedDate => Data.Receipt!.CreatedAt.ToShortDateString().Replace("/", "-");
+    private string DocumentFormattedDate
+        => Data.Receipt!.CreatedAt.ToString("dd-MM-yyyy", CultureInfo.CurrentCulture);
 
     private string GetDocumentCopyName()
     {
@@ -287,7 +290,10 @@ public class ReceiptModel : IDocument
                 tb.ColumnsDefinition(columns => { columns.RelativeColumn(); });
                 if (string.IsNullOrWhiteSpace(Data.Receipt!.QrCode) == false)
                 {
-                    tb.Cell().PaddingLeft(7).PaddingVertical(3).AlignRight().Image(GetQrCode(Data.Receipt.QrCode)).FitArea();
+                    tb.Cell().PaddingLeft(7).PaddingVertical(3).AlignRight()
+                        .Width(DocumentModel.PortugalAtQrSizeMillimetres, Unit.Millimetre)
+                        .Height(DocumentModel.PortugalAtQrSizeMillimetres, Unit.Millimetre)
+                        .Image(GetQrCode(Data.Receipt.QrCode));
                 }
             });
             if (!Data.Country.IsAngola)
@@ -399,7 +405,11 @@ public class ReceiptModel : IDocument
         });
     }
 
-    public byte[] ToPdf() => this.GeneratePdf();
+    public byte[] ToPdf()
+    {
+        A4DocumentPdf.EnsureReady();
+        return this.GeneratePdf();
+    }
 
     public void Compose(IDocumentContainer container)
     {

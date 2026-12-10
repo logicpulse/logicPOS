@@ -1,32 +1,48 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:views="using:LogicPOS.App.Views"
-             x:Class="LogicPOS.App.Views.NewDocumentWindow">
+             x:Class="LogicPOS.App.Views.NewDocumentWindow"
+             Classes="bo_new_doc">
     <Grid>
-    <Border Classes="login_alert_frame" Width="1180" Height="860">
-        <DockPanel>
-            <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                <StackPanel Classes="login_alert_title_row">
-                    <Image Classes="login_alert_title_icon"
-                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
-                    <TextBlock Classes="login_alert_title" Text="Novo documento" />
-                </StackPanel>
+    <Panel x:Name="DocumentShell" Classes="bo_dialog_shell">
+    <Border x:Name="DocumentFrame" Classes="login_alert_frame"
+            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <DockPanel Classes="login_alert_inner">
+            <Border x:Name="DocumentTitlebar"
+                    Classes="login_alert_titlebar bo_dialog_drag"
+                    DockPanel.Dock="Top"
+                    PointerPressed="OnDocumentTitlePointerPressed"
+                    PointerMoved="OnDocumentTitlePointerMoved"
+                    PointerReleased="OnDocumentTitlePointerReleased"
+                    PointerCaptureLost="OnDocumentTitlePointerCaptureLost">
+                <DockPanel>
+                    <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnCancelClick"
+                            ToolTip.Tip="Fechar">
+                        <svg:Svg Classes="bo_window_icon"
+                                 Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                    </Button>
+                    <StackPanel Classes="login_alert_title_row">
+                        <svg:Svg Classes="login_alert_title_icon"
+                                 Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_w.svg" />
+                        <TextBlock Classes="login_alert_title" Text="Novo documento" />
+                    </StackPanel>
+                </DockPanel>
             </Border>
             <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Classes="bo_new_doc_options">
                         <CheckBox x:Name="DraftBox" Classes="bo_new_doc_draft" Content="Guardar como rascunho" IsCheckedChanged="OnDraftChanged" />
                         <CheckBox x:Name="TransportBox" Classes="bo_new_doc_draft" Content="Dados de transporte" IsVisible="False" IsCheckedChanged="OnTransportChanged" />
-                        <Button x:Name="TransportButton" Classes="bo_line_icon bo_transport_icon" IsVisible="False" Click="OnOpenTransportClick" ToolTip.Tip="Dados de transporte">
-                            <Image Classes="bo_line_icon_image bo_transport_icon" Source="avares://LogicPOS.App/Assets/Images/Documents/menu_listagem_de_veiculos.png" />
+                        <Button x:Name="TransportButton" Classes="bo_line_icon bo_transport_icon" IsVisible="False" Click="OnOpenTransportClick" ToolTip.Tip="Editar dados de transporte">
+                            <Image Classes="bo_line_icon_image bo_transport_icon"
+                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/dados_transporte_b.png" />
                         </Button>
                     </StackPanel>
-                <StackPanel Classes="login_alert_action_buttons">
-                    <Button Classes="login_alert_action bo_new_doc_preview" Click="OnPreviewClick">
+                <StackPanel x:Name="DocumentActions" Classes="login_alert_action_buttons">
+                    <Button Classes="login_alert_action action_secondary" Click="OnPreviewClick">
                         <StackPanel Classes="login_alert_action_content">
-                            <Image Classes="login_alert_action_icon"
-                                   Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_preview.png" />
+                            <svg:Svg Classes="login_alert_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_ver_w.svg" />
                             <TextBlock Classes="login_alert_action_text" Text="Pré-visualizar" />
                         </StackPanel>
                     </Button>
@@ -37,7 +53,7 @@
                             <TextBlock x:Name="IssueLabel" Classes="login_alert_action_text" Text="Emitir A4" />
                         </StackPanel>
                     </Button>
-                    <Button Classes="login_alert_action" Click="OnCancelClick">
+                    <Button Classes="login_alert_action action_secondary" Click="OnCancelClick">
                         <StackPanel Classes="login_alert_action_content">
                             <Image Classes="login_alert_action_icon"
                                    Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -48,33 +64,56 @@
                 </DockPanel>
             </Border>
             <DockPanel Classes="bo_new_doc_body">
-                <Grid Classes="bo_new_doc_fields" DockPanel.Dock="Top" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                <ScrollViewer x:Name="HeaderScroll"
+                              Classes="bo_new_doc_header_scroll"
+                              DockPanel.Dock="Top"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                <Grid x:Name="HeaderFields" Classes="bo_new_doc_fields" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto">
                     <StackPanel>
-                        <TextBlock Classes="bo_new_doc_caption" Text="Tipo documento" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_tipos_documentos_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Tipo de documento" />
+                        </StackPanel>
                         <ComboBox x:Name="TypeBox" Classes="bo_new_doc_combo" SelectionChanged="OnTypeChanged" />
                     </StackPanel>
                     <StackPanel Grid.Column="1">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Série" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_series_documentos_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Série" />
+                        </StackPanel>
                         <Border Classes="bo_new_doc_value_box">
                             <TextBlock x:Name="SeriesLabel" Classes="bo_new_doc_value" />
                         </Border>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Data" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_calendario_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Data" />
+                        </StackPanel>
                         <Border Classes="bo_new_doc_value_box">
                             <TextBlock x:Name="DateLabel" Classes="bo_new_doc_value" />
                         </Border>
                     </StackPanel>
                     <StackPanel Grid.Column="3">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Condições de pagamento" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_condicoes_pagamento_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Condições de pagamento" />
+                        </StackPanel>
                         <ComboBox x:Name="PaymentBox" Classes="bo_new_doc_combo" />
                     </StackPanel>
                     <StackPanel Grid.Row="1">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Moeda" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_outras_tabelas_moedas_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Moeda" />
+                        </StackPanel>
                         <ComboBox x:Name="CurrencyBox" Classes="bo_new_doc_combo" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="1">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Documento de origem" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_origem_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Documento de origem" />
+                        </StackPanel>
                         <DockPanel Classes="bo_touch_row">
                             <Button x:Name="OriginClearButton"
                                     Classes="bo_lookup_clear"
@@ -85,12 +124,16 @@
                                     ToolTip.Tip="Limpar" />
                             <AutoCompleteBox x:Name="OriginBox"
                                             Classes="bo_new_doc_search"
+                                            PlaceholderText="Nº, cliente ou NIF..."
                                             SelectionChanged="OnOriginChanged"
                                             TextChanged="OnOriginTextChanged" />
                         </DockPanel>
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Copiar outro documento" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_copiar_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Copiar outro documento" />
+                        </StackPanel>
                         <DockPanel Classes="bo_touch_row">
                             <Button x:Name="CopyClearButton"
                                     Classes="bo_lookup_clear"
@@ -101,130 +144,228 @@
                                     ToolTip.Tip="Limpar" />
                             <AutoCompleteBox x:Name="CopyBox"
                                             Classes="bo_new_doc_search"
+                                            PlaceholderText="Nº, cliente ou NIF..."
                                             SelectionChanged="OnCopyChanged"
                                             TextChanged="OnCopyTextChanged" />
                         </DockPanel>
                     </StackPanel>
-                    <Grid Grid.Row="2" Grid.ColumnSpan="4" ColumnDefinitions="*,160,Auto">
-                        <StackPanel>
-                            <TextBlock Classes="bo_new_doc_caption" Text="Cliente" />
-                            <TextBox x:Name="CustomerName"
-                                     Classes="bo_line_editor_input"
-                                     PlaceholderText="nome, NIF ou cartão"
-                                     KeyDown="OnCustomerSearchKey"
-                                     TextChanged="OnCustomerEdited" />
-                            <Popup x:Name="CustomerSuggest"
-                                   Placement="Bottom"
-                                   IsLightDismissEnabled="True">
-                                <Border Classes="bo_new_doc_suggest" MinWidth="360">
-                                    <ScrollViewer MaxHeight="220">
-                                        <StackPanel x:Name="CustomerSuggestList" />
-                                    </ScrollViewer>
-                                </Border>
-                            </Popup>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1">
-                            <TextBlock Classes="bo_new_doc_caption" Text="NIF" />
-                            <TextBox x:Name="CustomerFiscal"
-                                     Classes="bo_line_editor_input bo_numeric"
-                                     KeyDown="OnCustomerSearchKey"
-                                     TextChanged="OnCustomerEdited" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Classes="bo_new_doc_customer_actions">
-                            <Button Classes="bo_line_icon" Click="OnCustomerSearchClick" ToolTip.Tip="Procurar">
-                                <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg" />
-                            </Button>
-                            <Button Classes="bo_line_icon" Click="OnNewCustomerClick" ToolTip.Tip="Novo">
-                                <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_b.svg" />
-                            </Button>
-                            <Button x:Name="CustomerEditButton" Classes="bo_line_icon" IsVisible="False" Click="OnEditCustomerClick" ToolTip.Tip="Editar">
-                                <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
-                            </Button>
-                            <Button Classes="bo_line_icon" Click="OnClearCustomerClick" ToolTip.Tip="Limpar">
-                                <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_limpar_b.svg" />
-                            </Button>
-                        </StackPanel>
-                    </Grid>
+                    <Border Grid.Row="2" Grid.ColumnSpan="4" Classes="bo_new_doc_customer_card">
+                        <Grid ColumnDefinitions="*,180,Auto">
+                            <StackPanel>
+                                <StackPanel Classes="bo_new_doc_label">
+                                    <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_clientes_b.svg" />
+                                    <TextBlock Classes="bo_new_doc_caption" Text="Cliente" />
+                                </StackPanel>
+                                <TextBox x:Name="CustomerName"
+                                         Classes="bo_line_editor_input"
+                                         PlaceholderText="Consumidor Final"
+                                         KeyDown="OnCustomerSearchKey"
+                                         TextChanged="OnCustomerEdited" />
+                                <Popup x:Name="CustomerSuggest"
+                                       Placement="Bottom"
+                                       IsLightDismissEnabled="True">
+                                    <Border Classes="bo_new_doc_suggest" MinWidth="360">
+                                        <ScrollViewer MaxHeight="220">
+                                            <StackPanel x:Name="CustomerSuggestList" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <StackPanel Classes="bo_new_doc_label">
+                                    <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_b.svg" />
+                                    <TextBlock Classes="bo_new_doc_caption" Text="NIF" />
+                                </StackPanel>
+                                <TextBox x:Name="CustomerFiscal"
+                                         Classes="bo_line_editor_input bo_numeric"
+                                         KeyDown="OnCustomerSearchKey"
+                                         TextChanged="OnCustomerEdited" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Classes="bo_new_doc_customer_actions">
+                                <Button Classes="bo_line_icon" Click="OnCustomerSearchClick" ToolTip.Tip="Procurar">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg" />
+                                </Button>
+                                <Button Classes="bo_line_icon" Click="OnNewCustomerClick" ToolTip.Tip="Novo">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_b.svg" />
+                                </Button>
+                                <Button x:Name="CustomerEditButton" Classes="bo_line_icon" IsVisible="False" Click="OnEditCustomerClick" ToolTip.Tip="Editar">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
+                                </Button>
+                                <Button Classes="bo_line_icon" Click="OnClearCustomerClick" ToolTip.Tip="Limpar">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_limpar_b.svg" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
                     <StackPanel Grid.Row="3" Grid.ColumnSpan="4">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
-                        <TextBox x:Name="NotesBox" Classes="bo_new_doc_notes" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
+                        </StackPanel>
+                        <TextBox x:Name="NotesBox"
+                                 Classes="bo_new_doc_notes"
+                                 PlaceholderText="Introduza notas sobre o documento..." />
                     </StackPanel>
                 </Grid>
-                <TextBlock x:Name="ErrorLabel" Classes="bo_new_doc_error" DockPanel.Dock="Bottom" />
-                <StackPanel DockPanel.Dock="Bottom">
-                    <TextBlock Classes="bo_new_doc_ship_title" Text="Artigos" />
-                    <DockPanel Classes="bo_new_doc_search">
-                        <StackPanel Classes="bo_new_doc_article_tools" DockPanel.Dock="Right">
-                            <Button Classes="bo_new_doc_tool" Click="OnNewArticleClick" ToolTip.Tip="Novo artigo">Novo</Button>
-                            <Button x:Name="SerialButton" Classes="bo_new_doc_tool" IsVisible="False" Click="OnSerialClick" ToolTip.Tip="Artigo único">Série</Button>
-                            <Button Classes="bo_line_icon" Click="OnOpenArticlePad" ToolTip.Tip="Escolher">
-                                <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_selecionar_b.svg" />
-                            </Button>
+                </ScrollViewer>
+                <TextBlock x:Name="ErrorLabel" Classes="bo_new_doc_error" DockPanel.Dock="Bottom" IsVisible="False" />
+                <Border Classes="bo_new_doc_articles">
+                    <DockPanel>
+                        <Border Classes="bo_new_doc_articles_header" DockPanel.Dock="Top">
+                            <StackPanel Classes="bo_new_doc_articles_title_row">
+                                <svg:Svg Classes="bo_new_doc_articles_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos.svg" />
+                                <TextBlock Classes="bo_new_doc_ship_title" Text="Artigos" />
+                            </StackPanel>
+                        </Border>
+                        <StackPanel DockPanel.Dock="Bottom" Classes="bo_new_doc_articles_footer">
+                            <DockPanel Classes="bo_new_doc_search">
+                                <StackPanel Classes="bo_new_doc_article_tools" DockPanel.Dock="Right">
+                                    <ContentControl x:Name="SearchFamilyFilter" MaxWidth="220" VerticalAlignment="Center" />
+                                    <Button Classes="bo_new_doc_tool" Click="OnNewArticleClick" ToolTip.Tip="Novo artigo">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <svg:Svg Classes="bo_line_icon_image"
+                                                     Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_b.svg" />
+                                            <TextBlock Text="Novo" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="SerialButton" Classes="bo_new_doc_tool" IsVisible="False" Click="OnSerialClick" ToolTip.Tip="Artigo único">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <svg:Svg Classes="bo_line_icon_image"
+                                                     Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos_b.svg" />
+                                            <TextBlock Text="Série" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Classes="bo_line_icon" Click="OnOpenArticlePad" ToolTip.Tip="Escolher">
+                                        <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_ver_b.svg" />
+                                    </Button>
+                                    <Border Classes="bo_new_doc_total_box">
+                                        <StackPanel Classes="bo_new_doc_totals">
+                                            <DockPanel Classes="bo_new_doc_totals_row">
+                                                <TextBlock Classes="bo_new_doc_totals_caption" Text="Total líquido" />
+                                                <TextBlock x:Name="TotalNetLabel"
+                                                           Classes="bo_new_doc_totals_value"
+                                                           DockPanel.Dock="Right"
+                                                           Text="0,00 €" />
+                                            </DockPanel>
+                                            <DockPanel Classes="bo_new_doc_totals_row">
+                                                <TextBlock Classes="bo_new_doc_totals_caption" Text="Total impostos" />
+                                                <TextBlock x:Name="TotalTaxLabel"
+                                                           Classes="bo_new_doc_totals_value"
+                                                           DockPanel.Dock="Right"
+                                                           Text="0,00 €" />
+                                            </DockPanel>
+                                            <DockPanel Classes="bo_new_doc_totals_row bo_new_doc_totals_row_grand">
+                                                <TextBlock Classes="bo_new_doc_totals_caption" Text="Total" />
+                                                <TextBlock x:Name="TotalLabel"
+                                                           Classes="bo_new_doc_total"
+                                                           DockPanel.Dock="Right"
+                                                           Text="0,00 €" />
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                                <Border Classes="bo_new_doc_search_field">
+                                    <DockPanel>
+                                        <Button x:Name="ArticleSearchClear"
+                                                Classes="bo_listing_search_clear"
+                                                DockPanel.Dock="Right"
+                                                Click="OnArticleSearchClearClick"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar">
+                                            <TextBlock Classes="bo_listing_search_clear_mark" Text="&#x00D7;" />
+                                        </Button>
+                                        <TextBox x:Name="ArticleSearch"
+                                                 Classes="bo_new_doc_search_box"
+                                                 PlaceholderText="Referência, descrição, família ou nº de série..."
+                                                 TextChanged="OnSearchChanged"
+                                                 KeyDown="OnSearchKeyDown" />
+                                    </DockPanel>
+                                </Border>
+                            </DockPanel>
+                            <Border x:Name="ArticleSuggest" Classes="bo_new_doc_suggest" IsVisible="False">
+                                <ScrollViewer>
+                                    <StackPanel x:Name="ArticleSuggestList" />
+                                </ScrollViewer>
+                            </Border>
                         </StackPanel>
-                        <TextBox x:Name="ArticleSearch"
-                                 Classes="bo_new_doc_search_box"
-                                 PlaceholderText="referência, descrição ou família"
-                                 TextChanged="OnSearchChanged"
-                                 KeyDown="OnSearchKeyDown" />
+                        <Panel>
+                            <DataGrid x:Name="LinesGrid"
+                                      x:CompileBindings="False"
+                                      Classes="bo_doc_grid bo_line_grid"
+                                      AutoGenerateColumns="False"
+                                      IsReadOnly="True"
+                                      CanUserResizeColumns="True"
+                                      HeadersVisibility="Column"
+                                      GridLinesVisibility="Horizontal"
+                                      DoubleTapped="OnLineOpen"
+                                      LoadingRow="OnLineLoading">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Ref." Binding="{Binding Code}" Width="80" MinWidth="70" />
+                                    <DataGridTemplateColumn Header="" Width="52" MinWidth="52" MaxWidth="52" CanUserResize="False" CanUserSort="False" />
+                                    <DataGridTextColumn Header="Descrição" Binding="{Binding Designation}" Width="*" MinWidth="140" />
+                                    <DataGridTextColumn Header="Nº série" Binding="{Binding SerialText}" Width="140" MinWidth="110" />
+                                    <DataGridTextColumn Header="Qtd." Binding="{Binding QuantityText}" Width="80" MinWidth="70" />
+                                    <DataGridTextColumn Header="Preço uni." Binding="{Binding PriceText}" Width="110" MinWidth="100" />
+                                    <DataGridTextColumn Header="Preço s/ IVA" Binding="{Binding NetPriceText}" Width="120" MinWidth="110" />
+                                    <DataGridTextColumn Header="Desc. %" Binding="{Binding DiscountText}" Width="90" MinWidth="80" />
+                                    <DataGridTextColumn Header="Total s/ desconto" Binding="{Binding TotalWithoutDiscountText}" Width="140" MinWidth="130" />
+                                    <DataGridTextColumn Header="Total" Binding="{Binding TotalText}" Width="110" MinWidth="90" />
+                                    <DataGridTemplateColumn Header="" Width="88">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Classes="bo_line_icons">
+                                                    <Button Classes="bo_line_icon" Click="OnEditRowClick" ToolTip.Tip="Editar">
+                                                        <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
+                                                    </Button>
+                                                    <Button Classes="bo_line_icon" Click="OnRemoveRowClick" ToolTip.Tip="Eliminar">
+                                                        <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_eliminar_b.svg" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <StackPanel x:Name="LinesEmpty" Classes="bo_new_doc_empty">
+                                <svg:Svg Classes="bo_new_doc_empty_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos.svg" />
+                                <TextBlock Classes="bo_new_doc_empty_title" Text="Ainda não há artigos" />
+                                <TextBlock Classes="bo_new_doc_empty_text"
+                                           Text="Adicione artigos ao documento usando o campo abaixo" />
+                            </StackPanel>
+                        </Panel>
                     </DockPanel>
-                    <Border x:Name="ArticleSuggest" Classes="bo_new_doc_suggest" IsVisible="False">
-                        <ScrollViewer>
-                            <StackPanel x:Name="ArticleSuggestList" />
-                        </ScrollViewer>
-                    </Border>
-                </StackPanel>
-                <TextBlock x:Name="TotalLabel" Classes="bo_new_doc_total" DockPanel.Dock="Bottom" Text="Total: 0,00 €" />
-                <DataGrid x:Name="LinesGrid"
-                          x:CompileBindings="False"
-                          Classes="bo_doc_grid bo_line_grid"
-                          AutoGenerateColumns="False"
-                          IsReadOnly="True"
-                          CanUserResizeColumns="True"
-                          HeadersVisibility="Column"
-                          GridLinesVisibility="Horizontal"
-                          DoubleTapped="OnLineOpen"
-                          LoadingRow="OnLineLoading">
-                    <DataGrid.Columns>
-                            <DataGridTextColumn Header="Ref." Binding="{Binding Code}" Width="80" MinWidth="70" />
-                            <DataGridTextColumn Header="Descrição" Binding="{Binding Designation}" Width="*" MinWidth="140" />
-                            <DataGridTextColumn Header="Nº série" Binding="{Binding SerialText}" Width="140" MinWidth="110" />
-                            <DataGridTextColumn Header="Qtd." Binding="{Binding QuantityText}" Width="80" MinWidth="70" />
-                            <DataGridTextColumn Header="Preço uni." Binding="{Binding PriceText}" Width="110" MinWidth="100" />
-                            <DataGridTextColumn Header="Preço s/ IVA" Binding="{Binding NetPriceText}" Width="120" MinWidth="110" />
-                            <DataGridTextColumn Header="Desc. %" Binding="{Binding DiscountText}" Width="90" MinWidth="80" />
-                            <DataGridTextColumn Header="Total s/ desconto" Binding="{Binding TotalWithoutDiscountText}" Width="140" MinWidth="130" />
-                            <DataGridTextColumn Header="Total" Binding="{Binding TotalText}" Width="110" MinWidth="90" />
-                        <DataGridTemplateColumn Header="" Width="88">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <StackPanel Classes="bo_line_icons">
-                                        <Button Classes="bo_line_icon" Click="OnEditRowClick" ToolTip.Tip="Editar">
-                                            <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
-                                        </Button>
-                                        <Button Classes="bo_line_icon" Click="OnRemoveRowClick" ToolTip.Tip="Eliminar">
-                                            <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_eliminar_b.svg" />
-                                        </Button>
-                                    </StackPanel>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
+                </Border>
             </DockPanel>
         </DockPanel>
     </Border>
+    <!-- Pegas de redimensionamento (bordas + cantos). -->
+    <Border Classes="bo_resize_edge bo_resize_n" Tag="N" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_edge bo_resize_s" Tag="S" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_edge bo_resize_e" Tag="E" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_edge bo_resize_w" Tag="W" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_corner bo_resize_nw" Tag="NW" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_corner bo_resize_ne" Tag="NE" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_corner bo_resize_sw" Tag="SW" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    <Border Classes="bo_resize_corner bo_resize_se" Tag="SE" PointerPressed="OnDocumentResizePointerPressed" PointerMoved="OnDocumentResizePointerMoved" PointerReleased="OnDocumentResizePointerReleased" PointerCaptureLost="OnDocumentResizePointerCaptureLost" />
+    </Panel>
     <Border x:Name="LineEditor" Classes="bo_line_editor">
-        <Border Classes="login_alert_frame bo_line_editor_frame">
-            <DockPanel>
+        <Border x:Name="LineEditorFrame" Classes="login_alert_frame bo_line_editor_frame">
+            <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                    <StackPanel Classes="login_alert_title_row">
-                        <Image Classes="login_alert_title_icon"
-                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
-                        <TextBlock Classes="login_alert_title" Text="Editar artigo" />
-                    </StackPanel>
+                    <DockPanel>
+                        <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnLineCancel" ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                        </Button>
+                        <StackPanel Classes="login_alert_title_row">
+                            <svg:Svg Classes="login_alert_title_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_w.svg" />
+                            <TextBlock Classes="login_alert_title" Text="Editar artigo" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                    <StackPanel Classes="login_alert_action_buttons">
+                    <StackPanel x:Name="LineEditorActions" Classes="login_alert_action_buttons">
                         <Button Classes="login_alert_action" Click="OnLineOk">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
@@ -232,96 +373,151 @@
                                 <TextBlock Classes="login_alert_action_text" Text="Ok" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnLineCancel">
+                        <Button Classes="login_alert_action action_secondary" Click="OnLineCancel">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
                                 <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnLineRemove">
+                        <Button Classes="login_alert_action action_secondary" Click="OnLineRemove">
                             <StackPanel Classes="login_alert_action_content">
-                                <Image Classes="login_alert_action_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                <svg:Svg Classes="login_alert_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_eliminar_w.svg" />
                                 <TextBlock Classes="login_alert_action_text" Text="Remover" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnLineClear">
+                        <Button Classes="login_alert_action action_secondary" Click="OnLineClear">
                             <StackPanel Classes="login_alert_action_content">
-                                <Image Classes="login_alert_action_icon"
-                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                <svg:Svg Classes="login_alert_action_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_limpar_w.svg" />
                                 <TextBlock Classes="login_alert_action_text" Text="Limpar" />
                             </StackPanel>
                         </Button>
                     </StackPanel>
                 </Border>
-                <Grid Classes="bo_line_editor_fields" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                <ScrollViewer Classes="bo_new_doc_transport" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <Grid x:Name="LineEditorFields" Classes="bo_line_editor_fields" ColumnDefinitions="*,*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                     <StackPanel>
-                        <TextBlock Classes="bo_new_doc_caption" Text="Código" />
-                        <TextBox x:Name="EditCode" Classes="bo_line_editor_input" IsReadOnly="True" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_tipos_artigo_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Código" />
+                        </StackPanel>
+                        <DockPanel>
+                            <Border x:Name="EditArticleImageFrame"
+                                    Classes="bo_listing_thumb_frame bo_line_editor_thumb"
+                                    DockPanel.Dock="Left"
+                                    Width="48"
+                                    Height="48"
+                                    Margin="0,0,8,0">
+                                <Image x:Name="EditArticleImage"
+                                       Classes="bo_listing_thumb"
+                                       Width="44"
+                                       Height="44"
+                                       Stretch="Uniform" />
+                            </Border>
+                            <TextBox x:Name="EditCode" Classes="bo_line_editor_input" IsReadOnly="True" />
+                        </DockPanel>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Artigo" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Artigo" />
+                        </StackPanel>
                         <TextBox x:Name="EditDesignation" Classes="bo_line_editor_input" />
                     </StackPanel>
                     <StackPanel Grid.Column="3">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Número de série" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Número de série" />
+                        </StackPanel>
                         <TextBox x:Name="EditSerial" Classes="bo_line_editor_input" TextChanged="OnEditSerialChanged" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Família" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_familas_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Família / Sub-família" />
+                        </StackPanel>
                         <TextBox x:Name="EditFamily" Classes="bo_line_editor_input" IsReadOnly="True" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Preço" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_tipos_preco_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Preço" />
+                        </StackPanel>
                         <TextBox x:Name="EditPrice" Classes="bo_line_editor_input bo_numeric" TextChanged="OnEditValuesChanged" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Grid.Column="3">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Quantidade" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_gestao_stocks_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Quantidade" />
+                        </StackPanel>
                         <TextBox x:Name="EditQuantity" Classes="bo_line_editor_input bo_numeric" TextChanged="OnEditValuesChanged" />
                     </StackPanel>
                     <StackPanel Grid.Row="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Desconto" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_clientes_grupo_desconto_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Desconto" />
+                        </StackPanel>
                         <TextBox x:Name="EditDiscount" Classes="bo_line_editor_input bo_numeric" TextChanged="OnEditValuesChanged" />
                     </StackPanel>
                     <StackPanel Grid.Row="2" Grid.Column="1">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Total" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_tipos_preco_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Total" />
+                        </StackPanel>
                         <Border Classes="bo_new_doc_value_box">
                             <TextBlock x:Name="EditTotal" Classes="bo_new_doc_value" />
                         </Border>
                     </StackPanel>
                     <StackPanel Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Total c/ IVA" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_taxas_iva_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Total c/ IVA" />
+                        </StackPanel>
                         <Border Classes="bo_new_doc_value_box">
                             <TextBlock x:Name="EditTotalVat" Classes="bo_new_doc_value" />
                         </Border>
                     </StackPanel>
                     <StackPanel Grid.Row="3" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Taxa (%)" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_taxas_iva_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Taxa (%)" />
+                        </StackPanel>
                         <ComboBox x:Name="EditVat" Classes="bo_new_doc_combo" SelectionChanged="OnEditVatChanged" />
                     </StackPanel>
                     <StackPanel x:Name="EditExemptionPanel" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Motivo de isenção de IVA" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_movimentos_isencao_iva_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Motivo de isenção de IVA" />
+                        </StackPanel>
                         <ComboBox x:Name="EditExemption" Classes="bo_new_doc_combo" />
                     </StackPanel>
                     <StackPanel Grid.Row="4" Grid.ColumnSpan="4">
-                        <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
+                        <StackPanel Classes="bo_new_doc_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_b.svg" />
+                            <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
+                        </StackPanel>
                         <TextBox x:Name="EditNotes" Classes="bo_line_editor_notes" />
                     </StackPanel>
-                    <TextBlock x:Name="EditError" Grid.Row="5" Grid.ColumnSpan="4" Classes="bo_new_doc_error" />
+                    <TextBlock x:Name="EditError" Grid.Row="5" Grid.ColumnSpan="4" Classes="bo_new_doc_error" IsVisible="False" />
                 </Grid>
+                </ScrollViewer>
             </DockPanel>
         </Border>
     </Border>
     <Panel x:Name="CustomerEditor" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="820" MaxHeight="640">
-            <DockPanel>
+        <Border x:Name="CustomerEditorFrame" Classes="login_alert_frame">
+            <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                    <StackPanel Classes="login_alert_title_row">
-                        <Image Classes="login_alert_title_icon"
-                               Source="avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_pos_clients.png" />
-                        <TextBlock x:Name="CustomerEditorTitle" Classes="login_alert_title" Text="Novo cliente" />
-                    </StackPanel>
+                    <DockPanel>
+                        <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnCustomerEditorCancel" ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                        </Button>
+                        <StackPanel Classes="login_alert_title_row">
+                            <Image x:Name="CustomerEditorTitleIcon" Classes="login_alert_title_icon"
+                                   Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_new.png" />
+                            <TextBlock x:Name="CustomerEditorTitle" Classes="login_alert_title" Text="Novo cliente" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
                     <StackPanel Classes="login_alert_action_buttons">
@@ -332,7 +528,7 @@
                                 <TextBlock Classes="login_alert_action_text" Text="Ok" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnCustomerEditorCancel">
+                        <Button Classes="login_alert_action action_secondary" Click="OnCustomerEditorCancel">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -341,71 +537,124 @@
                         </Button>
                     </StackPanel>
                 </Border>
-                <ScrollViewer>
+                <ScrollViewer Classes="bo_new_doc_transport">
                     <Grid Classes="bo_new_doc_fields bo_new_doc_editor" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                         <StackPanel Grid.ColumnSpan="3">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Cliente" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.Name}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Cliente" />
+                            </StackPanel>
                             <TextBox x:Name="EditorName" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="1">
-                            <TextBlock Classes="bo_new_doc_caption" Text="NIF" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.FiscalNumber}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="NIF" />
+                            </StackPanel>
                             <DockPanel Classes="bo_touch_row">
                                 <Button x:Name="EditorVies"
-                                        Classes="bo_doc_page_button"
-                                        Content="VIES"
+                                        Classes="bo_line_icon"
                                         DockPanel.Dock="Right"
-                                        Click="OnCustomerViesClick" />
+                                        Click="OnCustomerViesClick"
+                                        ToolTip.Tip="Consultar VIES">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg" />
+                                </Button>
                                 <TextBox x:Name="EditorFiscal"
-                                         Classes="bo_line_editor_input bo_numeric"
-                                         LostFocus="OnCustomerFiscalLostFocus" />
+                                         Classes="bo_line_editor_input bo_numeric" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="1">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Número do Cartão de Cliente" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.CardNumber}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Número do Cartão de Cliente" />
+                            </StackPanel>
                             <TextBox x:Name="EditorCard" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="1" Grid.Column="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Desconto" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.Discount}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Desconto" />
+                            </StackPanel>
                             <TextBox x:Name="EditorDiscount" Classes="bo_line_editor_input bo_numeric" Text="0,00" />
                         </StackPanel>
                         <StackPanel Grid.Row="2" Grid.ColumnSpan="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.Address}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            </StackPanel>
                             <TextBox x:Name="EditorAddress" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="2" Grid.Column="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Localidade" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.Locality}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Localidade" />
+                            </StackPanel>
                             <TextBox x:Name="EditorLocality" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="3">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Código-postal" />
-                            <TextBox x:Name="EditorZip" Classes="bo_line_editor_input bo_numeric" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.ZipCode}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Código-Postal" />
+                            </StackPanel>
+                            <DockPanel Classes="bo_touch_row">
+                                <Button Classes="bo_line_icon"
+                                        DockPanel.Dock="Right"
+                                        Click="OnCustomerPostalClick"
+                                        ToolTip.Tip="Procurar código-postal">
+                                    <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg" />
+                                </Button>
+                                <TextBox x:Name="EditorZip"
+                                         Classes="bo_line_editor_input bo_numeric"
+                                         LostFocus="OnCustomerPostalLostFocus" />
+                            </DockPanel>
                         </StackPanel>
                         <StackPanel Grid.Row="3" Grid.Column="1">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.City}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                            </StackPanel>
                             <TextBox x:Name="EditorCity" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="3" Grid.Column="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.Country}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                            </StackPanel>
                             <ComboBox x:Name="EditorCountry" Classes="bo_new_doc_combo" />
                         </StackPanel>
                         <StackPanel Grid.Row="4">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Telefone" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.Phone}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Telefone" />
+                            </StackPanel>
                             <TextBox x:Name="EditorPhone" Classes="bo_line_editor_input bo_numeric" />
                         </StackPanel>
                         <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Email" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon" Source="{x:Static views:CustomerFieldIcons.Email}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Email" />
+                            </StackPanel>
                             <TextBox x:Name="EditorEmail" Classes="bo_line_editor_input" />
                         </StackPanel>
                         <StackPanel Grid.Row="5">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Tipo de cliente" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.CustomerType}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Tipo de cliente" />
+                            </StackPanel>
                             <ComboBox x:Name="EditorType" Classes="bo_new_doc_combo" />
                         </StackPanel>
                         <StackPanel Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Tipo de preço" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.PriceType}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Tipo de preço" />
+                            </StackPanel>
                             <ComboBox x:Name="EditorPrice" Classes="bo_new_doc_combo" />
                         </StackPanel>
                         <StackPanel Grid.Row="6" Grid.ColumnSpan="3">
-                            <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <svg:Svg Classes="bo_new_doc_label_icon" Path="{x:Static views:CustomerFieldIcons.Notes}" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Notas" />
+                            </StackPanel>
                             <TextBox x:Name="EditorNotes" Classes="bo_line_editor_notes" />
                         </StackPanel>
                         <TextBlock x:Name="EditorError" Grid.Row="7" Grid.ColumnSpan="3" Classes="bo_new_doc_error" />
@@ -415,8 +664,8 @@
         </Border>
     </Panel>
     <Panel x:Name="ArticlePad" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="980" Height="680">
-            <DockPanel>
+        <Border x:Name="ArticlePadFrame" Classes="login_alert_frame">
+            <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                     <StackPanel Classes="login_alert_title_row">
                         <Image Classes="login_alert_title_icon"
@@ -425,15 +674,22 @@
                     </StackPanel>
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                    <Button Classes="login_alert_action" Click="OnArticlePadClose">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <TextBox x:Name="PadSearch" Classes="bo_entity_input" MaxWidth="420"
+                                 HorizontalAlignment="Left" Width="360" VerticalAlignment="Center"
+                                 PlaceholderText="Pesquisar por código ou designação"
+                                 TextChanged="OnPadSearchChanged"/>
+                    <Button Grid.Column="1" Classes="login_alert_action action_secondary" Click="OnArticlePadClose">
                         <StackPanel Classes="login_alert_action_content">
                             <Image Classes="login_alert_action_icon"
                                    Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
                             <TextBlock Classes="login_alert_action_text" Text="Fechar" />
                         </StackPanel>
                     </Button>
+                    </Grid>
                 </Border>
                 <DockPanel Classes="bo_new_doc_pad">
+                    <ContentControl x:Name="PadClassification" DockPanel.Dock="Top" HorizontalAlignment="Left" MinWidth="220" />
                     <ScrollViewer x:Name="PadFamilyScroll" Classes="bo_new_doc_pad_scroll" DockPanel.Dock="Top">
                         <StackPanel x:Name="PadFamilies" Classes="bo_new_doc_pad_row" />
                     </ScrollViewer>
@@ -448,13 +704,13 @@
         </Border>
     </Panel>
     <Panel x:Name="CustomerOverlay" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="480" MaxHeight="420">
-            <DockPanel>
+        <Border x:Name="CustomerListFrame" Classes="login_alert_frame">
+            <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                     <TextBlock Classes="login_alert_title" Text="Clientes" />
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                    <Button Classes="login_alert_action" Click="OnCustomerListCloseClick">
+                    <Button Classes="login_alert_action action_secondary" Click="OnCustomerListCloseClick">
                         <StackPanel Classes="login_alert_action_content">
                             <Image Classes="login_alert_action_icon"
                                    Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -469,12 +725,12 @@
         </Border>
     </Panel>
     <Panel x:Name="TransportOverlay" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="980" MaxHeight="420">
-            <DockPanel>
+        <Border x:Name="TransportFrame" Classes="login_alert_frame">
+            <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                     <StackPanel Classes="login_alert_title_row">
                         <Image Classes="login_alert_title_icon"
-                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_window_documents.png" />
+                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/dados_transporte_b.png" />
                         <TextBlock Classes="login_alert_title" Text="Dados de transporte" />
                     </StackPanel>
                 </Border>
@@ -482,100 +738,196 @@
                     <Button Classes="login_alert_action" Click="OnCloseTransportClick">
                         <StackPanel Classes="login_alert_action_content">
                             <Image Classes="login_alert_action_icon"
-                                   Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/fechar_b.png" />
                             <TextBlock Classes="login_alert_action_text" Text="Fechar" />
                         </StackPanel>
                     </Button>
                 </Border>
                 <ScrollViewer Classes="bo_new_doc_transport">
                     <StackPanel>
-                    <Grid ColumnDefinitions="*,16,*" Classes="bo_new_doc_editor">
+                    <Grid ColumnDefinitions="*,Auto,*" Classes="bo_new_doc_editor">
+                        <Panel Grid.Column="1" Classes="bo_new_doc_ship_divider">
+                            <Border Classes="bo_new_doc_ship_sep" />
+                            <Button Classes="bo_new_doc_ship_arrow" Click="OnCopyOriginToDestination"
+                                    ToolTip.Tip="Copiar origem para destino">
+                                <Image Classes="bo_new_doc_ship_arrow_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/copiar_origem_para_destino_b.png" />
+                            </Button>
+                        </Panel>
                         <StackPanel Grid.Column="2" Classes="bo_new_doc_ship">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Classes="bo_new_doc_ship_actions">
-                                    <Button Classes="bo_doc_action" Click="OnUseCustomerAddress">
-                                        <TextBlock Classes="bo_doc_action_text" Text="Cliente" />
+                                    <Button Classes="bo_ship_action" Click="OnUseCustomerAddress">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Image Classes="bo_doc_action_icon"
+                                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/cliente_b.png" />
+                                            <TextBlock Classes="bo_doc_action_text" Text="Cliente" />
+                                        </StackPanel>
                                     </Button>
                                 </StackPanel>
-                                <TextBlock Classes="bo_new_doc_ship_title" Text="Destino" />
+                                <StackPanel Classes="bo_new_doc_label">
+                                    <Image Classes="bo_new_doc_label_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/destino_b.png" />
+                                    <TextBlock Classes="bo_new_doc_ship_title" Text="Destino" />
+                                </StackPanel>
                             </DockPanel>
-                            <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/morada_b.png" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            </StackPanel>
                             <TextBox x:Name="ToAddress" Classes="bo_line_editor_input" />
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Distrito" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/distrito_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Distrito" />
+                                    </StackPanel>
                                     <TextBox x:Name="ToRegion" Classes="bo_line_editor_input" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Código postal" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/codigo_postal_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Código postal" />
+                                    </StackPanel>
                                     <TextBox x:Name="ToPostal" Classes="bo_line_editor_input bo_numeric" />
                                 </StackPanel>
                             </Grid>
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/cidade_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                                    </StackPanel>
                                     <TextBox x:Name="ToCity" Classes="bo_line_editor_input" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/pais_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                                    </StackPanel>
                                     <TextBox x:Name="ToCountry" Classes="bo_line_editor_input" />
                                 </StackPanel>
                             </Grid>
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Data de entrega" />
-                                    <CalendarDatePicker x:Name="ToDate" Classes="bo_new_doc_date" SelectedDateChanged="OnTransportDateChanged" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/data_de_entrega_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Data de entrega" />
+                                    </StackPanel>
+                                    <DockPanel Classes="bo_touch_row">
+                                        <Button Classes="bo_line_icon" DockPanel.Dock="Right" Click="OnOpenToDate" ToolTip.Tip="Calendário">
+                                            <Image Classes="bo_line_icon_image"
+                                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/data_de_entrega_b.png" />
+                                        </Button>
+                                        <CalendarDatePicker x:Name="ToDate" Classes="bo_new_doc_date" SelectedDateChanged="OnTransportDateChanged" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Hora" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/hora_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Hora" />
+                                    </StackPanel>
                                     <TimePicker x:Name="ToTime" Classes="bo_new_doc_time" ClockIdentifier="24HourClock" SelectedTimeChanged="OnTransportTimeChanged" />
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
-                        <StackPanel Classes="bo_new_doc_ship">
+                        <StackPanel Grid.Column="0" Classes="bo_new_doc_ship">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Right" Classes="bo_new_doc_ship_actions">
-                                    <Button Classes="bo_doc_action" Click="OnCopyDestinationToOrigin">
-                                        <TextBlock Classes="bo_doc_action_text" Text="Igual ao destino" />
+                                    <Button Classes="bo_ship_action" Click="OnCopyDestinationToOrigin">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Image Classes="bo_doc_action_icon"
+                                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/igual_destino_b.png" />
+                                            <TextBlock Classes="bo_doc_action_text" Text="Igual ao destino" />
+                                        </StackPanel>
                                     </Button>
-                                    <Button Classes="bo_doc_action" Click="OnUseCompanyAddress">
-                                        <TextBlock Classes="bo_doc_action_text" Text="Empresa" />
+                                    <Button Classes="bo_ship_action" Click="OnUseCompanyAddress">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <Image Classes="bo_doc_action_icon"
+                                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/empresa_b.png" />
+                                            <TextBlock Classes="bo_doc_action_text" Text="Empresa" />
+                                        </StackPanel>
                                     </Button>
                                 </StackPanel>
-                                <TextBlock Classes="bo_new_doc_ship_title" Text="Origem" />
+                                <StackPanel Classes="bo_new_doc_label">
+                                    <Image Classes="bo_new_doc_label_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/origem_b.png" />
+                                    <TextBlock Classes="bo_new_doc_ship_title" Text="Origem" />
+                                </StackPanel>
                             </DockPanel>
-                            <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            <StackPanel Classes="bo_new_doc_label">
+                                <Image Classes="bo_new_doc_label_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/morada_b.png" />
+                                <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                            </StackPanel>
                             <TextBox x:Name="FromAddress" Classes="bo_line_editor_input" />
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Distrito" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/distrito_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Distrito" />
+                                    </StackPanel>
                                     <TextBox x:Name="FromRegion" Classes="bo_line_editor_input" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Código postal" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/codigo_postal_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Código postal" />
+                                    </StackPanel>
                                     <TextBox x:Name="FromPostal" Classes="bo_line_editor_input bo_numeric" />
                                 </StackPanel>
                             </Grid>
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/cidade_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                                    </StackPanel>
                                     <TextBox x:Name="FromCity" Classes="bo_line_editor_input" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/pais_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="País" />
+                                    </StackPanel>
                                     <TextBox x:Name="FromCountry" Classes="bo_line_editor_input" />
                                 </StackPanel>
                             </Grid>
                             <Grid ColumnDefinitions="*,8,*">
                                 <StackPanel>
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Data de expedição" />
-                                    <CalendarDatePicker x:Name="FromDate" Classes="bo_new_doc_date" SelectedDateChanged="OnTransportDateChanged" />
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/data_de_expedicao_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Data de expedição" />
+                                    </StackPanel>
+                                    <DockPanel Classes="bo_touch_row">
+                                        <Button Classes="bo_line_icon" DockPanel.Dock="Right" Click="OnOpenFromDate" ToolTip.Tip="Calendário">
+                                            <Image Classes="bo_line_icon_image"
+                                                   Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/data_de_expedicao_b.png" />
+                                        </Button>
+                                        <CalendarDatePicker x:Name="FromDate" Classes="bo_new_doc_date" SelectedDateChanged="OnTransportDateChanged" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
-                                    <TextBlock Classes="bo_new_doc_caption" Text="Hora" />
-                                <TimePicker x:Name="FromTime" Classes="bo_new_doc_time" ClockIdentifier="24HourClock" SelectedTimeChanged="OnTransportTimeChanged" />
-                            </StackPanel>
-                        </Grid>
+                                    <StackPanel Classes="bo_new_doc_label">
+                                        <Image Classes="bo_new_doc_label_icon"
+                                               Source="avares://LogicPOS.App/Assets/Images/Documents/Transport/hora_b.png" />
+                                        <TextBlock Classes="bo_new_doc_caption" Text="Hora" />
+                                    </StackPanel>
+                                    <TimePicker x:Name="FromTime" Classes="bo_new_doc_time" ClockIdentifier="24HourClock" SelectedTimeChanged="OnTransportTimeChanged" />
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
                     </Grid>
                     <TextBlock x:Name="TransportDateError" Classes="bo_new_doc_error" IsVisible="False" />
@@ -585,31 +937,45 @@
         </Border>
     </Panel>
     <Panel x:Name="NewArticleOverlay" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="520" Height="520">
+        <Border x:Name="NewArticleFrame" Classes="login_alert_frame">
             <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                    <TextBlock Classes="login_alert_title" Text="Novo artigo" />
+                    <DockPanel>
+                        <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnNewArticleCloseClick" ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                        </Button>
+                        <StackPanel Classes="login_alert_title_row">
+                            <svg:Svg Classes="login_alert_title_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_w.svg" />
+                            <TextBlock Classes="login_alert_title" Text="Novo artigo" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
                     <StackPanel Classes="login_alert_action_buttons">
                         <Button Classes="login_alert_action" Click="OnNewArticleSaveClick">
-                            <TextBlock Classes="login_alert_action_text" Text="Criar" />
+                            <StackPanel Classes="login_alert_action_content">
+                                <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                <TextBlock Classes="login_alert_action_text" Text="Criar" />
+                            </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action" Click="OnNewArticleCloseClick">
-                            <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
+                        <Button Classes="login_alert_action action_secondary" Click="OnNewArticleCloseClick">
+                            <StackPanel Classes="login_alert_action_content">
+                                <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
+                            </StackPanel>
                         </Button>
                     </StackPanel>
                 </Border>
                 <ScrollViewer>
-                    <StackPanel Classes="bo_stock_editor_body">
+                    <StackPanel Classes="bo_quick_dialog_body">
                         <TextBlock Classes="bo_new_doc_caption" Text="Código" />
                         <TextBox x:Name="NewArticleCode" Classes="bo_entity_input" PlaceholderText="Gerado se ficar vazio" />
                         <TextBlock Classes="bo_new_doc_caption" Text="Designação" />
                         <TextBox x:Name="NewArticleName" Classes="bo_entity_input" />
                         <TextBlock Classes="bo_new_doc_caption" Text="Preço" />
                         <TextBox x:Name="NewArticlePrice" Classes="bo_entity_input bo_numeric" Text="0" />
-                        <TextBlock Classes="bo_new_doc_caption" Text="Subfamília" />
-                        <AutoCompleteBox x:Name="NewArticleFamily" Classes="bo_entity_input" />
+                        <TextBlock Classes="bo_new_doc_caption" Text="Família / Sub-família" />
+                        <ContentControl x:Name="NewArticleFamily" />
                         <TextBlock Classes="bo_new_doc_caption" Text="IVA" />
                         <ComboBox x:Name="NewArticleVat" Classes="bo_entity_input" />
                         <CheckBox x:Name="NewArticleUnique" Classes="bo_entity_input" Content="Artigos únicos (número de série)" />
@@ -620,25 +986,40 @@
         </Border>
     </Panel>
     <Panel x:Name="SerialOverlay" Classes="login_alert_overlay" IsVisible="False">
-        <Border Classes="login_alert_frame" Width="640" Height="560">
+        <Border x:Name="SerialFrame" Classes="login_alert_frame">
             <DockPanel Classes="login_alert_inner">
                 <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                    <TextBlock Classes="login_alert_title" Text="Artigo único" />
+                    <DockPanel>
+                        <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnSerialCloseClick" ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                        </Button>
+                        <StackPanel Classes="login_alert_title_row">
+                            <svg:Svg Classes="login_alert_title_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos.svg" />
+                            <TextBlock Classes="login_alert_title" Text="Artigo único" />
+                        </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                    <Button Classes="login_alert_action" Click="OnSerialCloseClick">
-                        <TextBlock Classes="login_alert_action_text" Text="Fechar" />
-                    </Button>
+                    <StackPanel Classes="login_alert_action_buttons">
+                        <Button Classes="login_alert_action action_secondary" Click="OnSerialCloseClick">
+                            <StackPanel Classes="login_alert_action_content">
+                                <Image Classes="login_alert_action_icon" Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </Border>
-                <DockPanel>
-                    <TextBox x:Name="SerialSearch"
-                             Classes="bo_new_doc_search_box"
-                             DockPanel.Dock="Top"
-                             PlaceholderText="Número de série"
-                             TextChanged="OnSerialSearchChanged" />
-                    <TextBlock x:Name="SerialNotice" Classes="bo_new_doc_error" DockPanel.Dock="Top" />
+                <DockPanel Classes="bo_quick_dialog_body">
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Classes="bo_new_doc_caption" Text="Número de série" />
+                        <TextBox x:Name="SerialSearch"
+                                 Classes="bo_entity_input"
+                                 PlaceholderText="Número de série, código ou artigo"
+                                 TextChanged="OnSerialSearchChanged" />
+                        <TextBlock x:Name="SerialNotice" Classes="bo_new_doc_error" />
+                    </StackPanel>
                     <ScrollViewer>
-                        <StackPanel x:Name="SerialList" />
+                        <StackPanel x:Name="SerialList" Classes="bo_serial_list" />
                     </ScrollViewer>
                 </DockPanel>
             </DockPanel>

@@ -1,0 +1,6 @@
+﻿---
+description: Commits, push e merges só quando pedido; sem trailer do Cursor
+alwaysApply: true
+---
+
+@docs/agents/git.md

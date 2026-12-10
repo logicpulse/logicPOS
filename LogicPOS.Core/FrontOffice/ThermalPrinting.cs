@@ -67,19 +67,19 @@ public sealed class ThermalDocumentLine
 
     public string? TaxDesignation { get; init; }
 
-    public decimal Quantity { get; init; }
+    public decimal Quantity { get; set; }
 
     public string? Unit { get; init; }
 
-    public decimal UnitPrice { get; init; }
+    public decimal UnitPrice { get; set; }
 
     public decimal Discount { get; init; }
 
-    public decimal TotalNet { get; init; }
+    public decimal TotalNet { get; set; }
 
-    public decimal TotalTax { get; init; }
+    public decimal TotalTax { get; set; }
 
-    public decimal TotalFinal { get; init; }
+    public decimal TotalFinal { get; set; }
 
     public string? VatExemptionReason { get; init; }
 }
@@ -112,15 +112,30 @@ public sealed class ThermalDocument
 
     public IReadOnlyList<ThermalDocumentLine> Lines { get; init; } = [];
 
-    public decimal TotalNet { get; init; }
+    public decimal TotalNet { get; set; }
 
-    public decimal TotalTax { get; init; }
+    public decimal TotalTax { get; set; }
 
-    public decimal TotalFinal { get; init; }
+    public decimal TotalFinal { get; set; }
+
+    public string? Notes { get; set; }
+
+    public string? OriginNumber { get; set; }
+
+    public string? Hash { get; set; }
+
+    public string? Status { get; set; }
 
     public string? Atcud { get; set; }
 
+    /// <summary>Series ATDocCodeValidationSeries. Empty in public edition without AT registration.</summary>
+    public string? AtDocCodeId { get; set; }
+
     public string? AtQrCode { get; set; }
+
+    public decimal? WithholdingTaxAmount { get; init; }
+    public string? CurrencyAcronym { get; init; }
+    public decimal ExchangeRate { get; init; } = 1m;
 
     public string? FiscalCodeLine { get; set; }
 }
@@ -134,6 +149,9 @@ public sealed class ThermalInvoiceJob
     public required ThermalDocument Document { get; init; }
 
     public bool PrintQrCode { get; init; } = true;
+
+    /// <summary>Portugal with an available fiscal plugin (certified closed edition).</summary>
+    public bool PortugalCertifiedFiscalEdition { get; init; }
 
     /// <summary>0 = ESC/POS native QR (GS k); 1 = bitmap image (GTK default / QRCODE_METHOD).</summary>
     public int QrCodeMethod { get; init; } = 1;
@@ -158,9 +176,15 @@ public interface IThermalPrintSource
     /// <summary>System parameter TICKET_PRINT_TICKET: print the kitchen ticket when an order is finished.</summary>
     Task<bool> IsOrderTicketEnabledAsync(CancellationToken cancellationToken = default);
 
-    Task RegisterPrintAsync(Guid documentId, CancellationToken cancellationToken = default);
+    Task RegisterPrintAsync(Guid documentId, bool isThermalPrint = true, CancellationToken cancellationToken = default);
 
     Task<bool> WasPrintedAsync(Guid documentId, CancellationToken cancellationToken = default);
 
-    Task RegisterReprintAsync(Guid documentId, int copies, string reason, CancellationToken cancellationToken = default);
+    Task RegisterReprintAsync(
+        Guid documentId,
+        int copies,
+        string reason,
+        bool isThermalPrint = true,
+        bool secondPrint = true,
+        CancellationToken cancellationToken = default);
 }

@@ -1,13 +1,15 @@
 using System.Text.RegularExpressions;
+using LogicPOS.Domain.ValueObjects;
 
 namespace LogicPOS.Core.BackOffice;
 
 public static class GtkFormRules
 {
+    public const string InvalidFiscalNumberUserMessage = "Indique um valor válido para o NIF.";
+
     // Patterns copied from the GTK SettingsApp dialogs.
     private const string NamePattern = @"^[À-ÿ€$&@#%ºª(){}\[\]';:!?<>+\-_ \.\,\s\\\/\*\w]{1,200}$";
     private const string AddressPattern = @"^[0-9A-Za-zÀ-ÿ&ºª,;'./\\* _-]*$";
-    private const string EmailPattern = @"^(|([a-zA-Z0-9_\-\.]+)@([a-zA-Z0-9_\-\.]+)\.([a-zA-Z]{2,5}){1,25})+([,.](([a-zA-Z0-9_\-\.]+)@([a-zA-Z0-9_\-\.]+)\.([a-zA-Z]{2,5}){1,25})+)*$";
     private const string PhonePattern = @"^\+?([- ]?\d)*$";
     private const string FiscalPattern = @"^(PT)?[0-9]{9}$";
     private const string ZipPattern = @"^\d{4}(-\d{3})?$";
@@ -31,13 +33,18 @@ public static class GtkFormRules
         {
             "Clientes" => Customer(fields),
             "Utilizadores" => Optional(fields, "Name", "o nome", NamePattern, required: true)
-                ?? Optional(fields, "Email", "o email", EmailPattern, required: false)
+                ?? RequiredLookup(fields, "ProfileId", "o perfil")
+                ?? Email(fields, required: false)
                 ?? Optional(fields, "Phone", "o telefone", PhonePattern, required: false)
                 ?? Optional(fields, "MobilePhone", "o telemóvel", PhonePattern, required: false)
                 ?? Optional(fields, "FiscalNumber", "o NIF", FiscalPattern, required: false)
                 ?? Optional(fields, "ZipCode", "o código postal", ZipPattern, required: false),
             "País" => Optional(fields, "Code2", "o código de país", Country2Pattern, required: true)
                 ?? Optional(fields, "Code3", "o código de país", Country3Pattern, required: false),
+            "Códigos-postais" => Optional(fields, "ZipCode", "o código postal", ForeignZipPattern, required: true)
+                ?? RequiredLookup(fields, "CountryId", "o país")
+                ?? Optional(fields, "Locality", "a localidade", AddressPattern, required: true)
+                ?? Optional(fields, "City", "a cidade", AddressPattern, required: true),
             "Séries" => Optional(fields, "Designation", "a designação", NamePattern, required: true),
             "Balanças" => Optional(fields, "PortName", "a porta", PortPattern, required: true)
                 ?? Optional(fields, "BaudRate", "o baud", BaudPattern, required: true)
@@ -67,7 +74,7 @@ public static class GtkFormRules
             ?? RequiredLookup(fields, "PriceTypeId", "o tipo de preço")
             ?? RequiredLookup(fields, "CountryId", "o país")
             ?? Optional(fields, "Discount", "o desconto", PercentPattern, required: true)
-            ?? Optional(fields, "Email", "o email", EmailPattern, required: false)
+            ?? Email(fields, required: false)
             ?? Optional(fields, "Phone", "o telefone", PhonePattern, required: false)
             ?? Optional(fields, "MobilePhone", "o telemóvel", PhonePattern, required: false)
             ?? Optional(fields, "Fax", "o fax", PhonePattern, required: false)
@@ -104,35 +111,13 @@ public static class GtkFormRules
 
         if (portugal)
         {
-            return Regex.IsMatch(text, FiscalPattern) && PortugueseCheckDigit(text)
+            // Consolidated with Domain PortugueseNif (U-12); keep the PT UI message.
+            return PortugueseNif.IsValid(text)
                 ? null
-                : "Indique um valor válido para o NIF.";
+                : InvalidFiscalNumberUserMessage;
         }
 
-        return Regex.IsMatch(text, ForeignFiscalPattern) ? null : "Indique um valor válido para o NIF.";
-    }
-
-    private static bool PortugueseCheckDigit(string value)
-    {
-        var digits = value.StartsWith("PT", StringComparison.OrdinalIgnoreCase) ? value[2..] : value;
-        if (digits.Length != 9 || digits.All(char.IsDigit) == false)
-        {
-            return false;
-        }
-
-        var sum = 0;
-        for (var index = 0; index < 8; index++)
-        {
-            sum += (digits[index] - '0') * (9 - index);
-        }
-
-        var check = 11 - (sum % 11);
-        if (check >= 10)
-        {
-            check = 0;
-        }
-
-        return check == digits[8] - '0';
+        return Regex.IsMatch(text, ForeignFiscalPattern) ? null : InvalidFiscalNumberUserMessage;
     }
 
     private static string? RequiredLookup(IReadOnlyDictionary<string, string> fields, string key, string label)
@@ -143,6 +128,63 @@ public static class GtkFormRules
         }
 
         return string.IsNullOrWhiteSpace(value) ? $"Indique {label}." : null;
+    }
+
+    /// <summary>User-facing save error; maps stable <see cref="ListingSaveResult.ErrorCode"/> values.</summary>
+    public static string? ResolveListingSaveError(ListingSaveResult result)
+    {
+        if (result.Succeeded)
+        {
+            return null;
+        }
+
+        if (string.Equals(result.ErrorCode, ListingSaveErrorCodes.InvalidFiscalNumberCode, StringComparison.Ordinal))
+        {
+            return InvalidFiscalNumberUserMessage;
+        }
+
+        return result.Error;
+    }
+
+    // Customer/user Email is a single persisted string; multiple addresses use ',' or ';'
+    // (same separators as document email send). Spaces around separators are allowed.
+    private static string? Email(IReadOnlyDictionary<string, string> fields, bool required)
+    {
+        if (fields.TryGetValue("Email", out var value) == false)
+        {
+            return null;
+        }
+
+        var text = value?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+        {
+            return required ? "Indique o email." : null;
+        }
+
+        return IsValidEmails(text) ? null : "Indique um valor válido para o email.";
+    }
+
+    /// <summary>
+    /// Accepts one or more addresses separated by <c>;</c> or <c>,</c> (trimmed).
+    /// Used by Clientes/Utilizadores save validation (Avalonia EntityListing → GtkFormRules).
+    /// </summary>
+    public static bool IsValidEmails(string value)
+    {
+        var emails = value.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (emails.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var email in emails)
+        {
+            if (System.Net.Mail.MailAddress.TryCreate(email, out _) == false)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static string? Optional(IReadOnlyDictionary<string, string> fields, string key, string label, string pattern, bool required)

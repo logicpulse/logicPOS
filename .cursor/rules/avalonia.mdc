@@ -1,0 +1,7 @@
+﻿---
+description: App Avalonia: módulos, onde pôr código, build, testes, paridade, versão e publicação
+globs: LogicPOS.App/**,LogicPOS.Core/**,LogicPOS.Desktop/**,LogicPOS.Globalization/**,src/**,tests/**
+alwaysApply: false
+---
+
+@docs/agents/avalonia.md

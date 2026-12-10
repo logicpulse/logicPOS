@@ -1,11 +1,20 @@
 ﻿using System.Collections.Concurrent;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using LogicPOS.App;
 using LogicPOS.Core;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.Finance.Postal;
+using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Entities.Finance.Calculations;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,37 +23,78 @@ namespace LogicPOS.App.Views;
 
 public partial class NewDocumentWindow : UserControl
 {
+    private const double DocumentMinWidth = 1100;
+    private const double DocumentMinHeight = 520;
+    private const double DocumentDefaultWidth = 1280;
+    private const double DocumentDefaultHeight = 820;
+
+    // Último tamanho/posição entre aberturas (mesma sessão da app).
+    private static double _savedLeft;
+    private static double _savedTop;
+    private static double _savedWidth;
+    private static double _savedHeight;
+    private static bool _hasSavedShell;
+
+    private UiViewport _viewport;
+    private bool _portrait;
+    private bool _draggingDocument;
+    private bool _resizingDocument;
+    private bool _documentPlaced;
+    private string? _resizeEdge;
+    private Point _dragStart;
+    private double _shellLeft;
+    private double _shellTop;
+    private double _shellWidth;
+    private double _shellHeight;
+    private double _resizeStartLeft;
+    private double _resizeStartTop;
+    private double _resizeStartWidth;
+    private double _resizeStartHeight;
     private readonly List<PosDocumentTypeOption> _types = new();
     private readonly List<NewDocumentLine> _lines = new();
     private readonly List<CatalogChoice> _catalog = new();
     private readonly List<CatalogChoice> _matches = new();
+    private readonly List<StockSerialChoice> _serialMatches = new();
+    private int _articleSearch;
     private readonly List<PosCustomer> _customerMatches = new();
     private int _customerSearch;
+    private CompanyFiscalMarkState _companyMarks = CompanyFiscalMarkState.None;
     private int _serialSearch;
     private PosCatalog _posCatalog = PosCatalog.Empty;
     private Guid? _padFamilyId;
     private Guid? _padSubfamilyId;
     private readonly List<PosLookupItem> _conditions = new();
+    private readonly List<PosLookupItem> _paymentMethods = new();
+    private readonly List<PaymentMethodEntry> _paymentEntries = new();
     private readonly List<PosLookupItem> _currencies = new();
     private readonly List<PosLookupItem> _documents = new();
     private readonly List<PosVatOption> _vatRates = new();
     private readonly List<PosLookupItem> _vatExemptions = new();
+    private CancellationTokenSource? _sourceSearchDelay;
+    private string _loadedSourceSearch = string.Empty;
     private TaskCompletionSource<bool>? _closed;
     private bool _filling;
     private int _customerLock;
     private bool _editorOpen;
     private NewDocumentLine? _editing;
     private LineSnapshot? _editSnapshot;
+    private CancellationTokenSource? _editImageLoad;
+    private readonly Dictionary<Guid, Bitmap?> _articleBitmaps = new();
+    private readonly Dictionary<Guid, Task<Bitmap?>> _articleBitmapLoads = new();
 
     public string? CreatedPdfPath { get; private set; }
 
     public string? CreatedPdfTitle { get; private set; }
 
-    public event Func<string, string?, Task>? PreviewRequested;
+    public Guid? CreatedDocumentId { get; private set; }
+
+    public event Func<string, string?, Guid?, Task>? PreviewRequested;
 
     private Guid? _previewDraftId;
     private Guid? _seedDraftId;
     private Guid? _copyFromDocumentId;
+    private Guid? _originFromDocumentId;
+    private string? _originTargetType;
     private Guid? _customerId;
     private bool _customerIsFinal;
     private PosCustomer? _customer;
@@ -61,20 +111,71 @@ public partial class NewDocumentWindow : UserControl
     public NewDocumentWindow()
     {
         InitializeComponent();
+        CultureDatePicker.Apply(ToDate);
+        CultureDatePicker.Apply(FromDate);
+        EnglishUi.Apply(this);
+        InstallLineImageColumn();
         CustomerSuggest.PlacementTarget = CustomerName;
+        if (EditorZip.Parent is Control zipParent && zipParent.Parent is Panel zipHost)
+        {
+            PostalZipSuggest.Attach(EditorZip, zipHost, SearchEditorPostalAsync, ApplyEditorPostal);
+        }
+
+        if (EditorAddress.Parent is Panel addressHost)
+        {
+            PostalZipSuggest.Attach(EditorAddress, addressHost, SearchEditorPostalAsync, ApplyEditorPostal);
+        }
+
+        if (EditorLocality.Parent is Panel localityHost)
+        {
+            PostalZipSuggest.Attach(EditorLocality, localityHost, SearchEditorPostalAsync, ApplyEditorPostal);
+        }
+
+        if (EditorCity.Parent is Panel cityHost)
+        {
+            PostalZipSuggest.Attach(EditorCity, cityHost, SearchEditorPostalAsync, ApplyEditorPostal);
+        }
+
+        AttachCompanyPostal(FromPostal, FromAddress, FromCity, FromRegion);
+        AttachCompanyPostal(ToPostal, ToAddress, ToCity, ToRegion);
         TouchFields.Attach(this);
+        Busy.UseTransparentScrim();
         _load = new ListingLoad(Busy);
+        ListingNotice.BindToast(SerialNotice, this);
+        ListingNotice.BindToast(EditorError, this);
+        ListingNotice.BindToast(NewArticleError, this);
+        ListingNotice.BindToast(TransportDateError, this);
+        AttachedToVisualTree += (_, _) =>
+        {
+            RelayoutForViewport();
+            LayoutUpdated += OnNewDocLayoutUpdated;
+        };
+        DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnNewDocLayoutUpdated;
     }
 
-    public Task<bool> ShowAsync(Guid? draftId = null, Guid? copyFromDocumentId = null)
+    public Task<bool> ShowAsync(
+        Guid? draftId = null,
+        Guid? copyFromDocumentId = null,
+        Guid? originFromDocumentId = null,
+        string? originTargetType = null)
     {
+        _draggingDocument = false;
+        _resizingDocument = false;
+        _resizeEdge = null;
+        _documentPlaced = false;
+        RestoreOrPlaceDocumentShell();
         _seedDraftId = draftId;
         _copyFromDocumentId = copyFromDocumentId;
+        _originFromDocumentId = originFromDocumentId;
+        _originTargetType = string.IsNullOrWhiteSpace(originTargetType)
+            ? null
+            : originTargetType.Trim().ToUpperInvariant();
         _lines.Clear();
         LinesGrid.ItemsSource = null;
         ArticleSearch.Text = string.Empty;
+        RefreshArticleSearchClear();
         NotesBox.Text = string.Empty;
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         LineEditor.IsVisible = false;
         _editorOpen = false;
         _editing = null;
@@ -96,13 +197,341 @@ public partial class NewDocumentWindow : UserControl
         _customer = null;
         CustomerName.Text = string.Empty;
         CustomerFiscal.Text = string.Empty;
-        DateLabel.Text = DateTime.Now.ToString("dd/MM/yyyy");
+        _ = LoadCompanyMarksAsync();
+        DateLabel.Text = UiDateTimeFormat.FormatShortDate(DateTime.Now);
         RefreshTotal();
         CreatedPdfPath = null;
         CreatedPdfTitle = null;
+        CreatedDocumentId = null;
         _closed = new TaskCompletionSource<bool>();
         _ = LoadAsync();
+        FocusArticleSearch();
         return _closed.Task;
+    }
+
+    private void OnNewDocLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+
+    /// <summary>Erros do documento: toast estilo sweet-alert (sem texto vermelho em baixo).</summary>
+    private void ShowDocumentError(string? message)
+    {
+        var text = message?.Trim() ?? string.Empty;
+        ErrorLabel.Text = text;
+        ErrorLabel.IsVisible = false;
+        if (text.Length > 0)
+        {
+            Toast.Error(this, text);
+        }
+    }
+
+    private void ClearDocumentError()
+    {
+        ErrorLabel.Text = string.Empty;
+        ErrorLabel.IsVisible = false;
+    }
+
+    private void ShowEditError(string? message)
+    {
+        EditError.Text = string.Empty;
+        EditError.IsVisible = false;
+        var text = message?.Trim() ?? string.Empty;
+        if (text.Length > 0)
+        {
+            Toast.Error(this, text);
+        }
+    }
+
+    private void ClearEditError()
+    {
+        EditError.Text = string.Empty;
+        EditError.IsVisible = false;
+    }
+
+    private void OnDocumentTitlePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(DocumentTitlebar).Properties.IsLeftButtonPressed == false)
+        {
+            return;
+        }
+
+        _draggingDocument = true;
+        _dragStart = e.GetPosition(this);
+        _resizeStartLeft = _shellLeft;
+        _resizeStartTop = _shellTop;
+        e.Pointer.Capture(DocumentTitlebar);
+        e.Handled = true;
+    }
+
+    private void OnDocumentTitlePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_draggingDocument == false)
+        {
+            return;
+        }
+
+        var current = e.GetPosition(this);
+        PlaceDocumentShell(
+            _resizeStartLeft + (current.X - _dragStart.X),
+            _resizeStartTop + (current.Y - _dragStart.Y),
+            _shellWidth,
+            _shellHeight,
+            persist: false);
+        e.Handled = true;
+    }
+
+    private void OnDocumentTitlePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        EndDocumentDrag();
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    private void OnDocumentTitlePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        => EndDocumentDrag();
+
+    private void EndDocumentDrag()
+    {
+        if (_draggingDocument == false)
+        {
+            return;
+        }
+
+        _draggingDocument = false;
+        PersistDocumentShell();
+    }
+
+    private void OnDocumentResizePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Border { Tag: string edge })
+        {
+            return;
+        }
+
+        if (e.GetCurrentPoint(sender as Control).Properties.IsLeftButtonPressed == false)
+        {
+            return;
+        }
+
+        _resizingDocument = true;
+        _resizeEdge = edge;
+        _dragStart = e.GetPosition(this);
+        _resizeStartLeft = _shellLeft;
+        _resizeStartTop = _shellTop;
+        _resizeStartWidth = _shellWidth;
+        _resizeStartHeight = _shellHeight;
+        e.Pointer.Capture(sender as IInputElement);
+        e.Handled = true;
+    }
+
+    private void OnDocumentResizePointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_resizingDocument == false || string.IsNullOrEmpty(_resizeEdge))
+        {
+            return;
+        }
+
+        var current = e.GetPosition(this);
+        var dx = current.X - _dragStart.X;
+        var dy = current.Y - _dragStart.Y;
+        var left = _resizeStartLeft;
+        var top = _resizeStartTop;
+        var width = _resizeStartWidth;
+        var height = _resizeStartHeight;
+        var edge = _resizeEdge;
+
+        if (edge.Contains('E', StringComparison.Ordinal))
+        {
+            width = Math.Max(DocumentMinWidth, _resizeStartWidth + dx);
+        }
+
+        if (edge.Contains('S', StringComparison.Ordinal))
+        {
+            height = Math.Max(DocumentMinHeight, _resizeStartHeight + dy);
+        }
+
+        if (edge.Contains('W', StringComparison.Ordinal))
+        {
+            width = Math.Max(DocumentMinWidth, _resizeStartWidth - dx);
+            left = _resizeStartLeft + (_resizeStartWidth - width);
+        }
+
+        if (edge.Contains('N', StringComparison.Ordinal))
+        {
+            height = Math.Max(DocumentMinHeight, _resizeStartHeight - dy);
+            top = _resizeStartTop + (_resizeStartHeight - height);
+        }
+
+        PlaceDocumentShell(left, top, width, height, persist: false);
+        e.Handled = true;
+    }
+
+    private void OnDocumentResizePointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        EndDocumentResize();
+        e.Pointer.Capture(null);
+        e.Handled = true;
+    }
+
+    private void OnDocumentResizePointerCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+        => EndDocumentResize();
+
+    private void EndDocumentResize()
+    {
+        if (_resizingDocument == false)
+        {
+            return;
+        }
+
+        _resizingDocument = false;
+        _resizeEdge = null;
+        PersistDocumentShell();
+    }
+
+    private void PersistDocumentShell()
+    {
+        if (_shellWidth < DocumentMinWidth || _shellHeight < DocumentMinHeight)
+        {
+            return;
+        }
+
+        _savedLeft = _shellLeft;
+        _savedTop = _shellTop;
+        _savedWidth = _shellWidth;
+        _savedHeight = _shellHeight;
+        _hasSavedShell = true;
+    }
+
+    private void RestoreOrPlaceDocumentShell()
+    {
+        PortraitChrome.TryUpdate(this, ref _viewport, out _portrait);
+        if (_hasSavedShell)
+        {
+            PlaceDocumentShell(_savedLeft, _savedTop, _savedWidth, _savedHeight, persist: false);
+            return;
+        }
+
+        PlaceDefaultDocumentShell();
+    }
+
+    private void PlaceDefaultDocumentShell()
+    {
+        var docW = OperatingSystem.IsAndroid() ? 1180 : DocumentDefaultWidth;
+        var docH = OperatingSystem.IsAndroid() ? 860 : DocumentDefaultHeight;
+        var bounds = MeasureShellHost();
+        var margin = PortraitChrome.DefaultMargin;
+        var width = Math.Min(docW, Math.Max(DocumentMinWidth, bounds.Width - (margin * 2)));
+        var height = Math.Min(docH, Math.Max(DocumentMinHeight, bounds.Height - (margin * 2)));
+        var left = margin + Math.Max(0, (bounds.Width - (margin * 2) - width) / 2);
+        var top = margin + Math.Max(0, (bounds.Height - (margin * 2) - height) / 2);
+        PlaceDocumentShell(left, top, width, height, persist: false);
+    }
+
+    private Rect MeasureShellHost()
+    {
+        // Margin é relativo ao NewDocumentWindow (preenche o overlay) — não ao TopLevel.
+        if (Bounds.Width >= 280 && Bounds.Height >= 280)
+        {
+            return Bounds;
+        }
+
+        if (_viewport.Width >= 280 && _viewport.Height >= 280)
+        {
+            return new Rect(0, 0, _viewport.Width, _viewport.Height);
+        }
+
+        var top = TopLevel.GetTopLevel(this) as Control;
+        if (top is not null && top.Bounds.Width >= 280 && top.Bounds.Height >= 280)
+        {
+            return top.Bounds;
+        }
+
+        return new Rect(0, 0, 1280, 800);
+    }
+
+    private void PlaceDocumentShell(double left, double top, double width, double height, bool persist)
+    {
+        var bounds = MeasureShellHost();
+        var margin = PortraitChrome.DefaultMargin;
+        var maxW = Math.Max(DocumentMinWidth, bounds.Width - (margin * 2));
+        var maxH = Math.Max(DocumentMinHeight, bounds.Height - (margin * 2));
+        width = Math.Clamp(width, DocumentMinWidth, maxW);
+        height = Math.Clamp(height, DocumentMinHeight, maxH);
+        left = Math.Clamp(left, margin, Math.Max(margin, bounds.Width - margin - width));
+        top = Math.Clamp(top, margin, Math.Max(margin, bounds.Height - margin - height));
+
+        _shellLeft = left;
+        _shellTop = top;
+        _shellWidth = width;
+        _shellHeight = height;
+        _documentPlaced = true;
+
+        DocumentShell.Width = width;
+        DocumentShell.Height = height;
+        DocumentShell.Margin = new Thickness(left, top, 0, 0);
+        DocumentShell.HorizontalAlignment = HorizontalAlignment.Left;
+        DocumentShell.VerticalAlignment = VerticalAlignment.Top;
+        DocumentShell.ClearValue(MaxWidthProperty);
+        DocumentShell.ClearValue(MaxHeightProperty);
+        DocumentFrame.ClearValue(WidthProperty);
+        DocumentFrame.ClearValue(HeightProperty);
+        DocumentFrame.ClearValue(MarginProperty);
+        DocumentFrame.ClearValue(MaxWidthProperty);
+        DocumentFrame.ClearValue(MaxHeightProperty);
+        DocumentFrame.HorizontalAlignment = HorizontalAlignment.Stretch;
+        DocumentFrame.VerticalAlignment = VerticalAlignment.Stretch;
+
+        if (persist)
+        {
+            PersistDocumentShell();
+        }
+    }
+
+    private void RelayoutForViewport()
+    {
+        var viewportChanged = PortraitChrome.TryUpdate(this, ref _viewport, out _portrait);
+        if (_draggingDocument || _resizingDocument)
+        {
+            return;
+        }
+
+        if (viewportChanged == false && _documentPlaced && LineEditorFrame.Bounds.Width > 0)
+        {
+            return;
+        }
+
+        // Só reposicionar o shell se o viewport mudou ou ainda não foi colocado.
+        if (viewportChanged || _documentPlaced == false)
+        {
+            if (_hasSavedShell)
+            {
+                PlaceDocumentShell(_savedLeft, _savedTop, _savedWidth, _savedHeight, persist: false);
+            }
+            else if (_shellWidth > 0 && _shellHeight > 0)
+            {
+                PlaceDocumentShell(_shellLeft, _shellTop, _shellWidth, _shellHeight, persist: false);
+            }
+            else
+            {
+                PlaceDefaultDocumentShell();
+            }
+        }
+
+        // Reserva inferior em portrait FO para o dock flutuante não tapar Emitir/Pré-visualizar.
+        var bottomReserve = _portrait ? PortraitChrome.FloatingToolbarReserve : 0;
+        var host = this;
+        PortraitChrome.FitOverlay(LineEditorFrame, host, 980, 720, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(CustomerEditorFrame, host, 820, 640, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(ArticlePadFrame, host, 980, 680, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitToContent(CustomerListFrame, host, 480, minWidth: 360, bottomReserve: bottomReserve);
+        PortraitChrome.FitOverlay(TransportFrame, host, 980, 520, lockHeight: false, bottomReserve: bottomReserve);
+        PortraitChrome.FitToContent(NewArticleFrame, host, 480, minWidth: 420, bottomReserve: bottomReserve, lockWidth: true);
+        PortraitChrome.FitOverlay(SerialFrame, host, 560, 480, lockHeight: false, bottomReserve: bottomReserve);
+
+        // Portrait: keep header compact so the lines grid still has room.
+        HeaderScroll.MaxHeight = _portrait ? Math.Max(160, _viewport.Height * 0.32) : double.PositiveInfinity;
+        HeaderScroll.Classes.Set("bo_new_doc_header_compact", _portrait);
+        DocumentActions.Orientation = _portrait ? Orientation.Vertical : Orientation.Horizontal;
+        LineEditorActions.Orientation = _portrait ? Orientation.Vertical : Orientation.Horizontal;
+        LinesGrid.Classes.Set("bo_line_grid_compact", _portrait);
     }
 
     private async Task LoadAsync()
@@ -115,14 +544,12 @@ public partial class NewDocumentWindow : UserControl
 
         var loadingDraft = _seedDraftId is not null;
         var loadingCopy = _copyFromDocumentId is not null;
-        if (loadingDraft)
-        {
-            Busy.Show("A carregar rascunho...");
-        }
-        else if (loadingCopy)
-        {
-            Busy.Show("A carregar documento...");
-        }
+        var loadingOrigin = _originFromDocumentId is not null;
+        Busy.Show(loadingDraft
+            ? "A carregar rascunho..."
+            : loadingCopy || loadingOrigin
+                ? "A carregar documento..."
+                : "A carregar...");
 
         try
         {
@@ -131,6 +558,7 @@ public partial class NewDocumentWindow : UserControl
         finally
         {
             Busy.Hide();
+            FocusArticleSearch();
         }
     }
 
@@ -143,6 +571,7 @@ public partial class NewDocumentWindow : UserControl
         PosCatalog? catalog = null;
         IReadOnlyList<PosDocumentTypeOption>? types = null;
         IReadOnlyList<PosLookupItem>? conditions = null;
+        IReadOnlyList<PosLookupItem>? paymentMethods = null;
         IReadOnlyList<PosLookupItem>? currencies = null;
         IReadOnlyList<PosLookupItem>? sourceDocs = null;
         IReadOnlyList<PosVatOption>? vatRates = null;
@@ -165,6 +594,11 @@ public partial class NewDocumentWindow : UserControl
             {
                 try { conditions = await documents.ListPaymentConditionsAsync(); }
                 catch (Exception ex) { LogLookupError("condições de pagamento", ex, errors); }
+            }),
+            Task.Run(async () =>
+            {
+                try { paymentMethods = await documents.ListPaymentMethodsAsync(); }
+                catch (Exception ex) { LogLookupError("métodos de pagamento", ex, errors); }
             }),
             Task.Run(async () =>
             {
@@ -198,9 +632,20 @@ public partial class NewDocumentWindow : UserControl
         if (catalog is not null)
         {
             _posCatalog = catalog;
+            _searchSubfamily = null;
+            SearchFamilyFilter.Content = new ArticleSubfamilyPicker(
+                DocumentSubfamilies(),
+                "",
+                false,
+                option =>
+                {
+                    _searchSubfamily = option?.Id;
+                    _ = ApplyFilterAsync();
+                },
+                showFamilyIcon: true);
             _catalog.Clear();
             _catalog.AddRange(_posCatalog.Articles.Select(article => new CatalogChoice(article, FamilyName(_posCatalog, article))));
-            ApplyFilter();
+            _ = ApplyFilterAsync();
         }
 
         if (companyAddress is not null)
@@ -235,6 +680,8 @@ public partial class NewDocumentWindow : UserControl
             {
                 SelectDocumentType("FS");
             }
+
+            RefreshCustomerPlaceholder();
         }
 
         if (conditions is not null)
@@ -242,8 +689,16 @@ public partial class NewDocumentWindow : UserControl
             _conditions.Clear();
             _conditions.AddRange(conditions);
             PaymentBox.ItemsSource = Optional(_conditions);
-            SelectCode(PaymentBox, "PP");
+            ApplyPaymentConditionForType(SelectedType()?.Acronym);
         }
+
+        if (paymentMethods is not null)
+        {
+            _paymentMethods.Clear();
+            _paymentMethods.AddRange(paymentMethods);
+        }
+
+        ResetPaymentMethodsForDocumentType();
 
         if (currencies is not null)
         {
@@ -257,6 +712,7 @@ public partial class NewDocumentWindow : UserControl
         {
             _documents.Clear();
             _documents.AddRange(sourceDocs);
+            _loadedSourceSearch = string.Empty;
             var choices = Optional(_documents);
             OriginBox.ItemsSource = choices;
             CopyBox.ItemsSource = choices;
@@ -285,25 +741,18 @@ public partial class NewDocumentWindow : UserControl
         if (errors.IsEmpty == false)
         {
             lookupErrors = string.Join("; ", errors);
-            ErrorLabel.Text = lookupErrors;
+            ShowDocumentError(lookupErrors);
         }
 
         await FillPreservingErrors(lookupErrors, async () => await SeedDraftAsync(documents, customers));
         await FillPreservingErrors(lookupErrors, async () => await ApplyCopyFromAsync(documents, customers));
+        await FillPreservingErrors(lookupErrors, async () => await ApplyOriginFromAsync(documents, customers));
         await FillPreservingErrors(lookupErrors, async () =>
         {
-            if (_customerId is not null)
-            {
-                return;
-            }
-
-            var customer = await customers.GetFinalConsumerAsync();
-            if (customer is not null)
-            {
-                ShowCustomer(customer);
-            }
+            await ApplyDefaultCustomerAsync(customers);
         });
         _filling = false;
+        RefreshOriginPickerState();
         UpdateTransport(openPopup: PosDocumentRules.IsWayBill(SelectedType()?.Acronym));
     }
 
@@ -354,6 +803,59 @@ public partial class NewDocumentWindow : UserControl
         SelectDocumentId(CopyBox, documentId);
         RefreshDocumentClearButtons();
         await ApplyDocumentCopyAsync(documentId, documents, customers);
+    }
+
+    /// <summary>
+    /// GTK Documento de origem path (not Copiar outro documento): set OriginBox, keep/select a
+    /// compatible target type, then fill customer + lines from the parent document.
+    /// </summary>
+    private async Task ApplyOriginFromAsync(IPosDocumentService documents, IPosCustomerService customers)
+    {
+        if (_originFromDocumentId is not Guid documentId || documentId == Guid.Empty)
+        {
+            return;
+        }
+
+        var source = await documents.LoadDocumentForCopyAsync(documentId);
+        if (source is null)
+        {
+            return;
+        }
+
+        if (PosDocumentRules.CanUseAsSourceDocument(source.Type, statusCode: "N", isDraft: false) == false)
+        {
+            ShowDocumentError("Este documento não pode ser usado como documento de origem.");
+            return;
+        }
+
+        var preferred = _originTargetType is not null
+            && PosDocumentRules.IsValidSourceForTarget(source.Type, _originTargetType)
+            ? _originTargetType
+            : PosDocumentRules.PreferredTargetTypeForSource(source.Type);
+        if (preferred is not null)
+        {
+            SelectDocumentType(preferred);
+        }
+        else if (PosDocumentRules.IsValidSourceForTarget(source.Type, SelectedType()?.Acronym) == false)
+        {
+            ShowDocumentError("Não existe um tipo de documento compatível com este documento de origem.");
+            return;
+        }
+
+        if (_documents.Any(item => item.Id == documentId) == false)
+        {
+            var lookup = await documents.GetDocumentLookupAsync(documentId)
+                ?? new PosLookupItem(documentId, "Documento", source.Type);
+            _documents.Insert(0, lookup);
+        }
+
+        var choices = Optional(_documents);
+        OriginBox.ItemsSource = choices;
+        CopyBox.ItemsSource = choices;
+        SelectDocumentId(OriginBox, documentId);
+        RefreshDocumentClearButtons();
+        await ApplyDocumentOriginAsync(documentId, documents, customers, source);
+        RefreshOriginPickerState();
     }
 
     private async Task ApplyDocumentCopyAsync(
@@ -409,6 +911,61 @@ public partial class NewDocumentWindow : UserControl
         }
 
         UpdateTransport(openPopup: PosDocumentRules.IsWayBill(SelectedType()?.Acronym));
+    }
+
+    /// <summary>
+    /// GTK UpdateFromDocumentSource: currency, customer and lines — does not clone type/notes/payment.
+    /// </summary>
+    private async Task ApplyDocumentOriginAsync(
+        Guid documentId,
+        IPosDocumentService documents,
+        IPosCustomerService? customers,
+        PosDocumentCopySource? loaded = null)
+    {
+        var source = loaded ?? await documents.LoadDocumentForCopyAsync(documentId);
+        if (source is null)
+        {
+            return;
+        }
+
+        var target = SelectedType()?.Acronym;
+        if (PosDocumentRules.IsValidSourceForTarget(source.Type, target) == false)
+        {
+            ShowDocumentError("O documento de origem não é compatível com o tipo selecionado.");
+            return;
+        }
+
+        var wasFilling = _filling;
+        _filling = true;
+        try
+        {
+            SelectId(CurrencyBox, source.CurrencyId);
+
+            _lines.Clear();
+            foreach (var line in source.Lines)
+            {
+                var article = _catalog.FirstOrDefault(item => item.Article.Id == line.ArticleId)?.Article;
+                _lines.Add(NewDocumentLine.FromCopy(
+                    line,
+                    article is null ? string.Empty : FamilyNameOf(article),
+                    source.DocumentDiscount,
+                    article?.VatExemptionReasonId));
+            }
+
+            RefreshLines();
+
+            if (customers is not null && source.CustomerId != Guid.Empty)
+            {
+                await RestoreCustomerAsync(customers, source.CustomerId, customerName: null, fiscalNumber: null);
+            }
+        }
+        finally
+        {
+            _filling = wasFilling;
+        }
+
+        UpdateTransport(openPopup: PosDocumentRules.IsWayBill(SelectedType()?.Acronym));
+        RefreshIssueLabel();
     }
 
     private static void SelectCode(ComboBox box, string code)
@@ -531,7 +1088,7 @@ public partial class NewDocumentWindow : UserControl
         }
         catch (Exception exception)
         {
-            ErrorLabel.Text = exception.Message;
+            ShowDocumentError(exception.Message);
         }
     }
 
@@ -543,21 +1100,22 @@ public partial class NewDocumentWindow : UserControl
         }
         catch (Exception exception)
         {
-            ErrorLabel.Text = string.IsNullOrEmpty(lookupErrors)
+            ShowDocumentError(string.IsNullOrEmpty(lookupErrors)
                 ? exception.Message
-                : $"{lookupErrors}; {exception.Message}";
+                : $"{lookupErrors}; {exception.Message}");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(ErrorLabel.Text) && lookupErrors is not null)
         {
-            ErrorLabel.Text = lookupErrors;
+            ShowDocumentError(lookupErrors);
         }
     }
 
     private static List<PosLookupItem> Optional(IEnumerable<PosLookupItem> items)
     {
-        var list = new List<PosLookupItem> { new(Guid.Empty, "—") };
+        // Blank label: field shows PlaceholderText + chevron (not an em-dash glyph).
+        var list = new List<PosLookupItem> { new(Guid.Empty, string.Empty) };
         list.AddRange(items);
         return list;
     }
@@ -583,16 +1141,212 @@ public partial class NewDocumentWindow : UserControl
             services?.GetService<IPosCustomerService>());
     }
 
-    private void OnOriginChanged(object? sender, SelectionChangedEventArgs e) => RefreshOriginClear();
+    private async void OnOriginChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        RefreshOriginClear();
+        if (_filling || ListingFilters.SelectedDocumentId(OriginBox) is not Guid documentId)
+        {
+            return;
+        }
 
-    private void OnOriginTextChanged(object? sender, TextChangedEventArgs e) => RefreshOriginClear();
+        var services = AppComposition.Services;
+        var documents = services?.GetService<IPosDocumentService>();
+        if (documents is null)
+        {
+            return;
+        }
 
-    private void OnCopyTextChanged(object? sender, TextChangedEventArgs e) => RefreshCopyClear();
+        var lookup = _documents.FirstOrDefault(item => item.Id == documentId);
+        var sourceType = lookup?.Code;
+        if (string.IsNullOrWhiteSpace(sourceType) == false
+            && PosDocumentRules.IsValidSourceForTarget(sourceType, SelectedType()?.Acronym) == false)
+        {
+            ShowDocumentError("O documento de origem não é compatível com o tipo selecionado.");
+            _filling = true;
+            try
+            {
+                SelectDocumentId(OriginBox, null);
+            }
+            finally
+            {
+                _filling = false;
+            }
+
+            RefreshOriginClear();
+            return;
+        }
+
+        await ApplyDocumentOriginAsync(
+            documentId,
+            documents,
+            services?.GetService<IPosCustomerService>());
+    }
+
+    private void OnOriginTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshOriginClear();
+        QueueSourceDocumentSearch(OriginBox);
+    }
+
+    private void OnCopyTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        RefreshCopyClear();
+        QueueSourceDocumentSearch(CopyBox);
+    }
+
+    private void QueueSourceDocumentSearch(AutoCompleteBox box)
+    {
+        if (_filling)
+        {
+            return;
+        }
+
+        _sourceSearchDelay?.Cancel();
+        _sourceSearchDelay = new CancellationTokenSource();
+        _ = SearchSourceDocumentsAfterPauseAsync(box, _sourceSearchDelay.Token);
+    }
+
+    private async Task SearchSourceDocumentsAfterPauseAsync(AutoCompleteBox box, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(350, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        var text = (box.Text ?? string.Empty).Trim();
+        var selectedLabel = (box.SelectedItem as PosLookupItem)?.Label;
+        // Empty / placeholder / current selection: restore the recent window if we had narrowed.
+        if (string.IsNullOrEmpty(text)
+            || text == "—"
+            || string.Equals(text, selectedLabel, StringComparison.CurrentCultureIgnoreCase))
+        {
+            if (_loadedSourceSearch.Length == 0)
+            {
+                return;
+            }
+
+            await ReloadSourceDocumentsAsync(search: null, preserveTypedText: false, token);
+            return;
+        }
+
+        if (string.Equals(text, _loadedSourceSearch, StringComparison.CurrentCultureIgnoreCase))
+        {
+            return;
+        }
+
+        await ReloadSourceDocumentsAsync(text, preserveTypedText: true, token);
+    }
+
+    private async Task ReloadSourceDocumentsAsync(string? search, bool preserveTypedText, CancellationToken token)
+    {
+        var documents = AppComposition.Services?.GetService<IPosDocumentService>();
+        if (documents is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<PosLookupItem> sourceDocs;
+        try
+        {
+            sourceDocs = await documents.ListSourceDocumentsAsync(search, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var originId = ListingFilters.SelectedDocumentId(OriginBox);
+        var copyId = ListingFilters.SelectedDocumentId(CopyBox);
+        var originText = OriginBox.Text;
+        var copyText = CopyBox.Text;
+
+        _documents.Clear();
+        _documents.AddRange(sourceDocs);
+        EnsureDocumentInList(originId);
+        EnsureDocumentInList(copyId);
+
+        var choices = Optional(_documents);
+        var wasFilling = _filling;
+        _filling = true;
+        try
+        {
+            OriginBox.ItemsSource = choices;
+            CopyBox.ItemsSource = choices;
+            if (originId is Guid origin)
+            {
+                SelectDocumentId(OriginBox, origin);
+            }
+            else if (preserveTypedText == false)
+            {
+                ListingFilters.SelectDocument(OriginBox, choices[0]);
+            }
+
+            if (copyId is Guid copy)
+            {
+                SelectDocumentId(CopyBox, copy);
+            }
+            else if (preserveTypedText == false)
+            {
+                ListingFilters.SelectDocument(CopyBox, choices[0]);
+            }
+
+            if (preserveTypedText)
+            {
+                if (originId is null)
+                {
+                    OriginBox.Text = originText;
+                }
+
+                if (copyId is null)
+                {
+                    CopyBox.Text = copyText;
+                }
+            }
+        }
+        finally
+        {
+            _filling = wasFilling;
+        }
+
+        _loadedSourceSearch = search ?? string.Empty;
+        RefreshDocumentClearButtons();
+    }
+
+    private void EnsureDocumentInList(Guid? id)
+    {
+        if (id is null || id == Guid.Empty || _documents.Any(item => item.Id == id))
+        {
+            return;
+        }
+
+        // Keep a previously selected origin/copy visible even when the search result set changed.
+        var previous = OriginBox.ItemsSource as IEnumerable<PosLookupItem>
+            ?? CopyBox.ItemsSource as IEnumerable<PosLookupItem>;
+        var match = previous?.FirstOrDefault(item => item.Id == id);
+        if (match is not null)
+        {
+            _documents.Insert(0, match);
+        }
+    }
 
     private void OnClearOriginClick(object? sender, RoutedEventArgs e)
     {
         SelectDocumentId(OriginBox, null);
         RefreshOriginClear();
+        RefreshIssueLabel();
     }
 
     private void OnClearCopyClick(object? sender, RoutedEventArgs e)
@@ -619,17 +1373,224 @@ public partial class NewDocumentWindow : UserControl
         if (type is null)
         {
             SeriesLabel.Text = string.Empty;
+            RefreshOriginPickerState();
             return;
         }
 
         var service = AppComposition.Services?.GetService<IPosDocumentService>();
         SeriesLabel.Text = service is null ? string.Empty : await service.GetSeriesLabelAsync(type.Acronym);
-        UpdateTransport(openPopup: _filling == false && PosDocumentRules.IsWayBill(type.Acronym));
-        if (_filling == false && PosDocumentRules.RequiresNamedCustomer(type.Acronym) && ShowsFinalConsumer())
+        if (_filling == false)
         {
-            ClearCustomer();
-            ErrorLabel.Text = "Escolha um cliente para este documento.";
+            ApplyPaymentConditionForType(type.Acronym);
+            ResetPaymentMethodsForDocumentType();
+            // GTK: changing document type always clears Documento de origem.
+            if (ListingFilters.SelectedDocumentId(OriginBox) is not null)
+            {
+                SelectDocumentId(OriginBox, null);
+                RefreshOriginClear();
+            }
         }
+
+        RefreshOriginPickerState();
+        RefreshCustomerPlaceholder();
+        UpdateTransport(openPopup: _filling == false && PosDocumentRules.IsWayBill(type.Acronym));
+        if (_filling)
+        {
+            return;
+        }
+
+        if (PosDocumentRules.RequiresNamedCustomer(type.Acronym) && ShowsFinalConsumer())
+        {
+            var invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(
+                type.Acronym,
+                _customerIsFinal ? PosDocumentRules.FinalConsumerName : CustomerName.Text,
+                CustomerFiscal.Text);
+            ClearCustomer();
+            ShowDocumentError(invoiceRefusal is null
+                ? "Escolha um cliente para este documento."
+                : FinalConsumerInvoiceMessage());
+            return;
+        }
+
+        if (PosDocumentRules.DefaultsToFinalConsumer(type.Acronym) && _customerId is null && string.IsNullOrWhiteSpace(CustomerName.Text))
+        {
+            var customers = AppComposition.Services?.GetService<IPosCustomerService>();
+            if (customers is not null)
+            {
+                await ApplyDefaultCustomerAsync(customers);
+            }
+        }
+    }
+
+    private void RefreshCustomerPlaceholder()
+    {
+        CustomerName.PlaceholderText = PosDocumentRules.DefaultsToFinalConsumer(SelectedType()?.Acronym)
+            ? "Consumidor Final"
+            : "Nome ou NIF";
+    }
+
+    private async Task ApplyDefaultCustomerAsync(IPosCustomerService customers)
+    {
+        if (_customerId is not null || string.IsNullOrWhiteSpace(CustomerName.Text) == false)
+        {
+            return;
+        }
+
+        if (PosDocumentRules.DefaultsToFinalConsumer(SelectedType()?.Acronym) == false)
+        {
+            return;
+        }
+
+        var customer = await customers.GetFinalConsumerAsync();
+        if (customer is not null)
+        {
+            ShowCustomer(customer);
+        }
+    }
+
+    /// <summary>GTK: Budget/Proforma disable the source-document picker.</summary>
+    private void RefreshOriginPickerState()
+    {
+        var allowed = PosDocumentRules.AllowsSourceDocumentPicker(SelectedType()?.Acronym);
+        OriginBox.IsEnabled = allowed;
+        OriginClearButton.IsEnabled = allowed;
+        if (allowed == false && ListingFilters.SelectedDocumentId(OriginBox) is not null)
+        {
+            var wasFilling = _filling;
+            _filling = true;
+            try
+            {
+                SelectDocumentId(OriginBox, null);
+            }
+            finally
+            {
+                _filling = wasFilling;
+            }
+
+            RefreshOriginClear();
+        }
+    }
+
+    /// <summary>
+    /// FT (e afins): condições em branco para o utilizador escolher. FS/FR: Pronto Pagamento por defeito.
+    /// </summary>
+    private void ApplyPaymentConditionForType(string? acronym)
+    {
+        PaymentBox.IsEnabled = true;
+        if (PosDocumentRules.RequiresPaymentCondition(acronym))
+        {
+            SelectBlank(PaymentBox);
+            return;
+        }
+
+        SelectCode(PaymentBox, "PP");
+    }
+
+    /// <summary>Silent default payment line for FS/FR/VD/TRV — no UI (mirrors web Novo Documento).</summary>
+    private void ResetPaymentMethodsForDocumentType()
+    {
+        _paymentEntries.Clear();
+        if (PosDocumentRules.RequiresPaymentMethods(SelectedType()?.Acronym) == false)
+        {
+            return;
+        }
+
+        _paymentEntries.Add(new PaymentMethodEntry
+        {
+            PaymentMethodId = DefaultPaymentMethodId(),
+            Amount = DocumentGrossTotal()
+        });
+    }
+
+    private Guid? DefaultPaymentMethodId()
+    {
+        var money = _paymentMethods.FirstOrDefault(item =>
+            string.Equals(item.Code, "MONEY", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(item.Code, "NU", StringComparison.OrdinalIgnoreCase));
+        return money?.Id ?? _paymentMethods.FirstOrDefault()?.Id;
+    }
+
+    private decimal DocumentGrossTotal()
+        => _lines.Sum(line => line.GrossTotal).Round();
+
+    private void SyncSinglePaymentEntryAmountWithTotal()
+    {
+        if (PosDocumentRules.RequiresPaymentMethods(SelectedType()?.Acronym) == false
+            || _paymentEntries.Count != 1)
+        {
+            return;
+        }
+
+        _paymentEntries[0].Amount = DocumentGrossTotal();
+    }
+
+    private string? ValidatePaymentMethodsForIssue()
+    {
+        if (PosDocumentRules.RequiresPaymentMethods(SelectedType()?.Acronym) == false)
+        {
+            return null;
+        }
+
+        if (_paymentEntries.Count == 0)
+        {
+            return "Não há método de pagamento predefinido. Configure métodos de pagamento.";
+        }
+
+        foreach (var entry in _paymentEntries)
+        {
+            if (entry.PaymentMethodId is null || entry.PaymentMethodId == Guid.Empty)
+            {
+                return "Não há método de pagamento predefinido. Configure métodos de pagamento.";
+            }
+
+            if (entry.Amount <= 0)
+            {
+                return "O total do documento deve ser superior a zero para emitir com pagamento.";
+            }
+        }
+
+        var sum = _paymentEntries.Sum(item => item.Amount).Round();
+        var total = DocumentGrossTotal();
+        if (Math.Abs(sum - total) > 0.01m)
+        {
+            return $"A soma dos pagamentos ({Money(sum)}) deve ser igual ao total do documento ({Money(total)}).";
+        }
+
+        return null;
+    }
+
+    private IReadOnlyList<PosDocumentPaymentMethod> BuildPaymentMethods()
+    {
+        if (PosDocumentRules.RequiresPaymentMethods(SelectedType()?.Acronym) == false)
+        {
+            return Array.Empty<PosDocumentPaymentMethod>();
+        }
+
+        return _paymentEntries
+            .Where(item => item.PaymentMethodId is Guid id && id != Guid.Empty && item.Amount > 0)
+            .Select(item => new PosDocumentPaymentMethod(item.PaymentMethodId!.Value, item.Amount.Round()))
+            .ToList();
+    }
+
+    private sealed class PaymentMethodEntry
+    {
+        public Guid? PaymentMethodId { get; set; }
+
+        public decimal Amount { get; set; }
+    }
+
+    private static void SelectBlank(ComboBox box)
+    {
+        if (box.ItemsSource is not IEnumerable<PosLookupItem> items)
+        {
+            box.SelectedIndex = -1;
+            box.SelectedItem = null;
+            return;
+        }
+
+        var blank = items.FirstOrDefault(item => item.Id == Guid.Empty) ?? items.FirstOrDefault();
+        box.SelectedIndex = -1;
+        box.SelectedItem = blank;
     }
 
     private void OnTransportChanged(object? sender, RoutedEventArgs e)
@@ -653,6 +1614,16 @@ public partial class NewDocumentWindow : UserControl
         TransportOverlay.IsVisible = true;
     }
 
+    private void OnOpenFromDate(object? sender, RoutedEventArgs e)
+    {
+        FromDate.IsDropDownOpen = true;
+    }
+
+    private void OnOpenToDate(object? sender, RoutedEventArgs e)
+    {
+        ToDate.IsDropDownOpen = true;
+    }
+
     private void OnCloseTransportClick(object? sender, RoutedEventArgs e)
     {
         TransportOverlay.IsVisible = false;
@@ -674,6 +1645,7 @@ public partial class NewDocumentWindow : UserControl
         if (active == false)
         {
             TransportOverlay.IsVisible = false;
+            ClearTransportDateFeedback();
             return;
         }
 
@@ -695,13 +1667,26 @@ public partial class NewDocumentWindow : UserControl
         RefreshTransportDates();
     }
 
-    private void RefreshTransportDates()
+    private void RefreshTransportDates(bool notify = true)
     {
+        // Carga de rascunho / checkbox desligado: não validar nem toastar datas de transporte.
+        if (_filling || RequiresTransport() == false)
+        {
+            ClearTransportDateFeedback();
+            return;
+        }
+
         var check = PosDocumentRules.CheckTransportDates(CombineWhen(FromDate, FromTime), CombineWhen(ToDate, ToTime));
         SetDateState(FromDate, check.DispatchValid);
         SetDateState(ToDate, check.ArrivalValid);
-        TransportDateError.Text = check.Message ?? string.Empty;
-        TransportDateError.IsVisible = check.Message is not null;
+        TransportDateError.Text = notify ? check.Message ?? string.Empty : string.Empty;
+    }
+
+    private void ClearTransportDateFeedback()
+    {
+        SetDateState(FromDate, valid: true);
+        SetDateState(ToDate, valid: true);
+        TransportDateError.Text = string.Empty;
     }
 
     private static DateTime? CombineWhen(CalendarDatePicker date, TimePicker time)
@@ -731,14 +1716,56 @@ public partial class NewDocumentWindow : UserControl
 
     private void OnSearchChanged(object? sender, TextChangedEventArgs e)
     {
-        ApplyFilter();
+        RefreshArticleSearchClear();
+        _ = ApplyFilterAsync();
+    }
+
+    private void OnArticleSearchClearClick(object? sender, RoutedEventArgs e)
+    {
+        ArticleSearch.Text = string.Empty;
+        RefreshArticleSearchClear();
+        FocusArticleSearch();
+    }
+
+    private void RefreshArticleSearchClear()
+        => ArticleSearchClear.IsVisible = string.IsNullOrEmpty(ArticleSearch.Text) == false;
+
+    private void FocusArticleSearch()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsEffectivelyVisible == false || LineEditor.IsVisible || ArticlePad.IsVisible
+                || NewArticleOverlay.IsVisible || SerialOverlay.IsVisible
+                || CustomerOverlay.IsVisible || CustomerEditor.IsVisible
+                || TransportOverlay.IsVisible)
+            {
+                return;
+            }
+
+            ArticleSearch.Focus();
+            ArticleSearch.CaretIndex = ArticleSearch.Text?.Length ?? 0;
+        }, DispatcherPriority.Input);
     }
 
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Enter && _matches.Count > 0)
+        if (e.Key != Key.Enter)
+        {
+            return;
+        }
+
+        if (_matches.Count > 0)
         {
             AddChoice(_matches[0]);
+            return;
+        }
+
+        if (_serialMatches.Count > 0)
+        {
+            AddSerial(_serialMatches[0]);
+            ArticleSearch.Text = string.Empty;
+            RefreshArticleSearchClear();
+            FocusArticleSearch();
         }
     }
 
@@ -761,7 +1788,7 @@ public partial class NewDocumentWindow : UserControl
     private void RemoveLine(NewDocumentLine line)
     {
         _lines.Remove(line);
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         RefreshLines();
     }
 
@@ -776,7 +1803,8 @@ public partial class NewDocumentWindow : UserControl
     private void AddChoice(CatalogChoice choice)
     {
         var article = choice.Article;
-        var existing = _lines.FirstOrDefault(line => line.ArticleId == article.Id && string.IsNullOrWhiteSpace(line.SerialNumber));
+        var existing = _lines.FirstOrDefault(line =>
+            CanAccumulateInto(line.ArticleId, line.SerialNumber, line.Notes, article.Id));
         if (existing is not null)
         {
             existing.IncreaseQuantity(article.QuantityStep);
@@ -786,10 +1814,21 @@ public partial class NewDocumentWindow : UserControl
             _lines.Add(new NewDocumentLine(article, choice.Family));
         }
 
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         ArticleSearch.Text = string.Empty;
+        RefreshArticleSearchClear();
         RefreshLines();
+        FocusArticleSearch();
     }
+
+    /// <summary>
+    /// Um artigo acrescentado acumula quantidade numa linha do mesmo artigo sem número de série e sem notas:
+    /// o mesmo artigo pode repetir-se em linhas com notas diferentes.
+    /// </summary>
+    internal static bool CanAccumulateInto(Guid lineArticleId, string? lineSerialNumber, string? lineNotes, Guid incomingArticleId) =>
+        lineArticleId == incomingArticleId
+        && string.IsNullOrWhiteSpace(lineSerialNumber)
+        && string.IsNullOrWhiteSpace(lineNotes);
 
     private async void OnNewArticleClick(object? sender, RoutedEventArgs e)
     {
@@ -798,14 +1837,8 @@ public partial class NewDocumentWindow : UserControl
         NewArticleName.Text = string.Empty;
         NewArticlePrice.Text = "0";
         NewArticleUnique.IsChecked = false;
-        var families = _posCatalog.Subfamilies
-            .Select(item => new LookupOption { Id = item.Id, Label = item.Text })
-            .OrderBy(item => item.Label)
-            .ToList();
-        NewArticleFamily.ItemsSource = families;
-        ListingFilters.EnableLookupSearch(NewArticleFamily);
-        NewArticleFamily.PlaceholderText = "Subfamília";
-        ListingFilters.SelectLookup(NewArticleFamily, families.FirstOrDefault());
+        var families = DocumentSubfamilies();
+        NewArticleFamily.Content = new ArticleSubfamilyPicker(families, families.FirstOrDefault()?.Id.ToString() ?? "", false);
         NewArticleVat.ItemsSource = _vatRates;
         NewArticleVat.SelectedItem = _vatRates.FirstOrDefault(item => item.Percentage == 23m) ?? _vatRates.FirstOrDefault();
         NewArticleOverlay.IsVisible = true;
@@ -834,7 +1867,7 @@ public partial class NewDocumentWindow : UserControl
             return;
         }
 
-        var family = ListingFilters.SelectedLookup(NewArticleFamily);
+        var family = (NewArticleFamily.Content as ArticleSubfamilyPicker)?.Selected;
         if (family is null)
         {
             NewArticleError.Text = "Escolha a subfamília.";
@@ -978,44 +2011,65 @@ public partial class NewDocumentWindow : UserControl
         foreach (var row in rows)
         {
             var serial = row;
-            var button = new Button
-            {
-                Classes = { "bo_report_row" },
-                Content = $"{serial.SerialNumber}   {serial.Code}  {serial.Designation}",
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
-            };
-            button.Click += (_, _) => AddSerial(serial);
-            SerialList.Children.Add(button);
+            SerialList.Children.Add(SuggestSerial(serial));
         }
+    }
+
+    private void ShowSerialNotice(string message)
+    {
+        if (SerialOverlay.IsVisible)
+        {
+            SerialNotice.Text = message;
+            return;
+        }
+
+        ShowDocumentError(message);
     }
 
     private void AddSerial(StockSerialChoice serial)
     {
         if (_lines.Any(line => string.Equals(line.SerialNumber, serial.SerialNumber, StringComparison.OrdinalIgnoreCase)))
         {
-            SerialNotice.Text = "Esse número de série já está no documento.";
+            ShowSerialNotice("Esse número de série já está no documento.");
             return;
         }
 
         var choice = _catalog.FirstOrDefault(item => item.Article.Id == serial.ArticleId);
         if (choice is null)
         {
-            SerialNotice.Text = "O artigo deste número de série não está no catálogo.";
+            ShowSerialNotice("O artigo deste número de série não está no catálogo.");
             return;
         }
 
         _lines.Add(new NewDocumentLine(choice.Article, choice.Family, serial.SerialNumber));
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         SerialNotice.Text = string.Empty;
+        SerialOverlay.IsVisible = false;
+        ArticleSearch.Text = string.Empty;
+        RefreshArticleSearchClear();
         RefreshLines();
+        FocusArticleSearch();
+    }
+
+    private Guid? _searchSubfamily;
+    private IReadOnlyList<LookupOption> DocumentSubfamilies()
+    {
+        var families = _posCatalog.Families.ToDictionary(item => item.Id, item => item.Text);
+        return _posCatalog.Subfamilies.Select(item => new LookupOption
+        {
+            Id = item.Id, Label = item.Text, FamilyId = item.ParentId,
+            FamilyLabel = families.GetValueOrDefault(item.ParentId)
+        }).ToList();
     }
 
     private void OnOpenArticlePad(object? sender, RoutedEventArgs e)
     {
+        PadSearch.Clear();
         _padFamilyId = _posCatalog.Families.FirstOrDefault()?.Id;
         _padSubfamilyId = SubfamiliesForPad().FirstOrDefault()?.Id;
         BuildArticlePad();
         ArticlePad.IsVisible = true;
+        PadSearch.Focus();
     }
 
     private void OnArticlePadClose(object? sender, RoutedEventArgs e)
@@ -1025,6 +2079,12 @@ public partial class NewDocumentWindow : UserControl
 
     private void BuildArticlePad()
     {
+        PadClassification.Content = new ArticleSubfamilyPicker(DocumentSubfamilies(), _padSubfamilyId?.ToString() ?? "", false, option =>
+        {
+            _padFamilyId = option?.FamilyId;
+            _padSubfamilyId = option?.Id;
+            BuildArticlePad();
+        });
         PadFamilies.Children.Clear();
         foreach (var family in _posCatalog.Families)
         {
@@ -1052,33 +2112,87 @@ public partial class NewDocumentWindow : UserControl
             PadSubfamilies.Children.Add(button);
         }
 
+        RefreshPadArticles();
+    }
+
+    private void OnPadSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (ArticlePad?.IsVisible == true) RefreshPadArticles();
+    }
+
+    private void RefreshPadArticles()
+    {
         PadArticles.Children.Clear();
-        foreach (var article in PadArticleChoices())
+        var term = PadSearch.Text?.Trim();
+        foreach (var article in PadArticleChoices().Where(item => TextSearch.ContainsAny(term, item.Code, item.Designation)))
         {
             var choice = article;
-            var button = PadButton(choice.Designation, false, () => AddChoice(choice));
-            button.Classes.Remove("pos_menu_button_green");
-            button.Classes.Add("pos_menu_button_grey");
-            PadArticles.Children.Add(button);
+            PadArticles.Children.Add(ArticleCard(choice));
         }
+        if (PadArticles.Children.Count == 0 && !string.IsNullOrEmpty(term))
+        {
+            PadArticles.Children.Add(new TextBlock { Text = "Nenhum artigo encontrado." });
+        }
+    }
+
+    private Button ArticleCard(CatalogChoice choice)
+    {
+        var name = choice.Designation;
+        var initials = string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Take(2).Select(word => word[0])).ToUpperInvariant();
+        var preview = new Border
+        {
+            Width = 56, Height = 56, CornerRadius = new CornerRadius(7),
+            Background = Brush.Parse("#EEF3E6"), ClipToBounds = true,
+            Child = new TextBlock { Text = initials, FontSize = 18, Foreground = Brush.Parse("#506735"),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center }
+        };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), ColumnSpacing = 12 };
+        grid.Children.Add(preview);
+        var details = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 4 };
+        details.Children.Add(new TextBlock { Text = choice.Code, FontSize = 11, Foreground = Brush.Parse("#52636E") });
+        details.Children.Add(new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap, MaxLines = 2, TextTrimming = TextTrimming.CharacterEllipsis });
+        details.Children.Add(new TextBlock { Text = Money(choice.Article.CatalogPrice), FontSize = 12, FontWeight = FontWeight.SemiBold,
+            Foreground = Brush.Parse("#1E1E1E") });
+        Grid.SetColumn(details, 1);
+        grid.Children.Add(details);
+        var button = new Button { Classes = { "doc_catalog_tile" }, Content = grid, Width = 220, Height = 90,
+            Margin = new Thickness(0, 0, 8, 8), Padding = new Thickness(10), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        ToolTip.SetTip(button, name);
+        button.Click += (_, _) => AddChoice(choice);
+        var service = AppComposition.Services?.GetService<IPosCatalogService>();
+        if (service is not null)
+        {
+            var tokenSource = new CancellationTokenSource();
+            button.DetachedFromVisualTree += (_, _) => tokenSource.Cancel();
+            _ = LoadPhotoAsync();
+            async Task LoadPhotoAsync()
+            {
+                try
+                {
+                    var bitmap = await ArticleBitmapAsync(service, choice.Article.Id, tokenSource.Token);
+                    if (bitmap is null || tokenSource.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    preview.Child = new Image { Source = bitmap, Stretch = Stretch.Uniform };
+                }
+                catch (Exception) { /* The article remains selectable with its initials. */ }
+            }
+        }
+        return button;
     }
 
     private Button PadButton(string text, bool selected, Action click)
     {
-        var button = new Button
-        {
-            Classes = { "pos_menu_button", "pos_menu_button_green", "bo_new_doc_pad_button" },
-            Content = new TextBlock { Classes = { "pos_menu_caption" }, Text = text }
-        };
-        if (selected)
-        {
-            button.Classes.Add("pos_menu_button_selected");
-        }
-
+        var button = new Button { Classes = { "doc_catalog_tile" }, Content = text, Height = 36,
+            Padding = new Thickness(12, 4), Margin = new Thickness(0, 0, 4, 0), FontSize = 13 };
+        if (selected) button.Classes.Add("selected");
         button.Click += (_, _) => click();
         return button;
     }
-
     private IReadOnlyList<PosMenuItem> SubfamiliesForPad()
     {
         if (_padFamilyId is null)
@@ -1132,6 +2246,7 @@ public partial class NewDocumentWindow : UserControl
         _editorOpen = true;
         EditQuantity.IsReadOnly = string.IsNullOrWhiteSpace(line.SerialNumber) == false;
         FillEditor(line.Code, line.Designation, line.Family, line.Price, line.Quantity, line.Discount, line.VatRateId, line.Notes, line.SerialNumber, line.VatExemptionId);
+        LoadEditArticleImage(line.ArticleId);
         LineEditor.IsVisible = true;
     }
 
@@ -1156,7 +2271,7 @@ public partial class NewDocumentWindow : UserControl
         EditNotes.Text = notes ?? string.Empty;
         EditSerial.Text = serialNumber ?? string.Empty;
         EditQuantity.IsReadOnly = string.IsNullOrWhiteSpace(serialNumber) == false;
-        EditError.Text = string.Empty;
+        ClearEditError();
         var vatIndex = _vatRates.FindIndex(item => item.Id == vatRateId);
         EditVat.SelectedIndex = vatIndex >= 0 ? vatIndex : 0;
         SelectExemption(vatExemptionId);
@@ -1250,19 +2365,19 @@ public partial class NewDocumentWindow : UserControl
         var serial = EditSerial.Text?.Trim();
         if (string.IsNullOrWhiteSpace(serial) == false && quantity != 1)
         {
-            EditError.Text = "Artigos com número de série têm de ter quantidade 1.";
+            ShowEditError("Artigos com número de série têm de ter quantidade 1.");
             return;
         }
 
         if (quantity <= 0)
         {
-            EditError.Text = "A quantidade tem de ser maior que zero.";
+            ShowEditError("A quantidade tem de ser maior que zero.");
             return;
         }
 
         if (discount < 0 || discount > 100)
         {
-            EditError.Text = "O desconto tem de estar entre 0 e 100.";
+            ShowEditError("O desconto tem de estar entre 0 e 100.");
             return;
         }
 
@@ -1274,7 +2389,7 @@ public partial class NewDocumentWindow : UserControl
             exemptionId = SelectedExemptionId();
             if (exemptionId is null || exemptionId == Guid.Empty)
             {
-                EditError.Text = "Indique o motivo de isenção de IVA.";
+                ShowEditError("Indique o motivo de isenção de IVA.");
                 return;
             }
         }
@@ -1332,6 +2447,8 @@ public partial class NewDocumentWindow : UserControl
 
     private void CloseEditor()
     {
+        _editImageLoad?.Cancel();
+        EditArticleImage.Source = null;
         EditQuantity.IsReadOnly = false;
         LineEditor.IsVisible = false;
         _editorOpen = false;
@@ -1344,12 +2461,18 @@ public partial class NewDocumentWindow : UserControl
         LinesGrid.ItemsSource = null;
         LinesGrid.ItemsSource = _lines.ToList();
         LinesGrid.SelectedItem = null;
+        LinesEmpty.IsVisible = _lines.Count == 0;
         RefreshTotal();
     }
 
     private void RefreshTotal()
     {
-        TotalLabel.Text = "Total: " + Money(_lines.Sum(line => line.GrossTotal));
+        var net = _lines.Sum(line => line.NetTotal);
+        var gross = _lines.Sum(line => line.GrossTotal);
+        TotalNetLabel.Text = Money(net);
+        TotalTaxLabel.Text = Money(gross - net);
+        TotalLabel.Text = Money(gross);
+        SyncSinglePaymentEntryAmountWithTotal();
     }
 
     private PosVatOption? SelectedVat()
@@ -1387,9 +2510,11 @@ public partial class NewDocumentWindow : UserControl
         return _catalog.FirstOrDefault(item => item.Article.Id == article.Id)?.Family ?? string.Empty;
     }
 
-    private void ApplyFilter()
+    private async Task ApplyFilterAsync()
     {
+        var ticket = ++_articleSearch;
         _matches.Clear();
+        _serialMatches.Clear();
         ArticleSuggestList.Children.Clear();
         var term = ArticleSearch.Text?.Trim();
         if (string.IsNullOrEmpty(term))
@@ -1398,21 +2523,292 @@ public partial class NewDocumentWindow : UserControl
             return;
         }
 
-        _matches.AddRange(_catalog.Where(item => item.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase)).Take(8));
+        _matches.AddRange(_catalog.Where(item => (_searchSubfamily is null || item.Article.SubfamilyId == _searchSubfamily) && TextSearch.Contains(item.SearchText, term)).Take(8));
         foreach (var choice in _matches)
         {
             var match = choice;
-            var button = new Button
-            {
-                Classes = { "bo_report_row" },
-                Content = $"{match.Code}  {match.Designation}",
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
-            };
-            button.Click += (_, _) => AddChoice(match);
-            ArticleSuggestList.Children.Add(button);
+            ArticleSuggestList.Children.Add(SuggestArticle(match));
         }
 
         ArticleSuggest.IsVisible = _matches.Count > 0;
+        await Task.Delay(250);
+        if (ticket != _articleSearch || string.Equals(ArticleSearch.Text?.Trim(), term, StringComparison.Ordinal) == false)
+        {
+            return;
+        }
+
+        var stock = AppComposition.Services?.GetService<IStockManagementService>();
+        if (stock is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<StockSerialChoice> rows;
+        try
+        {
+            rows = await stock.SearchAvailableSerialsAsync(term);
+        }
+        catch (Exception exception)
+        {
+            ShowDocumentError(exception.Message);
+            return;
+        }
+
+        if (ticket != _articleSearch)
+        {
+            return;
+        }
+
+        foreach (var row in rows.Where(row => _searchSubfamily is null || _catalog.Any(item => item.Article.Id == row.ArticleId && item.Article.SubfamilyId == _searchSubfamily)).Take(8))
+        {
+            var serial = row;
+            _serialMatches.Add(serial);
+            ArticleSuggestList.Children.Add(SuggestSerial(serial));
+        }
+
+        ArticleSuggest.IsVisible = ArticleSuggestList.Children.Count > 0;
+    }
+
+    private Button SuggestArticle(CatalogChoice match)
+    {
+        return SuggestRow(
+            match.Article.Id,
+            "Artigo",
+            "bo_suggest_kind_article",
+            match.Code,
+            serial: false,
+            match.Designation,
+            () => AddChoice(match));
+    }
+
+    private Button SuggestSerial(StockSerialChoice serial)
+    {
+        return SuggestRow(
+            serial.ArticleId,
+            "Série",
+            "bo_suggest_kind_serial",
+            serial.SerialNumber,
+            serial: true,
+            $"{serial.Code}  ·  {serial.Designation}",
+            () => AddSerial(serial));
+    }
+
+    private Button SuggestRow(
+        Guid articleId,
+        string kind,
+        string kindClass,
+        string title,
+        bool serial,
+        string detail,
+        Action click)
+    {
+        var text = new StackPanel { Spacing = 0, VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Classes = { serial ? "bo_suggest_serial" : "bo_suggest_code" },
+            Text = title
+        });
+        text.Children.Add(new TextBlock { Classes = { "bo_suggest_meta" }, Text = detail });
+        var thumb = CreateArticleThumb(articleId);
+        var body = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children =
+            {
+                thumb,
+                new Border
+                {
+                    Classes = { "bo_suggest_badge", kindClass },
+                    Child = new TextBlock { Classes = { "bo_suggest_badge_text" }, Text = kind }
+                },
+                text
+            }
+        };
+        var button = new Button
+        {
+            Classes = { "bo_suggest_row" },
+            Content = body,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private void InstallLineImageColumn()
+    {
+        // Columns: Ref. | image | Descrição | ...
+        if (LinesGrid.Columns.Count < 2 || LinesGrid.Columns[1] is not DataGridTemplateColumn)
+        {
+            return;
+        }
+
+        LinesGrid.Columns.RemoveAt(1);
+        LinesGrid.Columns.Insert(1, new DataGridTemplateColumn
+        {
+            Header = string.Empty,
+            Width = new DataGridLength(52),
+            MinWidth = 52,
+            MaxWidth = 52,
+            CanUserResize = false,
+            CanUserSort = false,
+            CanUserReorder = false,
+            CellTemplate = new FuncDataTemplate<NewDocumentLine>((line, _) => CreateArticleThumb(line.ArticleId), supportsRecycling: false)
+        });
+    }
+
+    private Border CreateArticleThumb(Guid articleId)
+    {
+        var image = new Image
+        {
+            Classes = { "bo_listing_thumb" },
+            Width = 30,
+            Height = 30,
+            Stretch = Stretch.Uniform
+        };
+        var frame = new Border
+        {
+            Classes = { "bo_listing_thumb_frame" },
+            Child = image,
+            ClipToBounds = true,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        BindArticleThumb(frame, articleId);
+        return frame;
+    }
+
+    private void BindArticleThumb(Border frame, Guid articleId)
+    {
+        if (frame.Child is not Image image)
+        {
+            return;
+        }
+
+        image.Source = null;
+        if (articleId == Guid.Empty)
+        {
+            return;
+        }
+
+        var service = AppComposition.Services?.GetService<IPosCatalogService>();
+        if (service is null)
+        {
+            return;
+        }
+
+        var tokenSource = new CancellationTokenSource();
+        frame.DetachedFromVisualTree += (_, _) => tokenSource.Cancel();
+        _ = LoadAsync();
+
+        async Task LoadAsync()
+        {
+            try
+            {
+                var bitmap = await ArticleBitmapAsync(service, articleId, tokenSource.Token);
+                if (bitmap is null || tokenSource.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (tokenSource.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    image.Source = bitmap;
+                });
+            }
+            catch (Exception)
+            {
+                // Keep the empty thumb when the article has no image.
+            }
+        }
+    }
+
+    private Task<Bitmap?> ArticleBitmapAsync(IPosCatalogService service, Guid articleId, CancellationToken token)
+    {
+        if (_articleBitmaps.TryGetValue(articleId, out var cached))
+        {
+            return Task.FromResult(cached);
+        }
+
+        if (_articleBitmapLoads.TryGetValue(articleId, out var pending))
+        {
+            return pending.WaitAsync(token);
+        }
+
+        var load = LoadArticleBitmapAsync(service, articleId);
+        _articleBitmapLoads[articleId] = load;
+        return load.WaitAsync(token);
+    }
+
+    private async Task<Bitmap?> LoadArticleBitmapAsync(IPosCatalogService service, Guid articleId)
+    {
+        try
+        {
+            var data = await service.GetButtonImageAsync(ButtonImageKind.Article, articleId, CancellationToken.None);
+            Bitmap? bitmap = null;
+            if (string.IsNullOrWhiteSpace(data) == false)
+            {
+                bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data));
+            }
+
+            _articleBitmaps[articleId] = bitmap;
+            return bitmap;
+        }
+        finally
+        {
+            _articleBitmapLoads.Remove(articleId);
+        }
+    }
+
+    private void LoadEditArticleImage(Guid articleId)
+    {
+        _editImageLoad?.Cancel();
+        _editImageLoad?.Dispose();
+        _editImageLoad = new CancellationTokenSource();
+        EditArticleImage.Source = null;
+        if (articleId == Guid.Empty)
+        {
+            return;
+        }
+
+        var service = AppComposition.Services?.GetService<IPosCatalogService>();
+        if (service is null)
+        {
+            return;
+        }
+
+        var token = _editImageLoad.Token;
+        _ = LoadAsync();
+
+        async Task LoadAsync()
+        {
+            try
+            {
+                var bitmap = await ArticleBitmapAsync(service, articleId, token);
+                if (bitmap is null || token.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
+                    EditArticleImage.Source = bitmap;
+                });
+            }
+            catch (Exception)
+            {
+                // Editor stays usable without a thumbnail.
+            }
+        }
     }
 
     private static string FamilyName(PosCatalog catalog, PosArticle article)
@@ -1431,11 +2827,81 @@ public partial class NewDocumentWindow : UserControl
     {
         try
         {
+            if (PosDocumentRules.IsCreditNote(SelectedType()?.Acronym))
+            {
+                await PreviewCreditNoteAsync();
+                return;
+            }
+
             await IssueAsync(draft: true, close: false);
         }
         catch (Exception exception)
         {
-            ErrorLabel.Text = exception.Message;
+            ShowDocumentError(exception.Message);
+        }
+    }
+
+    /// <summary>
+    /// Credit-note preview writes a local PDF and leaves Emit available.
+    /// It must not insert a draft or reserve the source document quantity.
+    /// </summary>
+    private async Task PreviewCreditNoteAsync()
+    {
+        var type = SelectedType();
+        var services = AppComposition.Services;
+        if (type is null || services is null)
+        {
+            return;
+        }
+
+        if (_lines.Count == 0)
+        {
+            ShowDocumentError("Adicione artigos ao documento.");
+            return;
+        }
+
+        if (_customerId is not Guid customerId)
+        {
+            ShowDocumentError("Escolha ou crie um cliente.");
+            return;
+        }
+
+        var documents = services.GetRequiredService<IPosDocumentService>();
+        var transport = RequiresTransport();
+        var saleLines = _lines.Select(line => new PosSaleLine(
+            line.ArticleId,
+            line.Quantity,
+            line.NetUnitPrice,
+            line.Discount,
+            line.VatRateId,
+            line.Notes,
+            line.SerialNumber,
+            line.Price,
+            line.PriceIncludesVat,
+            line.VatExemptionId)).ToList();
+        var header = new PosDocumentHeader
+        {
+            PaymentConditionId = SelectedId(PaymentBox),
+            CurrencyId = SelectedId(CurrencyBox),
+            ParentDocumentId = ListingFilters.SelectedDocumentId(OriginBox),
+            Notes = NotesBox.Text,
+            IsDraft = true,
+            PreviewOnly = true,
+            ShipTo = transport ? ReadDestination() : null,
+            ShipFrom = transport ? ReadOrigin() : null
+        };
+        var preview = await documents.IssueDocumentAsync(type.Acronym, customerId, saleLines, header);
+        if (preview.Succeeded == false)
+        {
+            ShowDocumentError(preview.Error ?? "Não foi possível pré-visualizar a nota de crédito.");
+            return;
+        }
+
+        var path = await WriteLocalPreviewAsync(documents);
+        if (path is not null && PreviewRequested is not null)
+        {
+            ClearDocumentError();
+            await PreviewRequested(path, "Pré-visualização", null);
         }
     }
 
@@ -1477,8 +2943,13 @@ public partial class NewDocumentWindow : UserControl
     private bool ShowsFinalConsumer()
     {
         return _customerIsFinal
-            || string.Equals(CustomerName.Text?.Trim(), "Consumidor Final", StringComparison.OrdinalIgnoreCase);
+            || PosDocumentRules.IsFinalConsumerBuyer(CustomerName.Text, CustomerFiscal.Text);
     }
+
+    private static string FinalConsumerInvoiceMessage()
+        => PreferenceLabels.Text(
+            "dialog_message_cant_create_cc_document_with_default_entity",
+            PosDocumentRules.FinalConsumerInvoiceRefusal);
 
     private void ClearCustomer()
     {
@@ -1547,7 +3018,7 @@ public partial class NewDocumentWindow : UserControl
             }
 
             CustomerSuggest.IsOpen = _customerMatches.Count > 0;
-            ErrorLabel.Text = _customerMatches.Count == 0 ? "Não foi encontrado nenhum cliente." : string.Empty;
+            ShowDocumentError(_customerMatches.Count == 0 ? "Não foi encontrado nenhum cliente." : string.Empty);
         }
         catch (Exception)
         {
@@ -1557,7 +3028,7 @@ public partial class NewDocumentWindow : UserControl
             }
 
             HideCustomerSuggest();
-            ErrorLabel.Text = "Não foi possível pesquisar os clientes.";
+            ShowDocumentError("Não foi possível pesquisar os clientes.");
         }
     }
 
@@ -1584,7 +3055,7 @@ public partial class NewDocumentWindow : UserControl
         var services = AppComposition.Services;
         if (services is null || string.IsNullOrWhiteSpace(text))
         {
-            ErrorLabel.Text = "Indique o nome, o NIF ou o cartão do cliente.";
+            ShowDocumentError("Indique o nome, o NIF ou o cartão do cliente.");
             return;
         }
 
@@ -1596,26 +3067,26 @@ public partial class NewDocumentWindow : UserControl
         catch (Exception)
         {
             CustomerOverlay.IsVisible = false;
-            ErrorLabel.Text = "Não foi possível pesquisar os clientes.";
+            ShowDocumentError("Não foi possível pesquisar os clientes.");
             return;
         }
 
         if (matches.Count == 0)
         {
             CustomerOverlay.IsVisible = false;
-            ErrorLabel.Text = "Não foi encontrado nenhum cliente.";
+            ShowDocumentError("Não foi encontrado nenhum cliente.");
             return;
         }
 
         if (selectUnique && matches.Count == 1)
         {
-            ErrorLabel.Text = string.Empty;
+            ClearDocumentError();
             CustomerOverlay.IsVisible = false;
             ShowCustomer(matches[0]);
             return;
         }
 
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         CustomerList.Children.Clear();
         foreach (var match in matches)
         {
@@ -1646,6 +3117,13 @@ public partial class NewDocumentWindow : UserControl
             return;
         }
 
+        if (PosDocumentRules.DefaultsToFinalConsumer(SelectedType()?.Acronym) == false)
+        {
+            ClearCustomer();
+            ClearDocumentError();
+            return;
+        }
+
         var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync();
         if (customer is null)
         {
@@ -1653,12 +3131,12 @@ public partial class NewDocumentWindow : UserControl
             _customer = null;
             CustomerName.Text = string.Empty;
             CustomerFiscal.Text = string.Empty;
-            ErrorLabel.Text = "Cliente consumidor final não encontrado.";
+            ShowDocumentError("Cliente consumidor final não encontrado.");
             return;
         }
 
         ShowCustomer(customer);
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
     }
 
     private async void OnNewCustomerClick(object? sender, RoutedEventArgs e)
@@ -1691,7 +3169,7 @@ public partial class NewDocumentWindow : UserControl
             customer = await services.GetRequiredService<IPosCustomerService>().FindAsync(id);
             if (customer is null)
             {
-                ErrorLabel.Text = "Não foi possível abrir o cliente.";
+                ShowDocumentError("Não foi possível abrir o cliente.");
                 return;
             }
         }
@@ -1699,6 +3177,14 @@ public partial class NewDocumentWindow : UserControl
         _filling = true;
         _editorCustomerId = customer?.Id;
         CustomerEditorTitle.Text = create ? "Novo cliente" : "Editar cliente";
+        if (create)
+        {
+            DialogTitleIcons.ApplyCreate(CustomerEditorTitleIcon);
+        }
+        else
+        {
+            DialogTitleIcons.ApplyEdit(CustomerEditorTitleIcon);
+        }
         EditorName.Text = customer?.Name ?? CustomerName.Text ?? string.Empty;
         EditorFiscal.Text = customer?.FiscalNumber ?? CustomerFiscal.Text ?? string.Empty;
         EditorCard.Text = customer?.CardNumber ?? string.Empty;
@@ -1712,10 +3198,15 @@ public partial class NewDocumentWindow : UserControl
         EditorNotes.Text = customer?.Notes ?? string.Empty;
         SelectLookup(EditorType, _customerTypes, customer?.CustomerTypeId);
         SelectLookup(EditorPrice, _priceTypes, customer?.PriceTypeId);
-        SelectLookup(EditorCountry, _countries, customer?.CountryId, customer?.Country ?? "Portugal");
+        // Novo: país da empresa (origem da BD), não hardcoded Portugal.
+        SelectLookup(
+            EditorCountry,
+            _countries,
+            customer?.CountryId,
+            customer?.Country ?? _company.Country);
         EditorError.Text = string.Empty;
         _filling = false;
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         CustomerEditor.IsVisible = true;
     }
 
@@ -1735,26 +3226,161 @@ public partial class NewDocumentWindow : UserControl
 
     private static void SelectLookup(ComboBox box, IReadOnlyList<LookupOption> items, Guid? id, string? label = null)
     {
+        var list = items.ToList();
         var index = id is Guid value && value != Guid.Empty
-            ? items.ToList().FindIndex(item => item.Id == value)
+            ? list.FindIndex(item => item.Id == value)
             : -1;
         if (index < 0 && string.IsNullOrWhiteSpace(label) == false)
         {
-            index = items.ToList().FindIndex(item => item.Label.Contains(label, StringComparison.OrdinalIgnoreCase));
+            // Meta = ISO Code2 (ex. AO) quando GetCompanyAddress devolve o código em vez do nome.
+            index = list.FindIndex(item =>
+                string.Equals(item.Meta, label, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                index = list.FindIndex(item =>
+                    item.Label.Contains(label, StringComparison.OrdinalIgnoreCase));
+            }
         }
 
-        box.SelectedIndex = index >= 0 ? index : (items.Count > 0 ? 0 : -1);
+        box.SelectedIndex = index >= 0 ? index : (list.Count > 0 ? 0 : -1);
     }
 
     private void OnCustomerEditorCancel(object? sender, RoutedEventArgs e) => CustomerEditor.IsVisible = false;
 
     private async void OnCustomerViesClick(object? sender, RoutedEventArgs e) => await CompleteCustomerVatAsync(force: true);
 
-    private async void OnCustomerFiscalLostFocus(object? sender, RoutedEventArgs e) => await CompleteCustomerVatAsync(force: false);
+    private async void OnCustomerPostalClick(object? sender, RoutedEventArgs e) => await CompleteCustomerPostalAsync(force: true);
+
+    private async void OnCustomerPostalLostFocus(object? sender, RoutedEventArgs e) => await CompleteCustomerPostalAsync(force: false);
+
+    private async Task<IReadOnlyList<PostalLocalityMatch>> SearchEditorPostalAsync(string term)
+    {
+        var countryId = LookupId(EditorCountry, _countries);
+        if (countryId is null || countryId == Guid.Empty)
+        {
+            return [];
+        }
+
+        var listing = AppComposition.Services?.GetService<IBackOfficeListingService>();
+        if (listing is null)
+        {
+            return [];
+        }
+
+        return await listing.SearchPostalLocalitiesAsync(countryId.Value, term, 12);
+    }
+
+    private void ApplyEditorPostal(PostalLocalityMatch match)
+    {
+        var wasFilling = _filling;
+        _filling = true;
+        PostalZipSuggest.Apply(match, EditorZip, EditorAddress, EditorLocality, EditorCity);
+        EditorError.Text = string.Empty;
+        _filling = wasFilling;
+    }
+
+    private void AttachCompanyPostal(TextBox postal, TextBox? address, TextBox? city = null, TextBox? region = null)
+    {
+        if (postal.Parent is not Panel host)
+        {
+            return;
+        }
+
+        void ApplyMatch(PostalLocalityMatch match) => PostalZipSuggest.Apply(match, postal, address, null, city, region);
+        PostalZipSuggest.Attach(postal, host, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        if (address?.Parent is Panel addressHost)
+        {
+            PostalZipSuggest.Attach(address, addressHost, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        }
+
+        if (city?.Parent is Panel cityHost)
+        {
+            PostalZipSuggest.Attach(city, cityHost, PostalZipSuggest.SearchCompanyAsync, ApplyMatch);
+        }
+    }
+
+    private async Task CompleteCustomerPostalAsync(bool force)
+    {
+        if (CustomerEditor.IsVisible == false || _filling || PostalZipSuggest.IgnoreLostFocus)
+        {
+            return;
+        }
+
+        var zip = EditorZip.Text?.Trim() ?? string.Empty;
+        if (zip.Length < 2)
+        {
+            if (force)
+            {
+                EditorError.Text = "Indique o código-postal.";
+            }
+
+            return;
+        }
+
+        var countryId = LookupId(EditorCountry, _countries);
+        if (countryId is null || countryId == Guid.Empty)
+        {
+            if (force)
+            {
+                EditorError.Text = "Selecione o país antes de procurar o código-postal.";
+            }
+
+            return;
+        }
+
+        var services = AppComposition.Services;
+        var listing = services?.GetService<IBackOfficeListingService>();
+        if (listing is null)
+        {
+            return;
+        }
+
+        var trigger = force ? PostalSearchTrigger.Explicit : PostalSearchTrigger.AutoComplete;
+        var matches = await listing.SearchPostalLocalitiesAsync(countryId.Value, zip, trigger: trigger);
+
+        if (PostalLocalitySelection.ShouldOfferPicker(matches, zip, force)
+            && EditorZip.Parent is Panel zipHost)
+        {
+            PostalZipSuggest.ShowSuggestions(EditorZip, zipHost, matches, ApplyEditorPostal);
+            return;
+        }
+
+        var match = PostalLocalitySelection.ChooseForAutoFill(matches, zip, force);
+        if (match is null)
+        {
+            return;
+        }
+
+        ApplyEditorPostal(match);
+        if (force && string.IsNullOrWhiteSpace(match.Locality) == false)
+        {
+            EditorError.Text = "Localidade preenchida a partir do código-postal.";
+        }
+    }
 
     private async Task CompleteCustomerVatAsync(bool force)
     {
-        if (_vatBusy || CustomerEditor.IsVisible == false || _filling)
+        if (CustomerEditor.IsVisible == false || _filling)
+        {
+            return;
+        }
+
+        // Same lock order as EntityListing.CompleteVatAsync: never hold _vatBusy while
+        // awaiting the preference check, or the lupa Click is swallowed by LostFocus.
+        if (force == false)
+        {
+            if (_vatBusy)
+            {
+                return;
+            }
+
+            if (await CustomerVatAutocompleteEnabledAsync() == false)
+            {
+                return;
+            }
+        }
+
+        if (_vatBusy)
         {
             return;
         }
@@ -1762,11 +3388,6 @@ public partial class NewDocumentWindow : UserControl
         _vatBusy = true;
         try
         {
-            if (force == false && await CustomerVatAutocompleteEnabledAsync() == false)
-            {
-                return;
-            }
-
             var fiscalNumber = EditorFiscal.Text?.Trim() ?? string.Empty;
             if (fiscalNumber.Length < 3)
             {
@@ -1971,6 +3592,24 @@ public partial class NewDocumentWindow : UserControl
         return index >= 0 && index < items.Count ? items[index].Id : null;
     }
 
+    private async Task LoadCompanyMarksAsync()
+    {
+        var services = AppComposition.Services;
+        if (services is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _companyMarks = await services.GetRequiredService<ICompanyFiscalMarkService>().LoadAsync();
+        }
+        catch
+        {
+            _companyMarks = CompanyFiscalMarkState.None;
+        }
+    }
+
     private async void OnIssueClick(object? sender, RoutedEventArgs e)
     {
         try
@@ -1979,7 +3618,7 @@ public partial class NewDocumentWindow : UserControl
         }
         catch (Exception exception)
         {
-            ErrorLabel.Text = exception.Message;
+            ShowDocumentError(exception.Message);
         }
     }
 
@@ -1994,7 +3633,7 @@ public partial class NewDocumentWindow : UserControl
 
         if (_lines.Count == 0)
         {
-            ErrorLabel.Text = "Adicione artigos ao documento.";
+            ShowDocumentError("Adicione artigos ao documento.");
             return;
         }
 
@@ -2002,7 +3641,7 @@ public partial class NewDocumentWindow : UserControl
             && _lines.Any(line => line.VatPercentage == 0m
                 && (line.VatExemptionId is null || line.VatExemptionId == Guid.Empty)))
         {
-            ErrorLabel.Text = "Há linhas com IVA a 0% sem motivo de isenção. Edite a linha e indique o motivo.";
+            ShowDocumentError("Há linhas com IVA a 0% sem motivo de isenção. Edite a linha e indique o motivo.");
             return;
         }
 
@@ -2013,16 +3652,31 @@ public partial class NewDocumentWindow : UserControl
             var transportError = PosDocumentRules.ValidateTransport(ReadDestination(), ReadOrigin(), countries);
             if (transportError is not null)
             {
-                ErrorLabel.Text = transportError;
+                ShowDocumentError(transportError);
                 TransportOverlay.IsVisible = true;
-                RefreshTransportDates();
+                RefreshTransportDates(notify: false);
                 return;
             }
         }
 
+        var invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(type.Acronym, CustomerName.Text, CustomerFiscal.Text);
+        if (invoiceRefusal is null && _customerIsFinal && _customerId is not null)
+        {
+            invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(
+                type.Acronym,
+                PosDocumentRules.FinalConsumerName,
+                CustomerFiscal.Text);
+        }
+
+        if (invoiceRefusal is not null)
+        {
+            ShowDocumentError(FinalConsumerInvoiceMessage());
+            return;
+        }
+
         if (_customerId is not Guid customerId)
         {
-            ErrorLabel.Text = "Escolha ou crie um cliente.";
+            ShowDocumentError("Escolha ou crie um cliente.");
             return;
         }
 
@@ -2030,8 +3684,85 @@ public partial class NewDocumentWindow : UserControl
             && PosDocumentRules.RequiresNamedCustomer(type.Acronym)
             && (_customerIsFinal || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(CustomerFiscal.Text)))
         {
-            ErrorLabel.Text = "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF. Use um cliente válido e tente novamente.";
+            ShowDocumentError(FinalConsumerInvoiceMessage());
             return;
+        }
+
+        if (draft == false
+            && PosDocumentRules.RequiresPaymentCondition(type.Acronym)
+            && SelectedId(PaymentBox) is null)
+        {
+            ShowDocumentError("Indique as condições de pagamento.");
+            PaymentBox.IsEnabled = true;
+            PaymentBox.Focus();
+            return;
+        }
+
+        if (draft == false)
+        {
+            var paymentError = ValidatePaymentMethodsForIssue();
+            if (paymentError is not null)
+            {
+                ShowDocumentError(paymentError);
+                return;
+            }
+        }
+
+        if (draft == false
+            && PosDocumentRules.RequiresSourceDocument(type.Acronym)
+            && ListingFilters.SelectedDocumentId(OriginBox) is null)
+        {
+            ShowDocumentError("Indique o documento de origem.");
+            OriginBox.Focus();
+            return;
+        }
+
+        if (draft == false
+            && PosDocumentRules.IsCreditNote(type.Acronym)
+            && string.IsNullOrWhiteSpace(NotesBox.Text))
+        {
+            ShowDocumentError("Indique o motivo da nota de crédito.");
+            NotesBox.Focus();
+            return;
+        }
+
+        var paymentMethods = BuildPaymentMethods();
+        if (draft == false && paymentMethods.Count > 0)
+        {
+            var configuration = services.GetService<Microsoft.Extensions.Configuration.IConfiguration>();
+            var module = configuration?["DatabaseSettings:Module"];
+            var angola = services.GetService<ISystemInformationService>()?.IsAngola() == true;
+            var total = _lines.Sum(line => line.GrossTotal);
+            var context = new PosDocumentRules.SettledSaleContext(
+                module,
+                total,
+                angola,
+                _companyMarks.RegimeArtigo53,
+                _companyMarks.VendedorAmbulante,
+                PosDocumentRules.AllLinesAreProducts(_lines.Select(line => line.ClassAcronym)),
+                PosDocumentRules.ResolveBuyerFiscalNumberForCap(
+                    CustomerFiscal.Text,
+                    _customerIsFinal,
+                    _customerIsFinal ? null : CustomerFiscal.Text));
+            if (string.Equals(type.Acronym, "FS", StringComparison.OrdinalIgnoreCase)
+                && PosDocumentRules.CanIssueSimplifiedInvoice(context) == false)
+            {
+                ShowDocumentError("A fatura simplificada não cabe neste total para o modo e o cliente indicados.");
+                return;
+            }
+
+            var buyerError = PosDocumentRules.ValidateCompanyBuyerForSettledSale(
+                context,
+                CustomerName.Text,
+                _customer?.Address,
+                CustomerFiscal.Text,
+                _customerIsFinal);
+            if (buyerError is not null
+                && string.Equals(PosDocumentRules.ResolveSettledSaleDocumentType(context), "FR", StringComparison.OrdinalIgnoreCase))
+            {
+                ShowDocumentError(buyerError);
+                return;
+            }
         }
 
         var documents = services.GetRequiredService<IPosDocumentService>();
@@ -2039,6 +3770,7 @@ public partial class NewDocumentWindow : UserControl
         {
             await documents.DeleteDraftAsync(previous);
             _previewDraftId = null;
+            DocumentListingRefresh.NotifyChanged(this);
         }
 
         var saleLines = _lines.Select(line => new PosSaleLine(
@@ -2057,6 +3789,7 @@ public partial class NewDocumentWindow : UserControl
             PaymentConditionId = SelectedId(PaymentBox),
             CurrencyId = SelectedId(CurrencyBox),
             ParentDocumentId = ListingFilters.SelectedDocumentId(OriginBox),
+            PaymentMethods = paymentMethods.Count > 0 ? paymentMethods : null,
             Notes = NotesBox.Text,
             IsDraft = draft,
             ShipTo = transport ? ReadDestination() : null,
@@ -2070,25 +3803,26 @@ public partial class NewDocumentWindow : UserControl
                 // Cloud: drafts must live on the API — never fall back to local-drafts.json.
                 if (IsCloudMode())
                 {
-                    ErrorLabel.Text = issued.Error ?? "Não foi possível gravar o rascunho na API.";
+                    ShowDocumentError(issued.Error ?? "Não foi possível gravar o rascunho na API.");
                     return;
                 }
 
                 var draftId = SaveLocalDraft(type, customerId, _lines.Sum(line => line.GrossTotal));
                 _previewDraftId = draftId;
+                DocumentListingRefresh.NotifyChanged(this);
                 if (close == false)
                 {
                     var preview = await WriteLocalPreviewAsync(documents);
                     if (preview is not null && PreviewRequested is not null)
                     {
-                        ErrorLabel.Text = string.Empty;
-                        await PreviewRequested(preview, "Pré-visualização");
+                        ClearDocumentError();
+                        await PreviewRequested(preview, "Pré-visualização", null);
                     }
 
                     return;
                 }
 
-                ErrorLabel.Text = string.Empty;
+                ClearDocumentError();
                 _closed?.TrySetResult(true);
                 return;
             }
@@ -2098,13 +3832,13 @@ public partial class NewDocumentWindow : UserControl
                 var preview = await WriteLocalPreviewAsync(documents);
                 if (preview is not null && PreviewRequested is not null)
                 {
-                    ErrorLabel.Text = string.Empty;
-                    await PreviewRequested(preview, "Pré-visualização");
+                    ClearDocumentError();
+                    await PreviewRequested(preview, "Pré-visualização", null);
                     return;
                 }
             }
 
-            ErrorLabel.Text = issued.Error ?? "Não foi possível emitir o documento.";
+            ShowDocumentError(issued.Error ?? "Não foi possível emitir o documento.");
             return;
         }
 
@@ -2129,19 +3863,21 @@ public partial class NewDocumentWindow : UserControl
             _previewDraftId = issued.DocumentId;
         }
 
+        DocumentListingRefresh.NotifyChanged(this);
         var path = await documents.CreateA4FileAsync(issued.DocumentId);
         if (close)
         {
             CreatedPdfPath = path;
             CreatedPdfTitle = issued.Number;
+            CreatedDocumentId = issued.DocumentId;
             _closed?.TrySetResult(true);
             return;
         }
 
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
         if (path is not null && PreviewRequested is not null)
         {
-            await PreviewRequested(path, "Pré-visualização");
+            await PreviewRequested(path, "Pré-visualização", issued.DocumentId);
         }
     }
 
@@ -2152,7 +3888,20 @@ public partial class NewDocumentWindow : UserControl
 
     private void RefreshIssueLabel()
     {
-        IssueLabel.Text = DraftBox.IsChecked == true ? "Gravar" : "Emitir A4";
+        if (DraftBox.IsChecked == true)
+        {
+            IssueLabel.Text = "Gravar";
+            return;
+        }
+
+        var originId = ListingFilters.SelectedDocumentId(OriginBox);
+        var originType = originId is Guid id
+            ? _documents.FirstOrDefault(item => item.Id == id)?.Code
+            : null;
+        IssueLabel.Text = PosDocumentRules.IsCreditNote(SelectedType()?.Acronym)
+            && PosDocumentRules.CreditNoteUsesTicket(originType)
+            ? "Emitir talão"
+            : "Emitir A4";
     }
 
     private Guid SaveLocalDraft(PosDocumentTypeOption type, Guid customerId, decimal total)
@@ -2180,10 +3929,11 @@ public partial class NewDocumentWindow : UserControl
                 Code = line.Code,
                 Designation = line.Designation,
                 Quantity = line.Quantity,
-                Price = line.Price,
+                Price = line.NetUnitPrice,
                 Discount = line.Discount,
                 VatRateId = line.VatRateId,
                 VatPercentage = line.VatPercentage,
+                PriceIncludesVat = line.PriceIncludesVat,
                 VatExemptionId = line.VatExemptionId,
                 Notes = line.Notes,
                 SerialNumber = line.SerialNumber
@@ -2323,12 +4073,12 @@ public partial class NewDocumentWindow : UserControl
     {
         if (_customer is null || _customer.IsFinalConsumer || string.IsNullOrWhiteSpace(_customer.Address))
         {
-            ErrorLabel.Text = "O cliente seleccionado não tem morada.";
+            ShowDocumentError("O cliente selecionado não tem morada.");
             return;
         }
 
         ApplyCustomerAddress();
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
     }
 
     private void OnUseCompanyAddress(object? sender, RoutedEventArgs e)
@@ -2344,12 +4094,17 @@ public partial class NewDocumentWindow : UserControl
             string.IsNullOrWhiteSpace(_company.PostalCode) ? "0000-000" : _company.PostalCode,
             string.IsNullOrWhiteSpace(_company.City) ? PosDocumentRules.Unknown : _company.City,
             string.IsNullOrWhiteSpace(_company.Country) ? "Portugal" : _company.Country);
-        ErrorLabel.Text = string.Empty;
+        ClearDocumentError();
     }
 
     private void OnCopyDestinationToOrigin(object? sender, RoutedEventArgs e)
     {
         CopyShip(ToAddress, ToRegion, ToPostal, ToCity, ToCountry, ToDate, ToTime, FromAddress, FromRegion, FromPostal, FromCity, FromCountry, FromDate, FromTime);
+    }
+
+    private void OnCopyOriginToDestination(object? sender, RoutedEventArgs e)
+    {
+        CopyShip(FromAddress, FromRegion, FromPostal, FromCity, FromCountry, FromDate, FromTime, ToAddress, ToRegion, ToPostal, ToCity, ToCountry, ToDate, ToTime);
     }
 
     private void ApplyCustomerAddress()
@@ -2513,6 +4268,7 @@ public partial class NewDocumentWindow : UserControl
     {
         public NewDocumentLine(PosArticle article, string family)
         {
+            ClassAcronym = article.ClassAcronym;
             ArticleId = article.Id;
             VatRateId = article.VatRateId;
             VatExemptionId = article.VatPercentage == 0m ? article.VatExemptionReasonId : null;
@@ -2536,6 +4292,7 @@ public partial class NewDocumentWindow : UserControl
 
         private NewDocumentLine(PosCopiedLine line, string family, decimal documentDiscount, Guid? articleExemptionId)
         {
+            ClassAcronym = PosDocumentRules.ProductsClassAcronym;
             ArticleId = line.ArticleId;
             VatRateId = line.VatRateId;
             // Se o rascunho não trouxer o motivo, usa o motivo do artigo quando o IVA é 0%.
@@ -2545,13 +4302,14 @@ public partial class NewDocumentWindow : UserControl
             Designation = line.Designation;
             Family = family;
             Quantity = line.Quantity;
-            Price = line.Price;
             Discount = DocumentLineCalculator.ExtractLineDiscount(line.Discount, documentDiscount);
-            PriceIncludesVat = false;
             VatPercentage = line.VatPercentage;
             SerialNumber = line.SerialNumber;
             Notes = line.Notes;
-            RecalculateNet();
+            var prices = DocumentReopenedLinePrice.FromStoredNet(line.Price, line.VatPercentage, line.PriceIncludesVat);
+            PriceIncludesVat = prices.PriceIncludesVat;
+            Price = prices.UnitPrice;
+            NetUnitPrice = prices.NetUnitPrice;
         }
 
         public static NewDocumentLine FromCopy(PosCopiedLine line, string family, decimal documentDiscount, Guid? articleExemptionId = null)
@@ -2560,6 +4318,8 @@ public partial class NewDocumentWindow : UserControl
         }
 
         public Guid ArticleId { get; }
+
+        public string ClassAcronym { get; }
 
         public Guid VatRateId { get; private set; }
 
@@ -2594,6 +4354,8 @@ public partial class NewDocumentWindow : UserControl
             : Designation + Environment.NewLine + SerialNumber;
 
         public decimal GrossTotal => Totals(PriceIncludesVat, Price, Quantity, Discount, VatPercentage).Gross;
+
+        public decimal NetTotal => Totals(PriceIncludesVat, Price, Quantity, Discount, VatPercentage).Net;
 
         public string QuantityText => Quantity.ToString("0.##");
 

@@ -1,15 +1,16 @@
-﻿<UserControl xmlns="https://github.com/avaloniaui"
+<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:views="using:LogicPOS.App.Views"
-             x:Class="LogicPOS.App.Views.StockManagementView">
+             x:Class="LogicPOS.App.Views.StockManagementView"
+             Classes="bo_listing">
     <Panel>
         <Border Classes="bo_doc_page">
             <DockPanel>
                 <StackPanel Classes="bo_doc_header" DockPanel.Dock="Top">
                     <Border Classes="bo_page_header">
                         <DockPanel>
-                            <StackPanel Classes="bo_page_actions" DockPanel.Dock="Right">
+                            <StackPanel x:Name="ActionBar" Classes="bo_page_actions" DockPanel.Dock="Right">
                                 <Button x:Name="BtnInsert" Classes="bo_page_action" Click="OnInsertClick" ToolTip.Tip="Inserir">
                                     <StackPanel Classes="bo_doc_action_content">
                                         <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_w.svg" />
@@ -18,7 +19,7 @@
                                 </Button>
                                 <Button x:Name="BtnEdit" Classes="bo_page_action" Click="OnEditClick" ToolTip.Tip="Editar">
                                     <StackPanel Classes="bo_doc_action_content">
-                                        <Image Classes="bo_doc_action_icon" Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_edit_w.png" />
+                                        <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_editar_w.svg" />
                                         <TextBlock Classes="bo_doc_action_text" Text="Editar" />
                                     </StackPanel>
                                 </Button>
@@ -30,26 +31,26 @@
                                 </Button>
                                 <Button x:Name="BtnOrigin" Classes="bo_page_action" Click="OnOriginClick" ToolTip.Tip="Doc. origem">
                                     <StackPanel Classes="bo_doc_action_content">
-                                        <Image Classes="bo_doc_action_icon" Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_open_w.png" />
+                                        <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_origem_w.svg" />
                                         <TextBlock Classes="bo_doc_action_text" Text="Doc. origem" />
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="BtnSale" Classes="bo_page_action" Click="OnSaleClick" ToolTip.Tip="Doc. venda">
                                     <StackPanel Classes="bo_doc_action_content">
-                                        <Image Classes="bo_doc_action_icon" Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_open_w.png" />
+                                        <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_ver_w.svg" />
                                         <TextBlock Classes="bo_doc_action_text" Text="Doc. venda" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="BtnBarcode" Classes="bo_page_action" Click="OnBarcodeClick" ToolTip.Tip="Cod. barras">
+                                <Button x:Name="BtnBarcode" Classes="bo_page_action" Click="OnBarcodeClick" ToolTip.Tip="Código de barras">
                                     <StackPanel Classes="bo_doc_action_content">
-                                        <Image Classes="bo_doc_action_icon" Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_print_w.png" />
-                                        <TextBlock Classes="bo_doc_action_text" Text="Cod. barras" />
+                                        <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_imprimir_w.svg" />
+                                        <TextBlock Classes="bo_doc_action_text" Text="Código de barras" />
                                     </StackPanel>
                                 </Button>
-                                <Button x:Name="BtnLocation" Classes="bo_page_action" Click="OnChangeLocationClick" ToolTip.Tip="Modif. Loc.">
+                                <Button x:Name="BtnLocation" Classes="bo_page_action" Click="OnChangeLocationClick" ToolTip.Tip="Modificar localização">
                                     <StackPanel Classes="bo_doc_action_content">
                                         <svg:Svg Classes="bo_doc_action_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_repor_b.svg" />
-                                        <TextBlock Classes="bo_doc_action_text" Text="Modif. Loc." />
+                                        <TextBlock Classes="bo_doc_action_text" Text="Modificar localização" />
                                     </StackPanel>
                                 </Button>
                                 <Button x:Name="BtnExchange" Classes="bo_page_action" Click="OnExchangeClick" ToolTip.Tip="Trocar">
@@ -59,29 +60,43 @@
                                     </StackPanel>
                                 </Button>
                             </StackPanel>
-                            <TextBlock Classes="bo_page_title" Text="Gestão de Stocks" />
+                            <StackPanel x:Name="PageTitleRow" Classes="bo_page_title_row">
+                                <svg:Svg Classes="bo_page_title_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_gestao_stocks.svg" />
+                                <TextBlock Classes="bo_page_title" Text="Gestão de Stocks" />
+                            </StackPanel>
                         </DockPanel>
                     </Border>
 
                     <StackPanel x:Name="TabHeaders" Classes="bo_entity_tab_headers">
-                        <Button x:Name="TabArticles" Classes="bo_entity_tab bo_entity_tab_on" Click="OnTabClick" Tag="articles" Content="Artigos" />
+                        <Button x:Name="TabHistory" Classes="bo_entity_tab bo_entity_tab_on" Click="OnTabClick" Tag="history" Content="Histórico" />
                         <Button x:Name="TabMovements" Classes="bo_entity_tab" Click="OnTabClick" Tag="movements" Content="Movimentos" />
-                        <Button x:Name="TabHistory" Classes="bo_entity_tab" Click="OnTabClick" Tag="history" Content="Histórico" />
+                        <Button x:Name="TabArticles" Classes="bo_entity_tab" Click="OnTabClick" Tag="articles" Content="Artigos" />
                         <Button x:Name="TabWarehouse" Classes="bo_entity_tab" Click="OnTabClick" Tag="warehouse" Content="Armazéns" />
                     </StackPanel>
 
-                    <DockPanel Classes="bo_doc_tools">
-                        <StackPanel Classes="bo_doc_filters" DockPanel.Dock="Left">
-                            <StackPanel x:Name="StartDateField" Classes="bo_doc_date_field">
-                                <TextBlock Classes="bo_doc_label" Text="Data Inicial" />
-                                <CalendarDatePicker x:Name="StartDate" Classes="bo_doc_date" />
-                            </StackPanel>
-                            <StackPanel x:Name="EndDateField" Classes="bo_doc_date_field">
-                                <TextBlock Classes="bo_doc_label" Text="Data Final" />
-                                <CalendarDatePicker x:Name="EndDate" Classes="bo_doc_date" />
-                            </StackPanel>
+                    <DockPanel x:Name="MobileBar" Classes="bo_mobile_bar" IsVisible="False">
+                        <Button Classes="bo_mobile_bar_button" DockPanel.Dock="Right" Content="Mais" Click="OnMobileMoreClick" />
+                        <Button Classes="bo_mobile_bar_button" DockPanel.Dock="Right" Content="Filtros" Click="OnMobileFilterClick" />
+                        <Border Classes="bo_listing_search">
+                            <DockPanel>
+                                <Button Classes="bo_listing_icon_button" DockPanel.Dock="Right" Click="OnSearchClick" ToolTip.Tip="Procurar">
+                                    <svg:Svg Classes="bo_listing_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_pesquisar_b.svg" />
+                                </Button>
+                                <TextBox x:Name="MobileSearchBox"
+                                         Classes="bo_listing_search_box"
+                                         PlaceholderText="Pesquisar"
+                                         TextChanged="OnMobileSearchChanged"
+                                         KeyUp="OnSearchKeyUp" />
+                            </DockPanel>
+                        </Border>
+                    </DockPanel>
+                    <DockPanel x:Name="DesktopTools" Classes="bo_doc_tools">
+                        <StackPanel x:Name="StockFilters" Classes="bo_doc_filters" DockPanel.Dock="Left">
+                            <views:PeriodRangeField x:Name="Period" />
                             <StackPanel x:Name="ArticleFilterField" Classes="bo_doc_date_field" IsVisible="False">
                                 <TextBlock Classes="bo_doc_label" Text="Artigo" />
+                                <ContentControl x:Name="StockClassification" />
                                 <AutoCompleteBox x:Name="FilterArticle" Classes="bo_article_search" />
                             </StackPanel>
                             <StackPanel x:Name="CustomerFilterField" Classes="bo_doc_date_field" IsVisible="False">
@@ -93,7 +108,11 @@
                             </Button>
                             <TextBlock x:Name="CountLabel" Classes="bo_doc_count_inline" Text="" />
                         </StackPanel>
-                        <StackPanel Classes="bo_listing_tools" DockPanel.Dock="Right">
+                        <TextBlock x:Name="Notice" Classes="bo_doc_count" DockPanel.Dock="Left" IsVisible="False" Text="" />
+                        <DockPanel Classes="bo_listing_tools">
+                            <Button Classes="bo_listing_icon_button" DockPanel.Dock="Right" Click="OnMoreClick" ToolTip.Tip="Mais">
+                                <svg:Svg Classes="bo_listing_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_repor_b.svg" />
+                            </Button>
                             <Border Classes="bo_listing_search bo_listing_search_wide">
                                 <DockPanel>
                                     <Button x:Name="SearchClear"
@@ -111,15 +130,16 @@
                                              TextChanged="OnSearchTextChanged" />
                                 </DockPanel>
                             </Border>
-                            <Button Classes="bo_listing_icon_button" Click="OnMoreClick" ToolTip.Tip="Mais">
-                                <svg:Svg Classes="bo_listing_icon" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_repor_b.svg" />
-                            </Button>
-                        </StackPanel>
-                        <TextBlock x:Name="Notice" Classes="bo_doc_count" IsVisible="False" Text="" />
+                        </DockPanel>
                     </DockPanel>
                 </StackPanel>
 
                 <Panel>
+                    <ListBox x:Name="CardList"
+                             Classes="bo_listing_cards"
+                             IsVisible="False"
+                             SelectionMode="Single"
+                             Tapped="OnCardTapped" />
                     <DataGrid x:Name="Grid"
                               x:CompileBindings="False"
                               Classes="bo_doc_grid"
@@ -128,14 +148,15 @@
                               SelectionMode="Extended"
                               CanUserResizeColumns="True"
                               CanUserSortColumns="True"
-                              HeadersVisibility="Column" />
+                              HeadersVisibility="Column"
+                              DoubleTapped="OnGridDoubleTapped" />
                     <views:ListingBusy x:Name="Busy" />
                 </Panel>
             </DockPanel>
         </Border>
 
         <Panel x:Name="ConfirmOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame" Width="400" Height="300">
+            <Border Classes="login_alert_frame login_alert_message_box">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <StackPanel Classes="login_alert_title_row">
@@ -153,7 +174,7 @@
                                     <TextBlock Classes="login_alert_action_text" Text="Sim" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="login_alert_action" Click="OnConfirmNoClick">
+                            <Button Classes="login_alert_action action_secondary" Click="OnConfirmNoClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon"
                                            Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
@@ -171,15 +192,69 @@
             </Border>
         </Panel>
 
-        <Panel x:Name="EditorOverlay" Classes="login_alert_overlay" IsVisible="False">
-            <Border Classes="login_alert_frame bo_entity_editor bo_stock_editor bo_entity_editor_fit">
+        <Panel x:Name="FilterSheet" Classes="login_alert_overlay" IsVisible="False">
+            <Border Classes="login_alert_frame bo_mobile_sheet">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
                         <StackPanel Classes="login_alert_title_row">
-                            <Image Classes="login_alert_title_icon"
-                                   Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_info_window.png" />
-                            <TextBlock x:Name="EditorTitle" Classes="login_alert_title" Text="Movimento de stock" />
+                            <TextBlock Classes="login_alert_title" Text="Filtros" />
                         </StackPanel>
+                    </Border>
+                    <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
+                        <StackPanel Classes="login_alert_action_buttons">
+                            <Button Classes="login_alert_action" Click="OnMobileFilterApplyClick">
+                                <TextBlock Classes="login_alert_action_text" Text="Filtrar" />
+                            </Button>
+                            <Button Classes="login_alert_action action_secondary" Click="OnMobileFilterCloseClick">
+                                <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer>
+                        <StackPanel x:Name="FilterSheetHost" Classes="bo_entity_form" Spacing="12" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Panel>
+
+        <Panel x:Name="MoreSheet" Classes="login_alert_overlay" IsVisible="False">
+            <Border Classes="login_alert_frame bo_mobile_sheet">
+                <DockPanel Classes="login_alert_inner">
+                    <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
+                        <StackPanel Classes="login_alert_title_row">
+                            <TextBlock Classes="login_alert_title" Text="Mais" />
+                        </StackPanel>
+                    </Border>
+                    <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
+                        <StackPanel Classes="login_alert_action_buttons">
+                            <Button Classes="login_alert_action action_secondary" Click="OnMobileMoreCloseClick">
+                                <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer>
+                        <StackPanel x:Name="MoreSheetHost" Classes="bo_entity_form" Spacing="8" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Panel>
+
+        <Panel x:Name="EditorOverlay" Classes="login_alert_overlay" IsVisible="False">
+            <Border x:Name="EditorFrame" Classes="login_alert_frame bo_entity_editor bo_stock_editor bo_entity_editor_fit">
+                <DockPanel Classes="login_alert_inner">
+                    <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
+                        <DockPanel>
+                            <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnEditorCancelClick"
+                                    ToolTip.Tip="Fechar">
+                                <svg:Svg Classes="bo_window_icon"
+                                         Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                            </Button>
+                            <StackPanel Classes="login_alert_title_row">
+                                <Image x:Name="EditorTitleIcon" Classes="login_alert_title_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_info_window.png" />
+                                <TextBlock x:Name="EditorTitle" Classes="login_alert_title" Text="Movimento de stock" />
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
                     <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
                         <StackPanel Classes="login_alert_action_buttons">
@@ -190,7 +265,7 @@
                                     <TextBlock Classes="login_alert_action_text" Text="Guardar" />
                                 </StackPanel>
                             </Button>
-                            <Button Classes="login_alert_action" Click="OnEditorCancelClick">
+                            <Button Classes="login_alert_action action_secondary" Click="OnEditorCancelClick">
                                 <StackPanel Classes="login_alert_action_content">
                                     <Image Classes="login_alert_action_icon"
                                            Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />

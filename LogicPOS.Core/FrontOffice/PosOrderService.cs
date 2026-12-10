@@ -19,7 +19,10 @@ public sealed class PosStoredLine
         decimal netUnitPrice,
         string? ticketKey = null,
         decimal? unitPrice = null,
-        bool priceWithVat = false)
+        bool priceWithVat = false,
+        decimal? discount = null,
+        string? designation = null,
+        decimal? vatPercentage = null)
     {
         ArticleId = articleId;
         Quantity = quantity;
@@ -27,6 +30,9 @@ public sealed class PosStoredLine
         TicketKey = ticketKey;
         UnitPrice = unitPrice ?? netUnitPrice;
         PriceWithVat = priceWithVat;
+        Discount = discount;
+        Designation = designation;
+        VatPercentage = vatPercentage;
     }
 
     public string? TicketKey { get; }
@@ -40,19 +46,28 @@ public sealed class PosStoredLine
     public decimal UnitPrice { get; }
 
     public bool PriceWithVat { get; }
+
+    public decimal? Discount { get; }
+
+    public string? Designation { get; }
+
+    public decimal? VatPercentage { get; }
 }
 
 public sealed class PosOpenOrder
 {
-    public PosOpenOrder(Guid id, string label)
+    public PosOpenOrder(Guid id, string label, Guid? tableId = null)
     {
         Id = id;
         Label = label;
+        TableId = tableId;
     }
 
     public Guid Id { get; }
 
     public string Label { get; }
+
+    public Guid? TableId { get; }
 }
 
 public enum PosTableState
@@ -140,7 +155,8 @@ public sealed class PosOrderService : IPosOrderService
             line.ArticleId,
             line.Quantity,
             line.UnitPrice,
-            PriceIncludesVat: line.PriceWithVat)).ToList();
+            PriceIncludesVat: line.PriceWithVat,
+            Discount: line.Discount)).ToList();
 
         if (orderId is Guid existingId)
         {
@@ -232,7 +248,7 @@ public sealed class PosOrderService : IPosOrderService
         {
             var total = order.Tickets?.SelectMany(ticket => ticket.Details ?? Array.Empty<OrderDetail>()).Sum(detail => detail.TotalFinal) ?? 0m;
             var table = string.IsNullOrWhiteSpace(order.Table?.Designation) ? "Mesa" : order.Table!.Designation;
-            return new PosOpenOrder(order.Id, $"{table}   {order.CreatedAt:dd/MM HH:mm}   {total:C}");
+            return new PosOpenOrder(order.Id, $"{table}   {order.CreatedAt:dd/MM HH:mm}   {total:C}", order.TableId);
         }).ToList();
     }
 
@@ -357,7 +373,14 @@ public sealed class PosOrderService : IPosOrderService
             .Where(detail => detail.IsDeleted == false && detail.Ticket != null && detail.Ticket.OrderId == orderId)
             .ToListAsync(cancellationToken);
 
-        return details.Select(detail => new PosStoredLine(detail.ArticleId, detail.Quantity, detail.Price, detail.TicketId.ToString())).ToList();
+        return details.Select(detail => new PosStoredLine(
+            detail.ArticleId,
+            detail.Quantity,
+            detail.Price,
+            detail.TicketId.ToString(),
+            discount: detail.Discount,
+            designation: detail.Designation,
+            vatPercentage: detail.Vat)).ToList();
     }
 
     public async Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, CancellationToken cancellationToken = default)
@@ -396,6 +419,62 @@ public sealed class PosOrderService : IPosOrderService
             {
                 order.Tickets!.Remove(ticket);
             }
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+        return PosDocumentResult.Ok(string.Empty);
+    }
+
+    public async Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var order = await database.Orders
+            .Include(item => item.Tickets!)
+            .ThenInclude(ticket => ticket.Details)
+            .FirstOrDefaultAsync(item => item.Id == orderId && item.IsDeleted == false, cancellationToken);
+        if (order is null)
+        {
+            return PosDocumentResult.Fail("Ordem não encontrada.");
+        }
+
+        OrderDetail? detail = null;
+        Ticket? owner = null;
+        foreach (var ticket in order.Tickets ?? [])
+        {
+            detail = ticket.Details?.FirstOrDefault(item =>
+                item.IsDeleted == false
+                && item.ArticleId == articleId
+                && item.Price == unitPrice
+                && item.Quantity == quantity);
+            if (detail is not null)
+            {
+                owner = ticket;
+                break;
+            }
+        }
+
+        if (detail is null || owner is null)
+        {
+            return PosDocumentResult.Fail("Linha da ordem não encontrada.");
+        }
+
+        if (remainingQuantity <= 0)
+        {
+            owner.Details!.Remove(detail);
+            if (owner.Details.Count == 0)
+            {
+                order.Tickets!.Remove(owner);
+            }
+        }
+        else
+        {
+            var totals = DocumentLineCalculator.Calculate(remainingNetUnitPrice, remainingQuantity, detail.Discount, detail.Vat, useAgtRounding: false);
+            detail.Quantity = remainingQuantity;
+            detail.Price = remainingNetUnitPrice;
+            detail.TotalDiscount = totals.TotalDiscount;
+            detail.TotalTax = totals.TotalTax;
+            detail.TotalFinal = totals.TotalFinal;
         }
 
         await database.SaveChangesAsync(cancellationToken);
@@ -599,6 +678,49 @@ public sealed class PosOrderService : IPosOrderService
         await database.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task<PosDocumentResult> DeleteOpenOrderAsync(Guid orderId, CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var order = await database.Orders
+            .Include(item => item.Table)
+            .FirstOrDefaultAsync(item => item.Id == orderId && item.IsDeleted == false, cancellationToken);
+        if (order is null)
+        {
+            return PosDocumentResult.Fail("Ordem não encontrada.");
+        }
+
+        if (order.OrderStatus != OrderStatus.Open)
+        {
+            return PosDocumentResult.Fail("Só é possível eliminar ordens abertas.");
+        }
+
+        var tableId = order.TableId;
+        order.IsDeleted = true;
+        order.DeletedAt = DateTime.Now;
+        order.OrderStatus = OrderStatus.Closed;
+
+        if (tableId is Guid tid)
+        {
+            var stillOpen = await database.Orders.AnyAsync(
+                item => item.IsDeleted == false
+                    && item.Id != orderId
+                    && item.TableId == tid
+                    && item.OrderStatus == OrderStatus.Open,
+                cancellationToken);
+            if (stillOpen == false)
+            {
+                var table = await database.Tables.FirstOrDefaultAsync(
+                    item => item.Id == tid && item.IsDeleted == false,
+                    cancellationToken);
+                table?.Close();
+            }
+        }
+
+        await database.SaveChangesAsync(cancellationToken);
+        return PosDocumentResult.Ok(string.Empty);
+    }
+
     private static async Task<Guid> CurrentTerminalIdAsync(LogicPOSDbContext database, CancellationToken cancellationToken)
     {
         var hardwareId = MachineIdentity.HardwareId;
@@ -640,6 +762,7 @@ public sealed class PosOrderService : IPosOrderService
             .ToList();
 
         IReadOnlyList<PosCashReportLine> families = [];
+        IReadOnlyList<PosCashReportLine> payments = [];
         if (documentIds.Count > 0)
         {
             families = await database.DocumentDetails
@@ -651,6 +774,18 @@ public sealed class PosOrderService : IPosOrderService
                     Name = group.Key,
                     Quantity = group.Sum(item => item.Quantity),
                     Total = group.Sum(item => item.TotalFinal)
+                })
+                .ToListAsync(cancellationToken);
+
+            payments = await database.Set<DocumentPaymentMethod>()
+                .AsNoTracking()
+                .Where(item => documentIds.Contains(item.DocumentId))
+                .GroupBy(item => item.PaymentMethod!.Designation)
+                .Select(group => new PosCashReportLine
+                {
+                    Name = group.Key ?? string.Empty,
+                    Quantity = group.Count(),
+                    Total = group.Sum(item => item.Amount)
                 })
                 .ToListAsync(cancellationToken);
         }
@@ -666,7 +801,8 @@ public sealed class PosOrderService : IPosOrderService
             CashIn = cashIn,
             CashOut = cashOut,
             ClosingCash = closed != 0 ? closed : opening + cashIn - cashOut,
-            Families = families
+            Families = families,
+            Payments = payments
         };
     }
 

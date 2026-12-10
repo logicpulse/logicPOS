@@ -62,13 +62,15 @@ public interface IPosDocumentService
 {
     Task<PosDocumentResult> IssueSimplifiedInvoiceAsync(
         Guid customerId,
-        string paymentToken,
+        string? paymentToken,
         decimal discountPercent,
         decimal? amountDelivered,
         string? notes,
         IReadOnlyList<PosSaleLine> lines,
         string documentType = "FS",
         bool createMissingSeries = false,
+        string? invoiceFaceFiscalNumber = null,
+        IReadOnlyList<PosDocumentPaymentMethod>? paymentMethods = null,
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<string>> ListRecentAsync(CancellationToken cancellationToken = default);
@@ -80,6 +82,8 @@ public interface IPosDocumentService
     Task<string> GetSeriesLabelAsync(string documentType, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PosLookupItem>> ListPaymentConditionsAsync(CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<PosLookupItem>> ListPaymentMethodsAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PosLookupItem>> ListCurrenciesAsync(CancellationToken cancellationToken = default);
 
@@ -111,7 +115,9 @@ public interface IPosDocumentService
     /// <summary>Regras de código postal das tabelas auxiliares de países.</summary>
     Task<IReadOnlyList<PosCountryPostalRule>> ListCountryPostalRulesAsync(CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<PosLookupItem>> ListSourceDocumentsAsync(CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PosLookupItem>> ListSourceDocumentsAsync(
+        string? search = null,
+        CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<PosCopiedLine>> LoadDocumentLinesAsync(Guid documentId, CancellationToken cancellationToken = default);
 
@@ -129,14 +135,23 @@ public interface IPosDocumentService
         Guid customerId,
         IReadOnlyList<PosSaleLine> lines,
         PosDocumentHeader? header = null,
+        bool createMissingSeries = false,
         CancellationToken cancellationToken = default);
 
     Task<string?> CreateA4FileAsync(Guid documentId, CancellationToken cancellationToken = default);
+
+    /// <summary>Same paper decision as <see cref="PosDocumentRules.ChoosePrintPaper"/> for a stored document.</summary>
+    Task<bool> UsesTicketPaperAsync(Guid documentId, CancellationToken cancellationToken = default);
 
     Task<string?> CreateReceiptFileAsync(Guid receiptId, CancellationToken cancellationToken = default);
 
     /// <summary>Volta a comunicar uma guia já emitida à AT. Devolve o código ou o erro da AT.</summary>
     Task<PosAtSendResult> SendTransportDocumentToAtAsync(Guid documentId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Portugal waybill circulation gate for hosts without local EF (cloud). Null = may print/circulate.
+    /// </summary>
+    Task<string?> TryGetTransportCirculationRefusalAsync(Guid documentId, CancellationToken cancellationToken = default);
 
     /// <summary>GTK PosDocumentFinancePrintDialog options for an already-printed document.</summary>
     Task<DocumentPrintDialogOptions?> GetPrintDialogOptionsAsync(Guid documentId, CancellationToken cancellationToken = default);
@@ -235,6 +250,8 @@ public interface IPosOrderService
 
     Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, CancellationToken cancellationToken = default);
 
+    Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, CancellationToken cancellationToken = default);
+
     Task<PosDocumentResult> ChangeTableAsync(Guid orderId, Guid newTableId, CancellationToken cancellationToken = default);
 
     Task<PosDocumentResult> MoveLineAsync(Guid orderId, Guid destinationTableId, Guid articleId, decimal unitPrice, CancellationToken cancellationToken = default);
@@ -246,4 +263,7 @@ public interface IPosOrderService
     Task<PosCashReport?> GetDayCashReportAsync(CancellationToken cancellationToken = default);
 
     Task CloseAsync(Guid orderId, CancellationToken cancellationToken = default);
+
+    /// <summary>Cancels an open kitchen order (not a fiscal document).</summary>
+    Task<PosDocumentResult> DeleteOpenOrderAsync(Guid orderId, CancellationToken cancellationToken = default);
 }

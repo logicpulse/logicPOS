@@ -1,4 +1,5 @@
-using Microsoft.Data.Sqlite;
+﻿using Microsoft.Data.Sqlite;
+using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Core.Licensing;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.Core.Tests;
 
+[Collection(AppCompositionCollection.Name)]
 public sealed class PublicEditionStartupTests
 {
     private static void CleanupTestDirectory(DirectoryInfo root)
@@ -238,7 +240,7 @@ public sealed class PublicEditionStartupTests
                 customer.Id,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
-                CancellationToken.None);
+                cancellationToken: CancellationToken.None);
 
             Assert.Null(issued.Error);
             Assert.False(string.IsNullOrWhiteSpace(issued.Number));
@@ -302,13 +304,88 @@ public sealed class PublicEditionStartupTests
         }
         finally
         {
-            if (AppComposition.Services is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
+            CleanupPublicEdition(root, null);
+        }
+    }
 
-            SqliteConnection.ClearAllPools();
-            root.Delete(recursive: true);
+    [Fact]
+    public void Edition_setup_community_copy_does_not_promise_certified_invoicing()
+    {
+        var path = ResolveEditionSetupAxamlPath();
+        Assert.True(File.Exists(path), $"Missing {path}");
+        var axaml = File.ReadAllText(path);
+        Assert.DoesNotContain("Faturação certificada", axaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("certificado. Para começar", axaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("faturação certificada está em todas as edições", axaml, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Dashboard_billing_loads_on_sqlite_after_a_sale()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-dashboard-");
+        try
+        {
+            var services = await ConfigurePublicEditionReadyToIssueAsync(root);
+            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
+            Assert.NotNull(customer);
+            var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
+            var article = catalog.Articles.First();
+            var issued = await services.GetRequiredService<IPosDocumentService>().IssueDocumentAsync(
+                "FS",
+                customer.Id,
+                [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            Assert.Null(issued.Error);
+
+            var dashboard = services.GetRequiredService<IDashboardBillingService>();
+            var overview = await dashboard.GetOverviewAsync(
+                new DashboardBillingQuery("month", DateTime.Today.Year, 7, null, null, null),
+                CancellationToken.None);
+            Assert.NotNull(overview.Kpis);
+        }
+        finally
+        {
+            CleanupPublicEdition(root, null);
+        }
+    }
+
+    [Fact]
+    public async Task Company_billing_and_sales_by_payment_method_reports_generate_on_sqlite()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-reports-");
+        try
+        {
+            var services = await ConfigurePublicEditionReadyToIssueAsync(root);
+            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
+            Assert.NotNull(customer);
+            var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
+            var article = catalog.Articles.First();
+            var issued = await services.GetRequiredService<IPosDocumentService>().IssueDocumentAsync(
+                "FS",
+                customer.Id,
+                [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            Assert.Null(issued.Error);
+
+            var reports = services.GetRequiredService<IReportService>();
+            var filters = new ReportFilterRequest
+            {
+                Start = DateTime.Today.AddMonths(-1),
+                End = DateTime.Today
+            };
+            foreach (var key in new[] { "company-billing", "sales-payment-method" })
+            {
+                var result = await reports.GenerateAsync(key, filters);
+                Assert.True(result.Succeeded, result.Error);
+                Assert.False(string.IsNullOrWhiteSpace(result.Message));
+                Assert.True(File.Exists(result.Message), result.Message);
+            }
+        }
+        finally
+        {
+            CleanupPublicEdition(root, null);
         }
     }
 
@@ -341,7 +418,7 @@ public sealed class PublicEditionStartupTests
                 customer.Id,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
-                CancellationToken.None);
+                cancellationToken: CancellationToken.None);
 
             Assert.Null(issued.Error);
             pdfPath = await documents.CreateA4FileAsync(issued.DocumentId, CancellationToken.None);
@@ -354,10 +431,86 @@ public sealed class PublicEditionStartupTests
         }
     }
 
+    [Fact]
+    public async Task Refused_simplified_invoice_is_not_stored()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-fs-cap-");
+        try
+        {
+            var services = await ConfigurePublicEditionReadyToIssueAsync(root);
+            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
+            Assert.NotNull(customer);
+            var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
+            var article = catalog.Articles.First();
+            var documents = services.GetRequiredService<IPosDocumentService>();
+
+            int nextNumber;
+            int stored;
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+                nextNumber = await database.DocumentSeries
+                    .Where(item => item.IsDeleted == false && item.DocumentType!.Acronym == "FS")
+                    .Select(item => item.NextNumber)
+                    .SingleAsync();
+                stored = await database.Documents.CountAsync(item => item.IsDeleted == false && item.Type == "FS");
+            }
+
+            var aboveCap = new PosSaleLine(article.Id, 1, 200, 0, article.VatRateId);
+            var fromDocument = await documents.IssueDocumentAsync(
+                "FS",
+                customer.Id,
+                [aboveCap],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            var fromPayment = await documents.IssueSimplifiedInvoiceAsync(
+                customer.Id,
+                "MONEY",
+                0,
+                200,
+                null,
+                [aboveCap],
+                cancellationToken: CancellationToken.None);
+
+            Assert.False(fromDocument.Succeeded);
+            Assert.False(fromPayment.Succeeded);
+            Assert.Equal(
+                "A fatura simplificada não cabe neste total para o modo e o cliente indicados.",
+                fromDocument.Error);
+            Assert.Equal(fromDocument.Error, fromPayment.Error);
+
+            var withinCap = new PosSaleLine(article.Id, 1, 10, 0, article.VatRateId);
+            var issued = await documents.IssueDocumentAsync(
+                "FS",
+                customer.Id,
+                [withinCap],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            Assert.True(issued.Succeeded, issued.Error);
+
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+                var count = await database.Documents.CountAsync(item => item.IsDeleted == false && item.Type == "FS");
+                var number = await database.DocumentSeries
+                    .Where(item => item.IsDeleted == false && item.DocumentType!.Acronym == "FS")
+                    .Select(item => item.NextNumber)
+                    .SingleAsync();
+                Assert.Equal(stored + 1, count);
+                Assert.Equal(nextNumber + 1, number);
+                Assert.Contains($"/{nextNumber}", issued.Number, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            CleanupPublicEdition(root, null);
+        }
+    }
+
     /// <summary>
     /// Company setup + fiscal-year wizard from the public-edition first-run paths.
     /// </summary>
-    private static async Task<IServiceProvider> ConfigurePublicEditionReadyToIssueAsync(DirectoryInfo root)
+    internal static async Task<IServiceProvider> ConfigurePublicEditionReadyToIssueAsync(DirectoryInfo root)
     {
         var databasePath = Path.Combine(root.FullName, "logicpos.db");
         File.WriteAllText(
@@ -408,7 +561,7 @@ public sealed class PublicEditionStartupTests
         return services;
     }
 
-    private static void CleanupPublicEdition(DirectoryInfo root, string? pdfPath)
+    internal static void CleanupPublicEdition(DirectoryInfo root, string? pdfPath)
     {
         if (pdfPath is not null && File.Exists(pdfPath))
         {
@@ -420,8 +573,26 @@ public sealed class PublicEditionStartupTests
             disposable.Dispose();
         }
 
+        AppLogging.CloseAndFlush();
         SqliteConnection.ClearAllPools();
-        root.Delete(recursive: true);
+        CleanupTestDirectory(root);
+    }
+
+    private static string ResolveEditionSetupAxamlPath()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            var candidate = Path.Combine(directory.FullName, "LogicPOS.App", "Views", "EditionSetupWindow.axaml");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("EditionSetupWindow.axaml not found from test base directory.");
     }
 
     private static string ReadPdfText(string path)

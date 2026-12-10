@@ -1,7 +1,11 @@
-﻿using System.Globalization;
-using System.Text;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
@@ -14,7 +18,7 @@ public sealed class ListingFilterChoice
 {
     public Guid Id { get; init; }
 
-    public string Label { get; init; } = "Todos";
+    public string Label { get; set; } = DocumentsListingText.All();
 
     public string? Code { get; init; }
 
@@ -30,7 +34,7 @@ public static class ListingFilters
     public static Guid? CustomerId(AutoCompleteBox box)
     {
         var text = (box.Text ?? string.Empty).Trim();
-        if (text.Length == 0 || text.Equals("Todos", StringComparison.CurrentCultureIgnoreCase))
+        if (text.Length == 0 || IsAllLabel(text))
         {
             return null;
         }
@@ -72,11 +76,14 @@ public static class ListingFilters
         {
             var text = box.Text ?? string.Empty;
             var selected = (box.SelectedItem as ListingFilterChoice)?.Label;
-            if (string.IsNullOrEmpty(text) || text == "Todos" || text == selected)
+            if (string.IsNullOrEmpty(text) || IsAllLabel(text) || text == selected)
             {
                 box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.SelectAll();
             }
+
+            OpenDropDownAfterFocus(box);
         };
+        AttachDropChevron(box);
     }
 
     public static void SelectEveryone(AutoCompleteBox box)
@@ -96,7 +103,7 @@ public static class ListingFilters
 
         // Text has to change first. Selecting the item alone leaves the previous
         // search text, and the box snaps back to that customer name.
-        var label = everyone?.Label ?? "Todos";
+        var label = everyone?.Label ?? DocumentsListingText.All();
         box.Text = label;
         if (everyone is not null && ReferenceEquals(box.SelectedItem, everyone) == false)
         {
@@ -110,6 +117,41 @@ public static class ListingFilters
         }
     }
 
+    /// <summary>
+    /// Selects the «Todos»/«All» type row, or a specific acronym when <paramref name="typeCode"/> is set.
+    /// Keeps the closed ComboBox caption filled (needs DisplayMemberBinding on the control).
+    /// </summary>
+    public static void SelectDocumentType(ComboBox box, string? typeCode)
+    {
+        if (box.ItemsSource is not System.Collections.IEnumerable items)
+        {
+            return;
+        }
+
+        ListingFilterChoice? everyone = null;
+        ListingFilterChoice? match = null;
+        foreach (var item in items)
+        {
+            if (item is not ListingFilterChoice choice)
+            {
+                continue;
+            }
+
+            if (choice.Id == Guid.Empty)
+            {
+                everyone = choice;
+            }
+
+            if (string.IsNullOrWhiteSpace(typeCode) == false
+                && string.Equals(choice.Code, typeCode, StringComparison.OrdinalIgnoreCase))
+            {
+                match = choice;
+            }
+        }
+
+        box.SelectedItem = match ?? everyone;
+    }
+
     public static bool MatchCustomer(string? search, object? item)
     {
         if (item is not ListingFilterChoice choice)
@@ -117,7 +159,7 @@ public static class ListingFilters
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(search) || string.Equals(search.Trim(), "Todos", StringComparison.CurrentCultureIgnoreCase))
+        if (string.IsNullOrWhiteSpace(search) || IsAllLabel(search))
         {
             return true;
         }
@@ -127,9 +169,9 @@ public static class ListingFilters
             return false;
         }
 
-        var term = Fold(search.Trim());
-        return Fold(choice.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || Fold(choice.SearchText).Contains(term, StringComparison.OrdinalIgnoreCase);
+        var term = TextSearch.Fold(search.Trim());
+        return TextSearch.Fold(choice.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
+            || TextSearch.Fold(choice.SearchText).Contains(term, StringComparison.OrdinalIgnoreCase);
     }
 
     public static async Task<IReadOnlyList<ListingFilterChoice>> CustomersAsync()
@@ -200,7 +242,7 @@ public static class ListingFilters
         {
             var text = box.Text ?? string.Empty;
             var selected = (box.SelectedItem as LookupOption)?.Label;
-            if (string.IsNullOrEmpty(text) || text == "Todos" || text == "(nenhum)" || text == selected)
+            if (string.IsNullOrEmpty(text) || IsAllLabel(text) || text == "(nenhum)" || text == selected)
             {
                 box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.SelectAll();
             }
@@ -208,9 +250,10 @@ public static class ListingFilters
             // Open the list on focus so touch/POS users can pick without typing first.
             if (box.MinimumPrefixLength == 0)
             {
-                box.IsDropDownOpen = true;
+                OpenDropDownAfterFocus(box);
             }
         };
+        AttachDropChevron(box);
     }
 
     public static void EnableDocumentSearch(AutoCompleteBox box)
@@ -221,25 +264,7 @@ public static class ListingFilters
         box.IsTextCompletionEnabled = false;
         box.PlaceholderText = "Nº, cliente ou NIF...";
         box.MaxDropDownHeight = 360;
-        box.ItemTemplate = new FuncDataTemplate<PosLookupItem>((item, _) =>
-        {
-            var panel = new StackPanel { Spacing = 0 };
-            panel.Children.Add(new TextBlock
-            {
-                Classes = { "bo_doc_filter_search_name" },
-                Text = item?.Label ?? string.Empty
-            });
-            if (string.IsNullOrWhiteSpace(item?.Detail) == false)
-            {
-                panel.Children.Add(new TextBlock
-                {
-                    Classes = { "bo_doc_filter_search_meta" },
-                    Text = item.Detail
-                });
-            }
-
-            return panel;
-        });
+        box.ItemTemplate = new FuncDataTemplate<PosLookupItem>((item, _) => BuildDocumentLookupItem(item));
         box.GotFocus += (_, _) =>
         {
             var text = box.Text ?? string.Empty;
@@ -249,8 +274,94 @@ public static class ListingFilters
                 box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.SelectAll();
             }
 
-            box.IsDropDownOpen = true;
+            OpenDropDownAfterFocus(box);
         };
+        AttachDropChevron(box);
+    }
+
+    /// <summary>
+    /// Same PathIcon geometry as Fluent ComboBox DropDownGlyph — AutoCompleteBox has no built-in chevron.
+    /// </summary>
+    public static void AttachDropChevron(AutoCompleteBox box)
+    {
+        if (box.InnerRightContent is Control existing
+            && existing.Classes.Contains("bo_lookup_chevron"))
+        {
+            return;
+        }
+
+        var icon = new PathIcon
+        {
+            Width = 12,
+            Height = 12,
+            Data = StreamGeometry.Parse("M1939 486L2029 576L1024 1581L19 576L109 486L1024 1401L1939 486Z"),
+            Foreground = new SolidColorBrush(Color.Parse("#666666")),
+            // Let the Button receive the click; PathIcon hit-testing can swallow pointer events.
+            IsHitTestVisible = false
+        };
+        var button = new Button
+        {
+            Classes = { "bo_lookup_chevron" },
+            Content = icon,
+            Focusable = false,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTip.SetTip(button, DocumentsListingText.Tip("open-list"));
+        // Tunnel PointerPressed (not Click): Avalonia AutoCompleteBox closes the popup when
+        // focus/pointer settles after a Button.Click. Defer open past that close.
+        button.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(button).Properties.IsLeftButtonPressed == false)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            if (box.IsDropDownOpen)
+            {
+                box.IsDropDownOpen = false;
+                return;
+            }
+
+            FocusAutoComplete(box);
+            OpenDropDownAfterFocus(box);
+        }, RoutingStrategies.Tunnel);
+        box.InnerRightContent = button;
+    }
+
+    private static void FocusAutoComplete(AutoCompleteBox box)
+    {
+        if (box.IsKeyboardFocusWithin)
+        {
+            return;
+        }
+
+        var editor = box.GetVisualDescendants().OfType<TextBox>().FirstOrDefault();
+        if (editor is not null)
+        {
+            editor.Focus();
+            return;
+        }
+
+        box.Focus();
+    }
+
+    /// <summary>
+    /// Open after the current pointer/focus cycle so AutoCompleteBox does not immediately
+    /// close the popup (first-click looked dead; second click worked).
+    /// </summary>
+    private static void OpenDropDownAfterFocus(AutoCompleteBox box)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (box.IsDropDownOpen)
+            {
+                return;
+            }
+
+            box.IsDropDownOpen = true;
+        }, DispatcherPriority.Background);
     }
 
     public static Guid? SelectedDocumentId(AutoCompleteBox box)
@@ -302,6 +413,97 @@ public static class ListingFilters
         }
     }
 
+    private static Control BuildDocumentLookupItem(PosLookupItem? item)
+    {
+        // Empty Guid is the "none" row; Label may be blank so the field shows the watermark.
+        if (item is null || (item.Id == Guid.Empty && string.IsNullOrWhiteSpace(item.Label)))
+        {
+            return new Border
+            {
+                Classes = { "bo_doc_lookup_item" },
+                Child = new TextBlock
+                {
+                    Classes = { "bo_doc_lookup_empty" },
+                    Text = "—"
+                }
+            };
+        }
+
+        var text = new StackPanel { Classes = { "bo_doc_lookup_text" } };
+        text.Children.Add(new TextBlock
+        {
+            Classes = { "bo_doc_lookup_title" },
+            Text = DocumentLookupTitle(item)
+        });
+
+        if (string.IsNullOrWhiteSpace(item.Detail) == false)
+        {
+            var meta = new WrapPanel { Classes = { "bo_doc_lookup_meta_row" } };
+            var parts = item.Detail.Split(
+                " · ",
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (i > 0)
+                {
+                    meta.Children.Add(new TextBlock
+                    {
+                        Classes = { "bo_doc_lookup_meta_sep" },
+                        Text = "·"
+                    });
+                }
+
+                meta.Children.Add(new TextBlock
+                {
+                    Classes = { i == 0 ? "bo_doc_lookup_meta_primary" : "bo_doc_lookup_meta" },
+                    Text = parts[i]
+                });
+            }
+
+            text.Children.Add(meta);
+        }
+
+        var row = new DockPanel { Classes = { "bo_doc_lookup_row" } };
+        if (string.IsNullOrWhiteSpace(item.Code) == false && item.Id != Guid.Empty)
+        {
+            var badge = new Border
+            {
+                Classes = { "bo_doc_lookup_type" },
+                Child = new TextBlock
+                {
+                    Classes = { "bo_doc_lookup_type_text" },
+                    Text = item.Code.Trim().ToUpperInvariant()
+                }
+            };
+            DockPanel.SetDock(badge, Dock.Left);
+            row.Children.Add(badge);
+        }
+
+        row.Children.Add(text);
+        return new Border
+        {
+            Classes = { "bo_doc_lookup_item" },
+            Child = row
+        };
+    }
+
+    private static string DocumentLookupTitle(PosLookupItem item)
+    {
+        var label = (item.Label ?? string.Empty).Trim();
+        var code = (item.Code ?? string.Empty).Trim();
+        if (code.Length == 0 || label.Length == 0)
+        {
+            return string.IsNullOrWhiteSpace(label) ? "—" : label;
+        }
+
+        if (label.StartsWith(code + " ", StringComparison.OrdinalIgnoreCase))
+        {
+            return label[(code.Length + 1)..].TrimStart();
+        }
+
+        return label;
+    }
+
     private static bool MatchDocument(string? search, object? item)
     {
         if (item is not PosLookupItem choice)
@@ -319,10 +521,10 @@ public static class ListingFilters
             return false;
         }
 
-        var term = Fold(search.Trim());
-        return Fold(choice.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || Fold(choice.Detail).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || Fold(choice.Code).Contains(term, StringComparison.OrdinalIgnoreCase);
+        var term = TextSearch.Fold(search.Trim());
+        return TextSearch.Fold(choice.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
+            || TextSearch.Fold(choice.Detail).Contains(term, StringComparison.OrdinalIgnoreCase)
+            || TextSearch.Fold(choice.Code).Contains(term, StringComparison.OrdinalIgnoreCase);
     }
 
     public static LookupOption? SelectedLookup(AutoCompleteBox? box)
@@ -334,7 +536,7 @@ public static class ListingFilters
 
         var text = (box.Text ?? string.Empty).Trim();
         if (text.Length == 0
-            || text.Equals("Todos", StringComparison.CurrentCultureIgnoreCase)
+            || IsAllLabel(text)
             || text.Equals("(nenhum)", StringComparison.CurrentCultureIgnoreCase))
         {
             return null;
@@ -420,7 +622,7 @@ public static class ListingFilters
             return true;
         }
 
-        var term = Fold(search.Trim());
+        var term = TextSearch.Fold(search.Trim());
         if (term.Equals("todos", StringComparison.OrdinalIgnoreCase)
             || term.Equals("(nenhum)", StringComparison.OrdinalIgnoreCase))
         {
@@ -429,12 +631,12 @@ public static class ListingFilters
 
         if (option.Id == Guid.Empty)
         {
-            return Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase);
+            return TextSearch.Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase);
         }
 
-        return Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || Fold(option.Search ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase)
-            || Fold(option.Meta ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase);
+        return TextSearch.Fold(option.Label).Contains(term, StringComparison.OrdinalIgnoreCase)
+            || TextSearch.Fold(option.Search ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase)
+            || TextSearch.Fold(option.Meta ?? string.Empty).Contains(term, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string? Extra(LookupOption? option)
@@ -475,10 +677,18 @@ public static class ListingFilters
         return count;
     }
 
-    private static string Fold(string text)
+    /// <summary>«Todos» / «All» (and known UI-culture variants) mean no filter.</summary>
+    private static bool IsAllLabel(string? text)
     {
-        var form = text.Normalize(NormalizationForm.FormD);
-        var chars = form.Where(character => CharUnicodeInfo.GetUnicodeCategory(character) != UnicodeCategory.NonSpacingMark).ToArray();
-        return new string(chars).Normalize(NormalizationForm.FormC);
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        var value = text.Trim();
+        return value.Equals("Todos", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("All", StringComparison.OrdinalIgnoreCase)
+            || value.Equals("Tous", StringComparison.OrdinalIgnoreCase)
+            || value.Equals(DocumentsListingText.All(), StringComparison.OrdinalIgnoreCase);
     }
 }
