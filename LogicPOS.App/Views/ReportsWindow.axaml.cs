@@ -545,7 +545,11 @@ public partial class ReportsWindow : UserControl
 
     private static ReportPreviewExports? ExcelExport(string key, ReportFilterRequest filters, IReportService service)
     {
-        if (key != "sales-day" && DetailedFinancialReportExports.Includes(key) == false)
+        var definition = ReportCatalog.All.FirstOrDefault(item => item.Key == key);
+        if (definition is null
+            || (definition.Group != ReportCatalog.SummaryGroup
+                && definition.Group != ReportCatalog.DetailedGroup
+                && ReportCatalog.HasSpreadsheetExport(key) == false))
         {
             return null;
         }

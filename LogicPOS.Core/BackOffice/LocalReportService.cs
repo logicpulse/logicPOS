@@ -88,7 +88,9 @@ public sealed class LocalReportService : IReportService
             var branded = scope.ServiceProvider.GetService<ILocalQuestPdfReportService>();
             if (format is ReportExportFormat.Xlsx or ReportExportFormat.Csv)
             {
-                if (report.Key != "sales-day" && DetailedFinancialReportExports.Includes(report.Key) == false)
+                if (report.Group != ReportCatalog.SummaryGroup
+                    && report.Group != ReportCatalog.DetailedGroup
+                    && ReportCatalog.HasSpreadsheetExport(report.Key) == false)
                 {
                     return ListingSaveResult.Fail(format == ReportExportFormat.Csv
                         ? "Este relatório ainda não exporta CSV."
@@ -113,9 +115,19 @@ public sealed class LocalReportService : IReportService
                     return ListingSaveResult.Fail(NoRecordsError);
                 }
 
-                if (table is null && DetailedFinancialReportExports.Includes(report.Key))
+                if (table is null && ReportCatalog.HasSpreadsheetExport(report.Key))
                 {
-                    table = await BuildFlatExportAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                    if (branded is not null)
+                    {
+                        return ListingSaveResult.Fail(NoRecordsError);
+                    }
+
+                    table = await BuildListedTableAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                }
+
+                if (table is null && report.Group == ReportCatalog.DetailedGroup && branded is null)
+                {
+                    table = await BuildListedTableAsync(scope.ServiceProvider, report, filters, cancellationToken);
                 }
 
                 if (table is null)
@@ -124,10 +136,9 @@ public sealed class LocalReportService : IReportService
                         ? "Este relatório ainda não exporta CSV."
                         : "Este relatório ainda não exporta Excel.");
                 }
-
                 bytes = format == ReportExportFormat.Csv
-                    ? ListingTableExport.ToCsv(table)
-                    : ListingTableExport.ToExcel(table);
+                    ? ListingTableExport.ToCsv(table!)
+                    : ListingTableExport.ToExcel(table!);
                 extension = ReportExportFormats.Extension(format);
             }
             else
@@ -217,7 +228,8 @@ public sealed class LocalReportService : IReportService
         return CurrentAccountExportTable.Create(data);
     }
 
-    private static async Task<ExportableReport> BuildFlatExportAsync(
+    /// <summary>Same rows as the unbranded PDF when the QuestPDF host is not registered.</summary>
+    private static async Task<ExportableReport> BuildListedTableAsync(
         IServiceProvider services,
         ReportDefinition report,
         ReportFilterRequest filters,
@@ -237,7 +249,9 @@ public sealed class LocalReportService : IReportService
         {
             Title = report.Name,
             Columns = headers.Select(header => new ReportColumn(header, ReportValueKind.Text)).ToList(),
-            Rows = rows.Select(row => (IReadOnlyList<ReportCell>)headers.Select(header => ReportCell.Text(row[header])).ToList()).ToList()
+            Rows = rows.Select(row => (IReadOnlyList<ReportCell>)headers
+                .Select(header => ReportCell.Text(row[header]))
+                .ToList()).ToList()
         };
     }
 
