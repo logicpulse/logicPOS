@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+
+jobs:
+  core-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build LogicPOS.sln -c Debug
+      - name: Test
+        run: dotnet test tests/LogicPOS.Core.Tests/LogicPOS.Core.Tests.csproj -c Debug --no-build
