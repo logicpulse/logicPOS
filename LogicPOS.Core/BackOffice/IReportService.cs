@@ -1,4 +1,5 @@
 ﻿using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
+using LogicPOS.Application.Features.Reports.Export;
 
 namespace LogicPOS.Core.BackOffice;
 
@@ -105,5 +106,22 @@ public interface IReportService
     Task<ListingSaveResult> GenerateAsync(
         string key,
         ReportFilterRequest filters,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        ReportExportFormat format = ReportExportFormat.Pdf);
+}
+
+/// <summary>Extra export formats offered by whoever opened the preview. The viewer does not decide which documents qualify.</summary>
+public sealed class ReportPreviewExports
+{
+    public ReportPreviewExports(
+        Func<CancellationToken, Task<byte[]?>> excel,
+        Func<CancellationToken, Task<byte[]?>>? csv = null)
+    {
+        Excel = excel;
+        Csv = csv;
+    }
+
+    public Func<CancellationToken, Task<byte[]?>> Excel { get; }
+
+    public Func<CancellationToken, Task<byte[]?>>? Csv { get; }
 }
