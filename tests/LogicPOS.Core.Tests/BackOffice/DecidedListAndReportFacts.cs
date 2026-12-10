@@ -60,6 +60,7 @@ public sealed class DecidedListAndReportFacts
     public void Customer_detail_accepts_todos()
     {
         var report = ReportCatalog.All.Single(item => item.Key == "customer-balance-details");
+        Assert.Equal("reports/customers/current-account/pdf", report.Endpoint);
         Assert.True(report.ShowCustomer);
         Assert.False(report.NeedsCustomer);
     }
