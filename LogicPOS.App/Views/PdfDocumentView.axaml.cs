@@ -44,6 +44,7 @@ public partial class PdfDocumentView : UserControl
     private bool _lastInputWasKeyboard;
     private NavigationMethod _reprintFocusMethod;
     private Func<CancellationToken, Task<byte[]?>>? _excel;
+    private Func<CancellationToken, Task<byte[]?>>? _csv;
     private MenuFlyout? _exportMenu;
 
     public PdfDocumentView()
@@ -87,6 +88,7 @@ public partial class PdfDocumentView : UserControl
         ReportPreviewExports? exports = null)
     {
         _excel = exports?.Excel;
+        _csv = exports?.Csv;
         ConfigureExportMenu();
         RelayoutForViewport();
         _pdfPath = path;
@@ -397,10 +399,10 @@ public partial class PdfDocumentView : UserControl
 
     private void ConfigureExportMenu()
     {
-        var excel = _excel is not null;
-        ExportLabel.IsVisible = excel;
-        ExportCaret.IsVisible = excel;
-        if (excel == false)
+        var offersMenu = _excel is not null || _csv is not null;
+        ExportLabel.IsVisible = offersMenu;
+        ExportCaret.IsVisible = offersMenu;
+        if (offersMenu == false)
         {
             _exportMenu = null;
             ExportButton.Flyout = null;
@@ -410,7 +412,16 @@ public partial class PdfDocumentView : UserControl
         ExportLabel.Text = PreferenceLabels.Text("global_export", "Exportar");
         var menu = new MenuFlyout();
         menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_pdf", "PDF"), SavePdfAsync));
-        menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_excel", "Excel"), SaveExcelAsync));
+        if (_excel is not null)
+        {
+            menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_excel", "Excel"), SaveExcelAsync));
+        }
+
+        if (_csv is not null)
+        {
+            menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_csv", "CSV"), SaveCsvAsync));
+        }
+
         _exportMenu = menu;
         ExportButton.Flyout = null;
     }
@@ -500,6 +511,57 @@ public partial class PdfDocumentView : UserControl
             FileTypeChoices = new[]
             {
                 new FilePickerFileType(PreferenceLabels.Text("report_export_excel", "Excel")) { Patterns = new[] { "*.xlsx" } }
+            }
+        });
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await using var destination = await file.OpenWriteAsync();
+            await destination.WriteAsync(bytes);
+            SetStatus(string.Empty);
+        }
+        catch (Exception)
+        {
+            SetStatus("Erro ao salvar documento");
+        }
+    }
+
+    private async Task SaveCsvAsync()
+    {
+        if (_csv is null || TopLevel.GetTopLevel(this) is not { } top)
+        {
+            return;
+        }
+
+        byte[]? bytes;
+        try
+        {
+            bytes = await _csv(CancellationToken.None);
+        }
+        catch (Exception)
+        {
+            SetStatus("Erro ao salvar documento");
+            return;
+        }
+
+        if (bytes is not { Length: > 0 })
+        {
+            SetStatus("Erro ao salvar documento");
+            return;
+        }
+
+        var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "Salvar Documento",
+            SuggestedFileName = SuggestedFileName("csv"),
+            DefaultExtension = "csv",
+            FileTypeChoices = new[]
+            {
+                new FilePickerFileType(PreferenceLabels.Text("report_export_csv", "CSV")) { Patterns = new[] { "*.csv" } }
             }
         });
         if (file is null)

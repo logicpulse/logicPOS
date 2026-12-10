@@ -113,7 +113,15 @@ public interface IReportService
 /// <summary>Extra export formats offered by whoever opened the preview. The viewer does not decide which documents qualify.</summary>
 public sealed class ReportPreviewExports
 {
-    public ReportPreviewExports(Func<CancellationToken, Task<byte[]?>> excel) => Excel = excel;
+    public ReportPreviewExports(
+        Func<CancellationToken, Task<byte[]?>> excel,
+        Func<CancellationToken, Task<byte[]?>>? csv = null)
+    {
+        Excel = excel;
+        Csv = csv;
+    }
 
     public Func<CancellationToken, Task<byte[]?>> Excel { get; }
+
+    public Func<CancellationToken, Task<byte[]?>>? Csv { get; }
 }

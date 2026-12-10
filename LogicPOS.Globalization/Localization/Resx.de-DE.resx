@@ -1471,6 +1471,9 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
   <data name="report_export_excel" xml:space="preserve">
     <value>Excel</value>
   </data>
+  <data name="report_export_csv" xml:space="preserve">
+    <value>CSV</value>
+  </data>
   <data name="global_export_articles" xml:space="preserve">
     <value>Artikel exportieren.</value>
   </data>

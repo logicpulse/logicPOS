@@ -42,6 +42,36 @@ public static class ListingTableExport
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Table only: header row and one row per record. Semicolon separator, decimal comma, UTF-8 with BOM.
+    /// Company header, filters and totals are omitted.
+    /// </summary>
+    public static byte[] ToCsv(ExportableReport report)
+    {
+        var culture = CultureInfo.GetCultureInfo("pt-PT");
+        var builder = new StringBuilder();
+        var width = report.Columns.Count;
+        AppendCsvLine(builder, report.Columns.Select(column => column.Header).ToArray());
+        foreach (var row in report.Rows)
+        {
+            var values = new string[width];
+            for (var index = 0; index < width; index++)
+            {
+                values[index] = index < row.Count ? FormatCsv(row[index], culture) : string.Empty;
+            }
+
+            AppendCsvLine(builder, values);
+        }
+
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+        var body = encoding.GetBytes(builder.ToString());
+        var preamble = encoding.GetPreamble();
+        var bytes = new byte[preamble.Length + body.Length];
+        preamble.CopyTo(bytes, 0);
+        body.CopyTo(bytes, preamble.Length);
+        return bytes;
+    }
+
     public static byte[] ToPdf(string title, IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows)
     {
         QuestPDF.Settings.License = LicenseType.Community;
@@ -380,6 +410,45 @@ public static class ListingTableExport
         }
 
         return name.Length <= 31 ? name : name[..31];
+    }
+
+    private static void AppendCsvLine(StringBuilder builder, IReadOnlyList<string> values)
+    {
+        for (var index = 0; index < values.Count; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(';');
+            }
+
+            builder.Append(CsvField(values[index]));
+        }
+
+        builder.Append("\r\n");
+    }
+
+    private static string FormatCsv(ReportCell cell, CultureInfo culture) => cell.Kind switch
+    {
+        ReportValueKind.Date when cell.When is DateTime when =>
+            when.TimeOfDay == TimeSpan.Zero
+                ? when.ToString("dd'/'MM'/'yyyy", CultureInfo.InvariantCulture)
+                : when.ToString("dd'/'MM'/'yyyy HH:mm", CultureInfo.InvariantCulture),
+        ReportValueKind.Currency when cell.NumberValue is decimal money =>
+            money.ToString("0.00", culture),
+        ReportValueKind.Number when cell.NumberValue is decimal number =>
+            number.ToString("0.#############################", culture),
+        _ => cell.TextValue ?? string.Empty
+    };
+
+    private static string CsvField(string? value)
+    {
+        var text = value ?? string.Empty;
+        if (text.Contains(';') || text.Contains('"') || text.Contains('\n') || text.Contains('\r'))
+        {
+            return "\"" + text.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        }
+
+        return text;
     }
 
     private static string Xml(string? value) => System.Security.SecurityElement.Escape(value ?? string.Empty) ?? string.Empty;

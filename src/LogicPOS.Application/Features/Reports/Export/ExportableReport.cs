@@ -13,7 +13,8 @@ public enum ReportValueKind
 public enum ReportExportFormat
 {
     Pdf,
-    Xlsx
+    Xlsx,
+    Csv
 }
 
 public sealed record ReportColumn(string Header, ReportValueKind Kind);
@@ -53,19 +54,55 @@ public static class ReportExportFormats
 
     public const string XlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+    public const string CsvContentType = "text/csv";
+
     public static bool IsExcel(string? format) =>
         string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsExcel(ReportExportFormat format) => format == ReportExportFormat.Xlsx;
 
+    public static bool IsCsv(string? format) =>
+        string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsCsv(ReportExportFormat format) => format == ReportExportFormat.Csv;
+
     /// <summary>Query value sent to the API. Null for PDF so the parameter is omitted.</summary>
-    public static string? QueryValue(ReportExportFormat format) =>
-        format == ReportExportFormat.Xlsx ? "xlsx" : null;
+    public static string? QueryValue(ReportExportFormat format) => format switch
+    {
+        ReportExportFormat.Xlsx => "xlsx",
+        ReportExportFormat.Csv => "csv",
+        _ => null
+    };
 
-    public static string ContentType(string? format) =>
-        IsExcel(format) ? XlsxContentType : PdfContentType;
+    public static string ContentType(string? format)
+    {
+        if (IsExcel(format))
+        {
+            return XlsxContentType;
+        }
 
-    public static string Extension(string? format) => IsExcel(format) ? ".xlsx" : ".pdf";
+        if (IsCsv(format))
+        {
+            return CsvContentType;
+        }
+
+        return PdfContentType;
+    }
+
+    public static string Extension(string? format)
+    {
+        if (IsExcel(format))
+        {
+            return ".xlsx";
+        }
+
+        if (IsCsv(format))
+        {
+            return ".csv";
+        }
+
+        return ".pdf";
+    }
 
     public static string Extension(ReportExportFormat format) =>
         Extension(QueryValue(format));
@@ -85,7 +122,8 @@ public static class ReportExportFormats
         }
 
         if (name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)
-            || name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase))
+            || name.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {
             name = Path.GetFileNameWithoutExtension(name);
         }

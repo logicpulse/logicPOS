@@ -86,19 +86,23 @@ public sealed class LocalReportService : IReportService
         try
         {
             var branded = scope.ServiceProvider.GetService<ILocalQuestPdfReportService>();
-            if (format == ReportExportFormat.Xlsx)
+            if (format is ReportExportFormat.Xlsx or ReportExportFormat.Csv)
             {
                 if (report.Key != "sales-day")
                 {
-                    return ListingSaveResult.Fail("Este relatório ainda não exporta Excel.");
+                    return ListingSaveResult.Fail(format == ReportExportFormat.Csv
+                        ? "Este relatório ainda não exporta CSV."
+                        : "Este relatório ainda não exporta Excel.");
                 }
 
                 var table = branded is null
                     ? null
                     : await branded.TryBuildTableAsync(request, cancellationToken);
                 table ??= await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
-                bytes = ListingTableExport.ToExcel(table);
-                extension = ".xlsx";
+                bytes = format == ReportExportFormat.Csv
+                    ? ListingTableExport.ToCsv(table)
+                    : ListingTableExport.ToExcel(table);
+                extension = ReportExportFormats.Extension(format);
             }
             else
             {
