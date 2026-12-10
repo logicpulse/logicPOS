@@ -88,7 +88,8 @@ public sealed class LocalReportService : IReportService
             var branded = scope.ServiceProvider.GetService<ILocalQuestPdfReportService>();
             if (format is ReportExportFormat.Xlsx or ReportExportFormat.Csv)
             {
-                if (report.Key != "sales-day" && ReportCatalog.HasSpreadsheetExport(report.Key) == false)
+                if (report.Group != ReportCatalog.SummaryGroup
+                    && ReportCatalog.HasSpreadsheetExport(report.Key) == false)
                 {
                     return ListingSaveResult.Fail(format == ReportExportFormat.Csv
                         ? "Este relatório ainda não exporta CSV."
@@ -98,19 +99,27 @@ public sealed class LocalReportService : IReportService
                 var table = branded is null
                     ? null
                     : await branded.TryBuildTableAsync(request, cancellationToken);
-                if (report.Key == "sales-day")
+                if (table is null && report.Key == "sales-day")
                 {
-                    table ??= await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
-                }
-                else if (table is null && branded is not null)
-                {
-                    return ListingSaveResult.Fail(NoRecordsError);
-                }
-                else
-                {
-                    table ??= await BuildListedTableAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                    table = await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
                 }
 
+                if (table is null && ReportCatalog.HasSpreadsheetExport(report.Key))
+                {
+                    if (branded is not null)
+                    {
+                        return ListingSaveResult.Fail(NoRecordsError);
+                    }
+
+                    table = await BuildListedTableAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                }
+
+                if (table is null)
+                {
+                    return ListingSaveResult.Fail(format == ReportExportFormat.Csv
+                        ? "Este relatório ainda não exporta CSV."
+                        : "Este relatório ainda não exporta Excel.");
+                }
                 bytes = format == ReportExportFormat.Csv
                     ? ListingTableExport.ToCsv(table!)
                     : ListingTableExport.ToExcel(table!);
