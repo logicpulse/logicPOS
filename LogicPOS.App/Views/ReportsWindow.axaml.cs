@@ -550,16 +550,19 @@ public partial class ReportsWindow : UserControl
             return null;
         }
 
-        return new ReportPreviewExports(async cancellationToken =>
-        {
-            var excel = await service.GenerateAsync(key, filters, cancellationToken, ReportExportFormat.Xlsx);
-            if (excel.Succeeded == false || string.IsNullOrWhiteSpace(excel.Message) || File.Exists(excel.Message) == false)
-            {
-                return null;
-            }
+        return new ReportPreviewExports(Download(ReportExportFormat.Xlsx), Download(ReportExportFormat.Csv));
 
-            return await File.ReadAllBytesAsync(excel.Message, cancellationToken);
-        });
+        Func<CancellationToken, Task<byte[]?>> Download(ReportExportFormat format) =>
+            async cancellationToken =>
+            {
+                var file = await service.GenerateAsync(key, filters, cancellationToken, format);
+                if (file.Succeeded == false || string.IsNullOrWhiteSpace(file.Message) || File.Exists(file.Message) == false)
+                {
+                    return null;
+                }
+
+                return await File.ReadAllBytesAsync(file.Message, cancellationToken);
+            };
     }
 
     private void SetActiveNotice(string text)

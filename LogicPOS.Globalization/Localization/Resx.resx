@@ -1519,6 +1519,9 @@ To continue press Yes to close all terminals, or press No and close all terminal
   <data name="report_export_excel" xml:space="preserve">
     <value>Excel</value>
   </data>
+  <data name="report_export_csv" xml:space="preserve">
+    <value>CSV</value>
+  </data>
   <data name="global_export_articles" xml:space="preserve">
     <value>Export Articles</value>
   </data>

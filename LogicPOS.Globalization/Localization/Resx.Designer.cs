@@ -4050,6 +4050,12 @@ namespace LogicPOS.Globalization.Localization {
                 return ResourceManager.GetString("report_export_excel", resourceCulture);
             }
         }
+
+        public static string report_export_csv {
+            get {
+                return ResourceManager.GetString("report_export_csv", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Export Articles.
