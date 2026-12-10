@@ -1,4 +1,7 @@
+﻿using LogicPOS.Application.Features.Company;
 using LogicPOS.Application.Features.Finance.Customers;
+using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
+using LogicPOS.Persistence.Features.Reports.Customers.CurrentAccount;
 using LogicPOS.Application.Features.System;
 using LogicPOS.Application.Features.System.Licensing;
 using LogicPOS.Persistence.Cloud;
@@ -49,6 +52,11 @@ public static class DependencyInjectionExtension
         services.AddScoped<IDatabaseSeeder, DatabaseSeeder>();
         services.AddScoped<IDatabaseInitializer, DatabaseInitializer>();
         services.AddScoped<ICustomerOutstandingBalanceService, CustomerOutstandingBalanceService>();
+        services.AddScoped<ICustomersCurrentAccountSummaryReportDataBuilder>(provider =>
+            new CustomersCurrentAccountSummaryReportDataBuilder(
+                provider.GetRequiredService<LogicPOSDbContext>(),
+                provider.GetService<ICompanyInformationService>(),
+                provider.GetRequiredService<ICustomerOutstandingBalanceService>()));
         services.AddScoped<IDemoSalesDataService, DemoSalesDataService>();
         services.AddHostedService<DemoSalesDataBackgroundService>();
         return services;

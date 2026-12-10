@@ -1,4 +1,4 @@
-using LogicPOS.Application.Features.Reports.Common;
+﻿using LogicPOS.Application.Features.Reports.Common;
 
 namespace LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
 
@@ -13,12 +13,12 @@ public record CustomerCurrentAccountTotalRow
 {
     public string FiscalNumber { get; set; } = null!;
     public string Name { get; set; } = null!;
-    /// <summary>Total a débito (FT, ND e linhas de recibo DebitAmount) no intervalo de datas do relatório.</summary>
+    /// <summary>Debit in the period: invoices (FT), debit notes (ND), receipt debit lines, and FS/FR totals when included.</summary>
     public decimal TotalDebit { get; set; }
-    /// <summary>Total a crédito (NC e linhas de recibo CreditAmount) no intervalo de datas do relatório.</summary>
+    /// <summary>Credit in the period: credit notes (NC), receipt credit lines, and FS/FR totals when included.</summary>
     public decimal TotalCredit { get; set; }
-    /// <summary>Saldo = crédito − débito no intervalo (movimentos do período).</summary>
+    /// <summary>Period balance = debit − credit. Positive means the customer owes the company.</summary>
     public decimal PeriodBalance { get; set; }
-    /// <summary>Saldo em aberto (Σ TotalToPay em FT/ND), com sinal legacy credit − debit.</summary>
+    /// <summary>Open balance (sum of unpaid FT/ND). Keeps the legacy sign: credit − debit.</summary>
     public decimal LifetimeBalance { get; set; }
 }
