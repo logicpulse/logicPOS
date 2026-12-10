@@ -8,8 +8,10 @@ namespace LogicPOS.Core.BackOffice;
 /// </summary>
 public static class ReportCatalog
 {
-    private const string GSum = "Financeiros (Sumário)";
-    private const string GDet = "Financeiros (Detalhado)";
+    public const string SummaryGroup = "Financeiros (Sumário)";
+    public const string DetailedGroup = "Financeiros (Detalhado)";
+    private const string GSum = SummaryGroup;
+    private const string GDet = DetailedGroup;
     private const string GAux = "Tabelas Auxiliares";
     private const string GOth = "Outros Relatórios";
     private const string GStk = "Stock";
@@ -19,6 +21,14 @@ public static class ReportCatalog
     private const string IconAux = "Menu/menu_relatorios_tabelas_auxiliares.svg";
     private const string IconOth = "Menu/menu_relatorios_outros_relatorios.svg";
     private const string IconStk = "Menu/menu_relatorios_stock.svg";
+
+    /// <summary>
+    /// Tabelas auxiliares, Outros relatórios and Stock. «Vendas por dia» stays on its own path.
+    /// </summary>
+    public static bool HasSpreadsheetExport(string key) => key is
+        "articles" or "customers" or "suppliers"
+        or "audits" or "commissions" or "deleted-orders"
+        or "stock-movement" or "stock" or "stock-article" or "stock-supplier" or "stock-gain";
 
     public static IReadOnlyList<ReportDefinition> All { get; } =
     [
