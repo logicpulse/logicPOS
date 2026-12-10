@@ -114,8 +114,9 @@ public sealed class LocalIssueAtQrCodePersistenceTests
         string documentType,
         Guid? parentDocumentId)
     {
-        var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-        Assert.NotNull(customer);
+        var customerId = documentType is "FS" or "FR"
+            ? (await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None))!.Id
+            : await TestNamedCustomer.CreateAsync(services);
         var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
         var article = catalog.Articles.First();
         PosDocumentHeader? header = documentType is "FS" or "FR"
@@ -125,7 +126,7 @@ public sealed class LocalIssueAtQrCodePersistenceTests
                 : null;
         return await services.GetRequiredService<IPosDocumentService>().IssueDocumentAsync(
             documentType,
-            customer.Id,
+            customerId,
             [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
             header,
             cancellationToken: CancellationToken.None);

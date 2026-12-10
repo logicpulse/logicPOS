@@ -61,8 +61,7 @@ public sealed class LocalReceiptAtQrPersistenceTests
                 await database.SaveChangesAsync();
             }
 
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
 
@@ -78,7 +77,7 @@ public sealed class LocalReceiptAtQrPersistenceTests
 
             var issued = await services.GetRequiredService<IPosDocumentService>().IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader
                 {

@@ -46,9 +46,13 @@ public sealed class ThermalInvoiceRendererAtcudTests
             atDocCodeId: null,
             printer: new ThermalPrinterSettings { ColumnsNormal = 36, ColumnsBold = 33, ColumnsSmall = 48 });
         var text = Decode(ThermalInvoiceRenderer.Render(job));
-        var total = text.Split('\n').First(line => line.Contains("Total Final", StringComparison.Ordinal));
-        Assert.True(total.TrimEnd('\r').Length <= 32);
-        Assert.Contains(1.23m.ToString("F2", System.Globalization.CultureInfo.CurrentCulture), total, StringComparison.Ordinal);
+        var amount = 1.23m.ToString("F2", System.Globalization.CultureInfo.CurrentCulture);
+        // The grand-total label is localised (e.g. "Total do Documento" in pt-PT), so match on "Total" plus the amount.
+        var total = text.Split('\n').First(line =>
+            line.Contains("Total", StringComparison.Ordinal) && line.Contains(amount, StringComparison.Ordinal));
+        // ESC/POS style commands (ESC E 0, ESC M 1, ...) take no column on paper.
+        var printable = System.Text.RegularExpressions.Regex.Replace(total, "\u001B[EMa!d][\u0000-\u0004]", string.Empty);
+        Assert.True(printable.TrimEnd('\r').Length <= 32);
     }
 
     private static ThermalInvoiceJob BuildJob(
