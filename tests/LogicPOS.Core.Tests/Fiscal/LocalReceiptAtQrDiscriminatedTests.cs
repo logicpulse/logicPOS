@@ -18,7 +18,7 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
     private static readonly Guid VatRed6 = Guid.Parse("7e89eaed-ce56-4565-8eec-98f2e8d004a5");
     private static readonly Guid VatNor23 = Guid.Parse("cee00590-7317-41b8-af46-66560401096b");
     private static readonly Guid VatIse0 = Guid.Parse("e74faad7-f5c9-4206-a662-f95820014195");
-    private static readonly Guid VatNorPtAc18 = Guid.Parse("389661c1-05f6-4830-bc06-176e2fdb3dc2");
+    private static readonly Guid VatNorPtAc16 = Guid.Parse("389661c1-05f6-4830-bc06-176e2fdb3dc2");
 
     [Fact]
     public async Task Local_receipt_full_INT_13_percent_emits_I5_I6()
@@ -72,14 +72,14 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
     public async Task Local_receipt_PT_AC_full_payment_emits_J_space()
     {
         await AssertQrAfterFullReceiptAsync(
-            [new PosSaleLine(Guid.Empty, 1, 10m, 0, VatNorPtAc18)],
+            [new PosSaleLine(Guid.Empty, 1, 10m, 0, VatNorPtAc16)],
             qr =>
             {
                 Assert.Contains("*J1:PT-AC*", qr, StringComparison.Ordinal);
                 Assert.Contains("*J7:10.00*", qr, StringComparison.Ordinal);
-                Assert.Contains("*J8:1.80*", qr, StringComparison.Ordinal);
-                Assert.Contains("*N:1.80*", qr, StringComparison.Ordinal);
-                Assert.Contains("*O:11.80*", qr, StringComparison.Ordinal);
+                Assert.Contains("*J8:1.60*", qr, StringComparison.Ordinal);
+                Assert.Contains("*N:1.60*", qr, StringComparison.Ordinal);
+                Assert.Contains("*O:11.60*", qr, StringComparison.Ordinal);
             },
             enablePtAcVat: true);
     }
@@ -92,13 +92,11 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
         {
             var services = await ConfigureWithFiscalPluginAsync(root);
             var articleId = await FirstArticleIdAsync(services);
-            var customer = await services.GetRequiredService<IPosCustomerService>()
-                .GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
 
             var issued = await IssueDeferredFtAsync(
                 services,
-                customer!.Id,
+                customerId,
                 articleId,
                 [new PosSaleLine(articleId, 1, 100m, 0, VatNor23)]);
             Assert.Null(issued.Error);
@@ -156,13 +154,11 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
         {
             var services = await ConfigureWithFiscalPluginAsync(root);
             var articleId = await FirstArticleIdAsync(services);
-            var customer = await services.GetRequiredService<IPosCustomerService>()
-                .GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
 
             var issued = await IssueDeferredFtAsync(
                 services,
-                customer!.Id,
+                customerId,
                 articleId,
                 [
                     new PosSaleLine(articleId, 1, 4m, 0, VatRed6),
@@ -292,14 +288,12 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
         {
             var services = await ConfigureWithFiscalPluginAsync(root, enablePtAcVat);
             var articleId = await FirstArticleIdAsync(services);
-            var customer = await services.GetRequiredService<IPosCustomerService>()
-                .GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
 
             var saleLines = lines
                 .Select(line => new PosSaleLine(articleId, line.Quantity, line.NetUnitPrice, line.Discount, line.VatRateId))
                 .ToList();
-            var issued = await IssueDeferredFtAsync(services, customer!.Id, articleId, saleLines);
+            var issued = await IssueDeferredFtAsync(services, customerId, articleId, saleLines);
             Assert.Null(issued.Error);
 
             var qr = await PayReceiptAndReadQrAsync(services, issued.DocumentId);
@@ -464,7 +458,7 @@ public sealed class LocalReceiptAtQrDiscriminatedTests
 
             if (enablePtAcVat)
             {
-                var ptAc = await database.VatRates.FirstAsync(item => item.Id == VatNorPtAc18);
+                var ptAc = await database.VatRates.FirstAsync(item => item.Id == VatNorPtAc16);
                 ptAc.IsDeleted = false;
             }
 

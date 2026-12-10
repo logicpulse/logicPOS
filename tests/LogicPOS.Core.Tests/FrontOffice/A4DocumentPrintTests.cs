@@ -20,14 +20,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
@@ -60,14 +59,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
@@ -107,14 +105,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
@@ -143,14 +140,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
@@ -195,14 +191,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
@@ -308,14 +303,13 @@ public sealed class A4DocumentPrintTests
         try
         {
             var services = await ConfigureReadyToIssueFtAsync(root);
-            var customer = await services.GetRequiredService<IPosCustomerService>().GetFinalConsumerAsync(CancellationToken.None);
-            Assert.NotNull(customer);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
             var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
             var article = catalog.Articles.First();
             var documents = services.GetRequiredService<IPosDocumentService>();
             var issued = await documents.IssueDocumentAsync(
                 "FT",
-                customer.Id,
+                customerId,
                 [new PosSaleLine(article.Id, 1, article.CatalogPrice, 0, article.VatRateId)],
                 new PosDocumentHeader { PaymentToken = "MONEY" },
                 cancellationToken: CancellationToken.None);
