@@ -16,9 +16,43 @@ public static class CurrentAccountReportNames
         "LogicPOS.Application.Features.Reports.Customers.CurrentAccount.CurrentAccountReportNames",
         typeof(CurrentAccountReportNames).Assembly);
 
+    public const string OpeningBalanceKey = "report_current_account_opening_balance";
+    public const string FinalBalanceKey = "report_current_account_final_balance";
+    public const string CancelledKey = "report_current_account_cancelled";
+    public const string DateKey = "report_current_account_date";
+    public const string CustomerKey = "report_current_account_customer";
+    public const string DocumentKey = "report_current_account_document";
+    public const string NumberKey = "report_current_account_number";
+    public const string DebitKey = "report_current_account_debit";
+    public const string CreditKey = "report_current_account_credit";
+    public const string BalanceKey = "report_current_account_balance";
+    public const string TotalKey = "report_current_account_total";
+
     public static string Summary => Get(SummaryKey);
 
     public static string Detailed => Get(DetailedKey);
+
+    public static string OpeningBalance => Get(OpeningBalanceKey);
+
+    public static string FinalBalance => Get(FinalBalanceKey);
+
+    public static string Cancelled => Get(CancelledKey);
+
+    public static string Date => Get(DateKey);
+
+    public static string Customer => Get(CustomerKey);
+
+    public static string Document => Get(DocumentKey);
+
+    public static string Number => Get(NumberKey);
+
+    public static string Debit => Get(DebitKey);
+
+    public static string Credit => Get(CreditKey);
+
+    public static string Balance => Get(BalanceKey);
+
+    public static string Total => Get(TotalKey);
 
     public static string PdfFileName(bool detailed)
     {
