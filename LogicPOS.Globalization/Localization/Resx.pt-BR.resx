@@ -3172,7 +3172,7 @@ Por motivos de segurança, para prosseguir, é necessário alterar a senha.</val
     <value>Delivery</value>
   </data>
   <data name="report_customer_balance_details" xml:space="preserve">
-    <value>Extrato da Conta do Cliente</value>
+    <value>Extrato conta corrente detalhado</value>
     <comment>Related to Customer Balance Details report</comment>
   </data>
   <data name="report_customer_balance_details_consolidated_balance" xml:space="preserve">
@@ -3188,7 +3188,7 @@ Por motivos de segurança, para prosseguir, é necessário alterar a senha.</val
     <comment>Related to Customer Balance Details report. Label for column 'Reference Document Number'.</comment>
   </data>
   <data name="report_customer_balance_summary" xml:space="preserve">
-    <value>Saldo da Conta do Cliente</value>
+    <value>Extrato conta corrente</value>
     <comment>Customer Balance Summary report</comment>
   </data>
   <data name="report_detailed_grouped_pending_payment" xml:space="preserve">

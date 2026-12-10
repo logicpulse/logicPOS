@@ -3172,7 +3172,7 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
     <value>Livraison par coursier</value>
   </data>
   <data name="report_customer_balance_details" xml:space="preserve">
-    <value>Détails du Solde</value>
+    <value>Extrait de compte courant détaillé</value>
     <comment>Related to Customer Balance Details report</comment>
   </data>
   <data name="report_customer_balance_details_consolidated_balance" xml:space="preserve">
@@ -3188,7 +3188,7 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
     <comment>Related to Customer Balance Details report. Label for column 'Reference Document Number'.</comment>
   </data>
   <data name="report_customer_balance_summary" xml:space="preserve">
-    <value>Bilan client</value>
+    <value>Extrait de compte courant</value>
     <comment>Customer Balance Summary report</comment>
   </data>
   <data name="report_detailed_grouped_pending_payment" xml:space="preserve">

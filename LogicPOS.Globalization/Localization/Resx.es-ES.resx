@@ -3175,7 +3175,7 @@ Para proceder debes cambiar la contraseña anterior!</value>
     <value>Entregas por estafeta</value>
   </data>
   <data name="report_customer_balance_details" xml:space="preserve">
-    <value>Detalles del saldo</value>
+    <value>Extracto de cuenta corriente detallado</value>
     <comment>Related to Customer Balance Details report</comment>
   </data>
   <data name="report_customer_balance_details_consolidated_balance" xml:space="preserve">
@@ -3191,7 +3191,7 @@ Para proceder debes cambiar la contraseña anterior!</value>
     <comment>Related to Customer Balance Details report. Label for column 'Reference Document Number'.</comment>
   </data>
   <data name="report_customer_balance_summary" xml:space="preserve">
-    <value>Resumen del saldo del cliente</value>
+    <value>Extracto de cuenta corriente</value>
     <comment>Customer Balance Summary report</comment>
   </data>
   <data name="report_detailed_grouped_pending_payment" xml:space="preserve">
