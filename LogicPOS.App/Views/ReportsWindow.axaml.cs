@@ -545,7 +545,7 @@ public partial class ReportsWindow : UserControl
 
     private static ReportPreviewExports? ExcelExport(string key, ReportFilterRequest filters, IReportService service)
     {
-        if (key != "sales-day")
+        if (key != "sales-day" && DetailedFinancialReportExports.Includes(key) == false)
         {
             return null;
         }
