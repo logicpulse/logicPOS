@@ -4050,4 +4050,22 @@ Por favor, insira outro número e tente novamente.</value>
     <value>Incluir cancelados</value>
     <comment>Receipts list report option</comment>
   </data>
+  <data name="report_export_all_customer_totals" xml:space="preserve"><value>Totais (todos os clientes)</value></data>
+  <data name="report_export_article_class" xml:space="preserve"><value>Classe de Artigo</value></data>
+  <data name="report_export_article_gain" xml:space="preserve"><value>Ganho por artigo</value></data>
+  <data name="report_export_commission_total" xml:space="preserve"><value>Total comissão</value></data>
+  <data name="report_export_company_billing_name" xml:space="preserve"><value>Faturação da empresa</value></data>
+  <data name="report_export_condition" xml:space="preserve"><value>Condição</value></data>
+  <data name="report_export_deleted_orders" xml:space="preserve"><value>Pedidos Eliminados</value></data>
+  <data name="report_export_fiscal_number" xml:space="preserve"><value>Número Fiscal</value></data>
+  <data name="report_export_group" xml:space="preserve"><value>Grupo</value></data>
+  <data name="report_export_lifetime_balance" xml:space="preserve"><value>Saldo (todos os tempos)</value></data>
+  <data name="report_export_no_type" xml:space="preserve"><value>(sem tipo)</value></data>
+  <data name="report_export_period_balance" xml:space="preserve"><value>Saldo (período)</value></data>
+  <data name="report_export_period_credit" xml:space="preserve"><value>Total crédito (período)</value></data>
+  <data name="report_export_period_debit" xml:space="preserve"><value>Total débito (período)</value></data>
+  <data name="report_export_purchase_total" xml:space="preserve"><value>Total Preço Compra</value></data>
+  <data name="report_export_sales_vat_type" xml:space="preserve"><value>Vendas por taxa IVA e tipo de artigo</value></data>
+  <data name="report_export_suppliers" xml:space="preserve"><value>Fornecedores</value></data>
+  <data name="report_export_system_audit" xml:space="preserve"><value>Auditoria do sistema</value></data>
 </root>

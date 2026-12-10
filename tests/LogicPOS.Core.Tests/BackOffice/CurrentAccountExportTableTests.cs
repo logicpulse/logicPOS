@@ -26,13 +26,14 @@ public sealed class CurrentAccountExportTableTests
             Assert.Contains(report.Columns, column => column.Header == "Saldo");
             Assert.Contains(report.CompanyLines, line => line == "Padaria Central");
 
-            AssertBalance(report, "Ana", "Saldo anterior", 60m);
-            AssertBalance(report, "Ana", "FT 40", 40m);
-            AssertBalance(report, "Ana", "RC 10", 30m);
-            AssertBalance(report, "Ana", "Saldo final", 30m);
-            AssertBalance(report, "Bruno", "Saldo anterior", 5m);
-            AssertBalance(report, "Bruno", "FT 8", 8m);
-            AssertBalance(report, "Bruno", "Saldo final", 8m);
+            AssertBalance(report.Rows, "Ana", "Saldo anterior", 60m);
+            AssertBalance(report.Rows, "Ana", "FT 40", 40m);
+            AssertBalance(report.Rows, "Ana", "RC 10", 30m);
+            AssertBalance(report.Rows, "Bruno", "Saldo anterior", 5m);
+            AssertBalance(report.Rows, "Bruno", "FT 8", 8m);
+            Assert.DoesNotContain(report.Rows, row => row.Any(cell => cell.TextValue is "Total" or "Saldo final"));
+            AssertBalance(report.Totals, "Ana", "Saldo final", 30m);
+            AssertBalance(report.Totals, "Bruno", "Saldo final", 8m);
 
             var companyTotal = Assert.Single(
                 report.Totals,
@@ -46,6 +47,8 @@ public sealed class CurrentAccountExportTableTests
             Assert.Contains("Bruno", csv);
             Assert.Contains("8,00", csv);
             Assert.DoesNotContain("Padaria Central", csv);
+            Assert.DoesNotContain("Saldo final", csv);
+            Assert.DoesNotContain(";Total;", csv);
             Assert.DoesNotContain("Saldo Total no Período", csv);
         }
         finally
@@ -54,9 +57,13 @@ public sealed class CurrentAccountExportTableTests
         }
     }
 
-    private static void AssertBalance(ExportableReport report, string customer, string marker, decimal balance)
+    private static void AssertBalance(
+        IReadOnlyList<IReadOnlyList<ReportCell>> rows,
+        string customer,
+        string marker,
+        decimal balance)
     {
-        var row = Assert.Single(report.Rows, candidate =>
+        var row = Assert.Single(rows, candidate =>
             candidate.Any(cell => cell.TextValue == customer)
             && candidate.Any(cell => cell.TextValue == marker));
         Assert.Contains(row, cell => cell.Kind == ReportValueKind.Currency && cell.NumberValue == balance);

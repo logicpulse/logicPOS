@@ -4058,4 +4058,22 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
     <value>Include cancelled</value>
     <comment>Receipts list report option</comment>
   </data>
+  <data name="report_export_all_customer_totals" xml:space="preserve"><value>Totals (all customers)</value></data>
+  <data name="report_export_article_class" xml:space="preserve"><value>Article class</value></data>
+  <data name="report_export_article_gain" xml:space="preserve"><value>Gain by article</value></data>
+  <data name="report_export_commission_total" xml:space="preserve"><value>Commission total</value></data>
+  <data name="report_export_company_billing_name" xml:space="preserve"><value>Company billing</value></data>
+  <data name="report_export_condition" xml:space="preserve"><value>Term</value></data>
+  <data name="report_export_deleted_orders" xml:space="preserve"><value>Deleted orders</value></data>
+  <data name="report_export_fiscal_number" xml:space="preserve"><value>Fiscal number</value></data>
+  <data name="report_export_group" xml:space="preserve"><value>Group</value></data>
+  <data name="report_export_lifetime_balance" xml:space="preserve"><value>Balance (all time)</value></data>
+  <data name="report_export_no_type" xml:space="preserve"><value>(no type)</value></data>
+  <data name="report_export_period_balance" xml:space="preserve"><value>Balance (period)</value></data>
+  <data name="report_export_period_credit" xml:space="preserve"><value>Credit total (period)</value></data>
+  <data name="report_export_period_debit" xml:space="preserve"><value>Debit total (period)</value></data>
+  <data name="report_export_purchase_total" xml:space="preserve"><value>Total purchase price</value></data>
+  <data name="report_export_sales_vat_type" xml:space="preserve"><value>Sales by VAT rate and article type</value></data>
+  <data name="report_export_suppliers" xml:space="preserve"><value>Suppliers</value></data>
+  <data name="report_export_system_audit" xml:space="preserve"><value>System audit</value></data>
 </root>

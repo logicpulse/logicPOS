@@ -1,4 +1,5 @@
 ﻿using LogicPOS.Application.Features.Reports.CompanyBilling;
+using LogicPOS.Globalization;
 using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
 using LogicPOS.Application.Features.Reports.POS.SalesByTerminal;
 using LogicPOS.Application.Features.Reports.SalesByCountry;
@@ -27,12 +28,12 @@ public static class CustomersCurrentAccountSummaryExportTable
             Filters = [SalesByDateExportTable.FilterLine(data.StartDate, data.EndDate)],
             Columns =
             [
-                new ReportColumn("NIF", ReportValueKind.Text),
-                new ReportColumn("Cliente", ReportValueKind.Text),
-                new ReportColumn("Total débito (período)", ReportValueKind.Currency),
-                new ReportColumn("Total crédito (período)", ReportValueKind.Currency),
-                new ReportColumn("Saldo (período)", ReportValueKind.Currency),
-                new ReportColumn("Saldo (todos os tempos)", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_FISCAL_NUMBER), ReportValueKind.Text),
+                new ReportColumn(CurrentAccountReportNames.Customer, ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_PERIOD_DEBIT), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_PERIOD_CREDIT), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_PERIOD_BALANCE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_LIFETIME_BALANCE), ReportValueKind.Currency)
             ],
             Rows = rows.Select(row => (IReadOnlyList<ReportCell>)
             [
@@ -47,7 +48,7 @@ public static class CustomersCurrentAccountSummaryExportTable
             [
                 [
                     ReportCell.Text(string.Empty),
-                    ReportCell.Text("Totais (todos os clientes)"),
+                    ReportCell.Text(ReportText.Get(ResourceNames.REPORT_EXPORT_ALL_CUSTOMER_TOTALS)),
                     ReportCell.Currency(rows.Sum(row => row.TotalDebit)),
                     ReportCell.Currency(rows.Sum(row => row.TotalCredit)),
                     ReportCell.Currency(rows.Sum(row => row.PeriodBalance)),
@@ -60,8 +61,8 @@ public static class CustomersCurrentAccountSummaryExportTable
 
 public static class CompanyBillingExportTable
 {
-    public const string Title = "Relatório de Faturação da Empresa";
-    public const string ReportName = "Faturação da empresa";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_COMPANY_BILLING_NAME);
 
     public static ExportableReport Create(CompanyBillingReportData data)
     {
@@ -73,12 +74,12 @@ public static class CompanyBillingExportTable
             Filters = [SalesByDateExportTable.FilterLine(data.StartDate, data.EndDate)],
             Columns =
             [
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Número do Doc.", ReportValueKind.Text),
-                new ReportColumn("NIF Cliente", ReportValueKind.Text),
-                new ReportColumn("Cliente", ReportValueKind.Text),
-                new ReportColumn("Valor Faturado", ReportValueKind.Currency),
-                new ReportColumn("Impostos", ReportValueKind.Currency)
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENT_NUMBER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_CUSTOMER_FISCAL_NUMBER), ReportValueKind.Text),
+                new ReportColumn(CurrentAccountReportNames.Customer, ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING_COLUMN_BILLING), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING_COLUMN_TAX), ReportValueKind.Currency)
             ],
             Rows = invoices.Select(invoice => (IReadOnlyList<ReportCell>)
             [
@@ -91,10 +92,10 @@ public static class CompanyBillingExportTable
             ]).ToList(),
             Totals =
             [
-                Footer("Número Total de Registos no Período", ReportCell.Number(invoices.Count)),
-                Footer("Total Líquido no Período", ReportCell.Currency(data.NetTotal)),
-                Footer("Valor Total de Impostos no Período", ReportCell.Currency(data.TaxTotal)),
-                Footer("Valor Total Faturado no Período", ReportCell.Currency(data.FinalTotal))
+                Footer(ReportText.Get(ResourceNames.REPORT_TOTAL_RECORD_COUNT), ReportCell.Number(invoices.Count)),
+                Footer(ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING_LABEL_TOTAL_NET), ReportCell.Currency(data.NetTotal)),
+                Footer(ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING_LABEL_TOTAL_TAX), ReportCell.Currency(data.TaxTotal)),
+                Footer(ReportText.Get(ResourceNames.REPORT_COMPANY_BILLING_LABEL_TOTAL_BILLING), ReportCell.Currency(data.FinalTotal))
             ]
         };
     }
@@ -112,7 +113,7 @@ public static class CompanyBillingExportTable
 
 public static class SalesByDocumentTypeExportTable
 {
-    public const string ReportName = "Vendas por tipo de documento fiscal";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_FINANCE_DOCUMENT);
 
     public static ExportableReport Create(SalesByDocumentTypeReportData data) =>
         SummaryDocumentExport.Create(
@@ -136,8 +137,8 @@ public static class SalesByDocumentTypeExportTable
 
 public static class SalesByEmployeeExportTable
 {
-    public const string Title = "Vendas por Funcionário";
-    public const string ReportName = "Vendas por funcionário";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_USER);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_USER);
 
     public static ExportableReport Create(SalesByEmployeeReportData data) =>
         SummaryDocumentExport.Create(
@@ -161,8 +162,8 @@ public static class SalesByEmployeeExportTable
 
 public static class SalesByTerminalExportTable
 {
-    public const string Title = "Vendas por Terminal";
-    public const string ReportName = "Vendas por terminal";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_TERMINAL);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_TERMINAL);
 
     public static ExportableReport Create(SalesByTerminalReportData data) =>
         SummaryDocumentExport.Create(
@@ -186,8 +187,8 @@ public static class SalesByTerminalExportTable
 
 public static class SalesByCustomerExportTable
 {
-    public const string Title = "Relatório de Vendas por Cliente";
-    public const string ReportName = "Vendas por cliente";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_CUSTOMER);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_CUSTOMER);
 
     public static ExportableReport Create(SalesByCustomerReportData data) =>
         SummaryDocumentExport.Create(
@@ -211,8 +212,8 @@ public static class SalesByCustomerExportTable
 
 public static class SalesByPaymentMethodExportTable
 {
-    public const string Title = "Vendas por Métodos de Pagamento";
-    public const string ReportName = "Vendas por método de pagamento";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_PAYMENT_METHOD);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_PAYMENT_METHOD);
 
     public static ExportableReport Create(SalesByPaymentMethodReportData data) =>
         SummaryDocumentExport.Create(
@@ -236,8 +237,8 @@ public static class SalesByPaymentMethodExportTable
 
 public static class SalesByPaymentConditionExportTable
 {
-    public const string Title = "Vendas por Condição de Pagamento";
-    public const string ReportName = "Vendas por condição de pagamento";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_PAYMENT_CONDITION);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_PAYMENT_CONDITION);
 
     public static ExportableReport Create(SalesByPaymentConditionReportData data)
     {
@@ -260,11 +261,11 @@ public static class SalesByPaymentConditionExportTable
             Filters = [SalesByDateExportTable.FilterLine(data.StartDate, data.EndDate)],
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Condição", ReportValueKind.Text),
-                new ReportColumn("Total líquido", ReportValueKind.Currency),
-                new ReportColumn("Total imposto", ReportValueKind.Currency),
-                new ReportColumn("Total final", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_CONDITION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTALNET), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_TOTALTAX), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTAL_FINAL), ReportValueKind.Currency)
             ],
             Rows = groups.Select(group => (IReadOnlyList<ReportCell>)
             [
@@ -278,7 +279,7 @@ public static class SalesByPaymentConditionExportTable
             [
                 [
                     ReportCell.Text(string.Empty),
-                    ReportCell.Text("Totais"),
+                    ReportCell.Text(ReportText.Get(ResourceNames.REPORT_LABEL_TOTALS)),
                     ReportCell.Currency(groups.Sum(group => group.Net)),
                     ReportCell.Currency(groups.Sum(group => group.Tax)),
                     ReportCell.Currency(groups.Sum(group => group.Final))
@@ -290,8 +291,8 @@ public static class SalesByPaymentConditionExportTable
 
 public static class SalesByCurrencyExportTable
 {
-    public const string Title = "Relatório de Vendas por Moeda";
-    public const string ReportName = "Vendas por moeda";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_CURRENCY);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_CURRENCY);
 
     public static ExportableReport Create(SalesByCurrencyReportData data) =>
         SummaryDocumentExport.Create(
@@ -315,8 +316,8 @@ public static class SalesByCurrencyExportTable
 
 public static class SalesByCountryExportTable
 {
-    public const string Title = "Relatório de Vendas por País";
-    public const string ReportName = "Vendas por país";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_COUNTRY);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_COUNTRY);
 
     public static ExportableReport Create(SalesByCountryReportData data) =>
         SummaryDocumentExport.Create(
@@ -340,7 +341,7 @@ public static class SalesByCountryExportTable
 
 public static class SalesByVatAndArticleTypeExportTable
 {
-    public const string ReportName = "Vendas por taxa IVA e tipo de artigo";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_SALES_VAT_TYPE);
 
     public static ExportableReport Create(SalesByTaxByArticleTypeReportData data) =>
         VatSummaryExport.Create(
@@ -348,10 +349,10 @@ public static class SalesByVatAndArticleTypeExportTable
             data.Company,
             data.StartDate,
             data.EndDate,
-            "Tipo de artigo",
+            ReportText.Get(ResourceNames.GLOBAL_ARTICLE_TYPE),
             data.Sales ?? [],
             sale => sale.TaxPercentage,
-            sale => string.IsNullOrWhiteSpace(sale.ArticleType) ? "(sem tipo)" : sale.ArticleType,
+            sale => string.IsNullOrWhiteSpace(sale.ArticleType) ? ReportText.Get(ResourceNames.REPORT_EXPORT_NO_TYPE) : sale.ArticleType,
             sale => sale.NetTotal,
             sale => sale.TaxTotal,
             sale => sale.FinalTotal);
@@ -359,8 +360,8 @@ public static class SalesByVatAndArticleTypeExportTable
 
 public static class SalesByVatAndArticleClassExportTable
 {
-    public const string Title = "Vendas por Taxa IVA / Classe de Artigo";
-    public const string ReportName = "Vendas por taxa IVA e classe de artigo";
+    public static string Title => ReportText.Get(ResourceNames.REPORT_SALES_PER_VAT_BY_ARTICLE_CLASS);
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_SALES_PER_VAT_BY_ARTICLE_CLASS);
 
     public static ExportableReport Create(SalesByTaxByArticleClassReportData data) =>
         VatSummaryExport.Create(
@@ -368,7 +369,7 @@ public static class SalesByVatAndArticleClassExportTable
             data.Company,
             data.StartDate,
             data.EndDate,
-            "Classe de Artigo",
+            ReportText.Get(ResourceNames.REPORT_EXPORT_ARTICLE_CLASS),
             data.Sales ?? [],
             sale => sale.TaxPercentage,
             sale => sale.ArticleClass,
@@ -408,17 +409,17 @@ internal static class SummaryDocumentExport
         var totals = new List<IReadOnlyList<ReportCell>>();
         foreach (var group in groups)
         {
-            var name = string.IsNullOrWhiteSpace(group.Name) ? "Grupo" : group.Name.Trim();
-            totals.Add(MoneyTotal($"{name} — Total Líquido", group.Net));
-            totals.Add(MoneyTotal($"{name} — Desconto Cliente", group.Discount));
-            totals.Add(MoneyTotal($"{name} — Total Imposto", group.Tax));
-            totals.Add(MoneyTotal($"{name} — Total Ilíquido", group.Final));
+            var name = string.IsNullOrWhiteSpace(group.Name) ? ReportText.Get(ResourceNames.REPORT_EXPORT_GROUP) : group.Name.Trim();
+            totals.Add(MoneyTotal($"{name} — {ReportText.Get(ResourceNames.GLOBAL_TOTALNET)}", group.Net));
+            totals.Add(MoneyTotal($"{name} — {ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_DISCOUNT_CUSTOMER)}", group.Discount));
+            totals.Add(MoneyTotal($"{name} — {ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_TOTALTAX)}", group.Tax));
+            totals.Add(MoneyTotal($"{name} — {ReportText.Get(ResourceNames.GLOBAL_TOTAL)}", group.Final));
         }
 
-        totals.Add(MoneyTotal("Total Líquido", net));
-        totals.Add(MoneyTotal("Desconto Cliente", discount));
-        totals.Add(MoneyTotal("Total Imposto", tax));
-        totals.Add(MoneyTotal("Total Ilíquido", final));
+        totals.Add(MoneyTotal(ReportText.Get(ResourceNames.GLOBAL_TOTALNET), net));
+        totals.Add(MoneyTotal(ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_DISCOUNT_CUSTOMER), discount));
+        totals.Add(MoneyTotal(ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_TOTALTAX), tax));
+        totals.Add(MoneyTotal(ReportText.Get(ResourceNames.GLOBAL_TOTAL), final));
 
         return new ExportableReport
         {
@@ -427,11 +428,11 @@ internal static class SummaryDocumentExport
             Filters = [SalesByDateExportTable.FilterLine(start, end)],
             Columns =
             [
-                new ReportColumn("Número do Doc.", ReportValueKind.Text),
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Nome", ReportValueKind.Text),
-                new ReportColumn("NIF", ReportValueKind.Text),
-                new ReportColumn("Total Ilíquido", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENT_NUMBER), ReportValueKind.Text),
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_NAME), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_FISCAL_NUMBER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTAL), ReportValueKind.Currency)
             ],
             Rows = lines.Select(line => (IReadOnlyList<ReportCell>)
             [
@@ -489,7 +490,7 @@ internal static class VatSummaryExport
             totals.Add(
             [
                 ReportCell.Number(taxGroup.Key),
-                ReportCell.Text("Totais"),
+                ReportCell.Text(ReportText.Get(ResourceNames.REPORT_LABEL_TOTALS)),
                 ReportCell.Currency(taxGroup.Sum(net)),
                 ReportCell.Currency(taxGroup.Sum(tax)),
                 ReportCell.Currency(taxGroup.Sum(final))
@@ -503,11 +504,11 @@ internal static class VatSummaryExport
             Filters = [SalesByDateExportTable.FilterLine(start, end)],
             Columns =
             [
-                new ReportColumn("Taxa", ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_VAT_RATE), ReportValueKind.Number),
                 new ReportColumn(groupColumn, ReportValueKind.Text),
-                new ReportColumn("Total Líquido", ReportValueKind.Currency),
-                new ReportColumn("Total Imposto", ReportValueKind.Currency),
-                new ReportColumn("Total Final", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTALNET), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENTFINANCE_TOTALTAX), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTAL_FINAL), ReportValueKind.Currency)
             ],
             Rows = rows,
             Totals = totals

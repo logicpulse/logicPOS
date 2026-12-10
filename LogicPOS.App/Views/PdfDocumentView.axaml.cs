@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using LogicPOS.App;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core;
+using LogicPOS.Globalization;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
@@ -411,15 +412,15 @@ public partial class PdfDocumentView : UserControl
 
         ExportLabel.Text = PreferenceLabels.Text("global_export", "Exportar");
         var menu = new MenuFlyout();
-        menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_pdf", "PDF"), SavePdfAsync));
+        menu.Items.Add(ExportItem(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_PDF, "PDF"), SavePdfAsync));
         if (_excel is not null)
         {
-            menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_excel", "Excel"), SaveExcelAsync));
+            menu.Items.Add(ExportItem(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_EXCEL, "Excel"), SaveExcelAsync));
         }
 
         if (_csv is not null)
         {
-            menu.Items.Add(ExportItem(PreferenceLabels.Text("report_export_csv", "CSV"), SaveCsvAsync));
+            menu.Items.Add(ExportItem(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_CSV, "CSV"), SaveCsvAsync));
         }
 
         _exportMenu = menu;
@@ -458,7 +459,7 @@ public partial class PdfDocumentView : UserControl
             DefaultExtension = "pdf",
             FileTypeChoices = new[]
             {
-                new FilePickerFileType(PreferenceLabels.Text("report_export_pdf", "PDF")) { Patterns = new[] { "*.pdf" } }
+                new FilePickerFileType(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_PDF, "PDF")) { Patterns = new[] { "*.pdf" } }
             }
         });
         if (file is null)
@@ -510,7 +511,7 @@ public partial class PdfDocumentView : UserControl
             DefaultExtension = "xlsx",
             FileTypeChoices = new[]
             {
-                new FilePickerFileType(PreferenceLabels.Text("report_export_excel", "Excel")) { Patterns = new[] { "*.xlsx" } }
+                new FilePickerFileType(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_EXCEL, "Excel")) { Patterns = new[] { "*.xlsx" } }
             }
         });
         if (file is null)
@@ -561,7 +562,7 @@ public partial class PdfDocumentView : UserControl
             DefaultExtension = "csv",
             FileTypeChoices = new[]
             {
-                new FilePickerFileType(PreferenceLabels.Text("report_export_csv", "CSV")) { Patterns = new[] { "*.csv" } }
+                new FilePickerFileType(PreferenceLabels.Text(ResourceNames.REPORT_EXPORT_CSV, "CSV")) { Patterns = new[] { "*.csv" } }
             }
         });
         if (file is null)

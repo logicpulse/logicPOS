@@ -1,4 +1,6 @@
-﻿using LogicPOS.Application.Features.Reports.Articles;
+﻿using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
+using LogicPOS.Globalization;
+using LogicPOS.Application.Features.Reports.Articles;
 using LogicPOS.Application.Features.Reports.Customers;
 using LogicPOS.Application.Features.Reports.Customers.Suppliers;
 using LogicPOS.Application.Features.Reports.POS.DeletedOrders;
@@ -21,7 +23,7 @@ internal static class ReportExportLayout
     public static IReadOnlyList<ReportCell> RecordCount(int width, int count)
     {
         var cells = Empty(width);
-        cells[0] = ReportCell.Text("Número de Registos");
+        cells[0] = ReportCell.Text(ReportText.Get(ResourceNames.GLOBAL_RECORD_COUNT));
         cells[^1] = ReportCell.Number(count);
         return cells;
     }
@@ -49,7 +51,7 @@ internal static class ReportExportLayout
 /// <summary>Flat table of «Famílias, subfamílias e artigos», same columns as each PDF article table.</summary>
 public static class ArticlesExportTable
 {
-    public const string ReportName = "Famílias, Subfamílias e Artigos";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_FAMILY_SUBFAMILY_ARTICLES);
 
     public static ExportableReport Create(ArticlesReportData data)
     {
@@ -78,10 +80,10 @@ public static class ArticlesExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Desconto", ReportValueKind.Number),
-                new ReportColumn("Preço", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DISCOUNT), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PRICE), ReportValueKind.Currency)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(4, rows.Count)]
@@ -92,7 +94,7 @@ public static class ArticlesExportTable
 /// <summary>Flat table of «Clientes», same columns as the PDF customer table.</summary>
 public static class CustomersExportTable
 {
-    public const string ReportName = "Clientes";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_CUSTOMERS);
 
     public static ExportableReport Create(CustomersReportData data)
     {
@@ -119,11 +121,11 @@ public static class CustomersExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Nome", ReportValueKind.Text),
-                new ReportColumn("Desconto", ReportValueKind.Number),
-                new ReportColumn("Telefone", ReportValueKind.Text),
-                new ReportColumn("Número Fiscal", ReportValueKind.Text)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_NAME), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DISCOUNT), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PHONE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_FISCAL_NUMBER), ReportValueKind.Text)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(5, rows.Count)]
@@ -134,7 +136,7 @@ public static class CustomersExportTable
 /// <summary>Flat table of «Fornecedores», same columns as the PDF supplier table.</summary>
 public static class SuppliersExportTable
 {
-    public const string ReportName = "Fornecedores";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_SUPPLIERS);
 
     public static ExportableReport Create(SuppliersReportData data)
     {
@@ -161,11 +163,11 @@ public static class SuppliersExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Nome", ReportValueKind.Text),
-                new ReportColumn("Desconto", ReportValueKind.Number),
-                new ReportColumn("Telefone", ReportValueKind.Text),
-                new ReportColumn("Número Fiscal", ReportValueKind.Text)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_NAME), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DISCOUNT), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PHONE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.REPORT_EXPORT_FISCAL_NUMBER), ReportValueKind.Text)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(5, rows.Count)]
@@ -176,7 +178,7 @@ public static class SuppliersExportTable
 /// <summary>Flat table of «Auditoria do sistema», same columns as the PDF audit table.</summary>
 public static class SystemAuditsExportTable
 {
-    public const string ReportName = "Auditoria do sistema";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_SYSTEM_AUDIT);
 
     public static ExportableReport Create(SystemAuditsReportData data, DateOnly? start = null, DateOnly? end = null)
     {
@@ -188,10 +190,10 @@ public static class SystemAuditsExportTable
             Filters = ReportExportLayout.DateFilter(start, end),
             Columns =
             [
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Descrição", ReportValueKind.Text),
-                new ReportColumn("Utilizador", ReportValueKind.Text),
-                new ReportColumn("Terminal", ReportValueKind.Text)
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESCRIPTION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_USER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_CONFIGURATIONPLACETERMINAL), ReportValueKind.Text)
             ],
             Rows = audits.Select(audit => (IReadOnlyList<ReportCell>)
             [
@@ -208,7 +210,7 @@ public static class SystemAuditsExportTable
 /// <summary>Flat table of «Comissões», same columns and article aggregation as the PDF.</summary>
 public static class SalesByCommissionExportTable
 {
-    public const string ReportName = "Comissões";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_USER_COMMISSION);
 
     public static ExportableReport Create(SalesByCommissionReportData data)
     {
@@ -244,19 +246,19 @@ public static class SalesByCommissionExportTable
             Filters = ReportExportLayout.DateFilter(data.StartDate, data.EndDate),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Preço", ReportValueKind.Currency),
-                new ReportColumn("Qnt", ReportValueKind.Number),
-                new ReportColumn("Desc", ReportValueKind.Number),
-                new ReportColumn("Total Iliquido", ReportValueKind.Currency),
-                new ReportColumn("Comissão", ReportValueKind.Currency)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PRICE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY_ACRONYM), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DISCOUNT_ACRONYM), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTAL), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_COMMISSION), ReportValueKind.Currency)
             ],
             Rows = rows,
             Totals =
             [
                 ReportExportLayout.RecordCount(7, rows.Count),
-                ReportExportLayout.MoneyTotal(7, "Total comissão", rows.Sum(row => row[6].NumberValue ?? 0m))
+                ReportExportLayout.MoneyTotal(7, ReportText.Get(ResourceNames.REPORT_EXPORT_COMMISSION_TOTAL), rows.Sum(row => row[6].NumberValue ?? 0m))
             ]
         };
     }
@@ -265,7 +267,7 @@ public static class SalesByCommissionExportTable
 /// <summary>Flat table of «Pedidos eliminados», same columns as the PDF order table.</summary>
 public static class DeletedOrdersExportTable
 {
-    public const string ReportName = "Pedidos Eliminados";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_DELETED_ORDERS);
 
     public static ExportableReport Create(DeletedOrdersReportData data)
     {
@@ -294,18 +296,18 @@ public static class DeletedOrdersExportTable
             Filters = ReportExportLayout.DateFilter(data.StartDate, data.EndDate),
             Columns =
             [
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Motivo", ReportValueKind.Text),
-                new ReportColumn("Quantidade", ReportValueKind.Number),
-                new ReportColumn("Preço", ReportValueKind.Currency),
-                new ReportColumn("T.Ilíq.", ReportValueKind.Currency)
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_REASON), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PRICE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTALFINAL_ACRONYM), ReportValueKind.Currency)
             ],
             Rows = rows,
             Totals =
             [
                 ReportExportLayout.RecordCount(6, rows.Count),
-                ReportExportLayout.MoneyTotal(6, "Total Ilíquido", data.FinalTotal)
+                ReportExportLayout.MoneyTotal(6, ReportText.Get(ResourceNames.GLOBAL_TOTAL), data.FinalTotal)
             ]
         };
     }
@@ -314,7 +316,7 @@ public static class DeletedOrdersExportTable
 /// <summary>Flat table of stock movements (and entries), same columns as the PDF movement table.</summary>
 public static class StockMovementsExportTable
 {
-    public const string ReportName = "Movimentos de Stock";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_STOCK_MOVEMENTS);
 
     public static ExportableReport Create(
         StockMovementsReportData data,
@@ -345,11 +347,11 @@ public static class StockMovementsExportTable
             Filters = ReportExportLayout.DateFilter(start, end),
             Columns =
             [
-                new ReportColumn("Número do Doc.", ReportValueKind.Text),
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Qnt", ReportValueKind.Number)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENT_NUMBER), ReportValueKind.Text),
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY_ACRONYM), ReportValueKind.Number)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(5, rows.Count)]
@@ -360,7 +362,7 @@ public static class StockMovementsExportTable
 /// <summary>Flat table of «Stock em armazém», same columns as the PDF warehouse table.</summary>
 public static class StockByWarehouseExportTable
 {
-    public const string ReportName = "Stock em Armazém";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_STOCK_WAREHOUSE);
 
     public static ExportableReport Create(StockReportData data, DateOnly? start = null, DateOnly? end = null)
     {
@@ -388,11 +390,11 @@ public static class StockByWarehouseExportTable
             Filters = ReportExportLayout.DateFilter(start, end),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Localização", ReportValueKind.Text),
-                new ReportColumn("Número de Série", ReportValueKind.Text),
-                new ReportColumn("Qnt", ReportValueKind.Number)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_CONFIGURATIONDEVICE_PLACETERMINAL), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_SERIALNUMBER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY_ACRONYM), ReportValueKind.Number)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(5, rows.Count)]
@@ -403,7 +405,7 @@ public static class StockByWarehouseExportTable
 /// <summary>Flat table of «Stock por artigo», one row per designation like the PDF.</summary>
 public static class StockByArticleExportTable
 {
-    public const string ReportName = "Stock por Artigo";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_STOCK_ARTICLE);
 
     public static ExportableReport Create(StockReportData data)
     {
@@ -431,11 +433,11 @@ public static class StockByArticleExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Subfamília do artigo", ReportValueKind.Text),
-                new ReportColumn("Stock mínimo", ReportValueKind.Number),
-                new ReportColumn("Total Stock", ReportValueKind.Number)
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_SUBFAMILY), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_MINIMUM_STOCK), ReportValueKind.Number),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_TOTAL_STOCK), ReportValueKind.Number)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(5, rows.Count)]
@@ -446,7 +448,7 @@ public static class StockByArticleExportTable
 /// <summary>Flat table of «Stock por fornecedor». The PDF «Preço Compra» column shows <c>Price</c>.</summary>
 public static class StockBySupplierExportTable
 {
-    public const string ReportName = "Stock por Fornecedor";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_LIST_STOCK_SUPPLIER);
 
     public static ExportableReport Create(StockReportData data)
     {
@@ -475,13 +477,13 @@ public static class StockBySupplierExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Número de série", ReportValueKind.Text),
-                new ReportColumn("Número do Doc.", ReportValueKind.Text),
-                new ReportColumn("Preço Compra", ReportValueKind.Currency),
-                new ReportColumn("Qnt", ReportValueKind.Number)
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_SERIALNUMBER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DOCUMENT_NUMBER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PURCHASE_PRICE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY_ACRONYM), ReportValueKind.Number)
             ],
             Rows = rows,
             Totals = [ReportExportLayout.RecordCount(7, rows.Count)]
@@ -492,7 +494,7 @@ public static class StockBySupplierExportTable
 /// <summary>Flat table of «Ganho por artigo», same columns as the PDF, with the per-article totals.</summary>
 public static class StockByArticleGainExportTable
 {
-    public const string ReportName = "Ganho por artigo";
+    public static string ReportName => ReportText.Get(ResourceNames.REPORT_EXPORT_ARTICLE_GAIN);
 
     public static ExportableReport Create(StockReportData data)
     {
@@ -516,11 +518,11 @@ public static class StockByArticleGainExportTable
             }
 
             var purchase = group.Sum(article => article.PurchasePrice);
-            totals.Add(ReportExportLayout.MoneyTotal(7, "Total Preço Compra", purchase));
-            totals.Add(ReportExportLayout.MoneyTotal(7, "Valorização de artigo", group.Sum(article => article.Price) - purchase));
+            totals.Add(ReportExportLayout.MoneyTotal(7, ReportText.Get(ResourceNames.REPORT_EXPORT_PURCHASE_TOTAL), purchase));
+            totals.Add(ReportExportLayout.MoneyTotal(7, ReportText.Get(ResourceNames.REPORT_STOCK_GAIN), group.Sum(article => article.Price) - purchase));
             var stock = ReportExportLayout.RecordCount(7, 0);
             var stockCells = stock.ToArray();
-            stockCells[0] = ReportCell.Text("Total Stock");
+            stockCells[0] = ReportCell.Text(ReportText.Get(ResourceNames.GLOBAL_TOTAL_STOCK));
             stockCells[^1] = ReportCell.Number(group.Sum(article => article.Quantity));
             totals.Add(stockCells);
         }
@@ -532,13 +534,13 @@ public static class StockByArticleGainExportTable
             CompanyLines = ReportCompanyHeader.Lines(data.Company),
             Columns =
             [
-                new ReportColumn("Data", ReportValueKind.Date),
-                new ReportColumn("Código", ReportValueKind.Text),
-                new ReportColumn("Designação", ReportValueKind.Text),
-                new ReportColumn("Fornecedor", ReportValueKind.Text),
-                new ReportColumn("Preço", ReportValueKind.Currency),
-                new ReportColumn("Preço Compra", ReportValueKind.Currency),
-                new ReportColumn("Qnt", ReportValueKind.Number)
+                new ReportColumn(CurrentAccountReportNames.Date, ReportValueKind.Date),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_ARTICLE_CODE), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_DESIGNATION), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_SUPPLIER), ReportValueKind.Text),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PRICE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_PURCHASE_PRICE), ReportValueKind.Currency),
+                new ReportColumn(ReportText.Get(ResourceNames.GLOBAL_QUANTITY_ACRONYM), ReportValueKind.Number)
             ],
             Rows = rows,
             Totals = totals

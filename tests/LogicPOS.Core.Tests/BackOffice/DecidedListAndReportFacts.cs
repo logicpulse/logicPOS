@@ -53,7 +53,8 @@ public sealed class DecidedListAndReportFacts
         Assert.True(report.Dated);
         Assert.True(report.ShowReceiptOptions);
         Assert.True(report.HasFilters);
-        Assert.False(ReportCatalog.All.Single(item => item.Key == "customer-balance-summary").ShowReceiptOptions);
+        Assert.True(ReportCatalog.All.Single(item => item.Key == "customer-balance-summary").ShowReceiptOptions);
+        Assert.True(ReportCatalog.All.Single(item => item.Key == "customer-balance-details").ShowReceiptOptions);
     }
 
     [Fact]

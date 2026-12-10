@@ -21,5 +21,18 @@
   <ItemGroup>
     <InternalsVisibleTo Include="LogicPOS.Core.Tests" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\LogicPOS.Globalization\ResourceNames.cs" Link="Localization\ResourceNames.cs" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.resx" Link="Localization\Resx.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.en-GB.resx" Link="Localization\Resx.en-GB.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.en-US.resx" Link="Localization\Resx.en-US.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.es-ES.resx" Link="Localization\Resx.es-ES.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.fr-FR.resx" Link="Localization\Resx.fr-FR.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.pt-AO.resx" Link="Localization\Resx.pt-AO.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.pt-BR.resx" Link="Localization\Resx.pt-BR.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.pt-MZ.resx" Link="Localization\Resx.pt-MZ.resx" />
+    <EmbeddedResource Include="..\..\LogicPOS.Globalization\Localization\Resx.pt-PT.resx" Link="Localization\Resx.pt-PT.resx" />
+  </ItemGroup>
 	
 </Project>
