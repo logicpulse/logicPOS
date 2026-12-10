@@ -438,6 +438,7 @@
         public const string GLOBAL_FILES = "global_files";
         public const string GLOBAL_FILESIZE = "global_filesize";
         public const string GLOBAL_FILTER = "global_filter";
+        public const string GLOBAL_FILTER_ALL = "global_filter_all";
         public const string GLOBAL_FINAL_CONSUMER = "global_final_consumer";
         public const string GLOBAL_FINANCE_DOCUMENT = "global_finance_document";
         public const string GLOBAL_FINANCIALTEMPLATE = "global_financialtemplate";

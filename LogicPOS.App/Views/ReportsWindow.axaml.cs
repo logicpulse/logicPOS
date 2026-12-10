@@ -1,5 +1,4 @@
-using Avalonia.Controls;
-using Avalonia.Controls.Templates;
+﻿using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Platform;
@@ -14,8 +13,6 @@ namespace LogicPOS.App.Views;
 public partial class ReportsWindow : UserControl
 {
     private const string IconRoot = "avares://LogicPOS.App/Assets/Images/BackOffice/";
-
-    private static readonly LookupOption AllOption = new() { Id = Guid.Empty, Label = "Todos" };
 
     private readonly List<ReportDefinition> _catalog = new();
     private readonly List<Button> _rows = new();
@@ -32,6 +29,7 @@ public partial class ReportsWindow : UserControl
     {
         InitializeComponent();
         EnglishUi.Apply(this);
+        WireFilterSearch();
         Period.ShowCaption = false;
         var month = DefaultPeriods.Month(DateTime.Today);
         Period.SetRange(month.Start, month.End);
@@ -368,32 +366,16 @@ public partial class ReportsWindow : UserControl
             return;
         }
 
-        var template = new FuncDataTemplate<LookupOption>((item, _) => new TextBlock { Text = item?.Label ?? string.Empty });
-        foreach (var box in new[]
-                 {
-                     CustomerBox, ArticleBox, DocumentTypeBox, TerminalBox, VatBox, WarehouseBox, FamilyBox
-                 })
-        {
-            box.ItemTemplate = template;
-        }
-
-        CustomerBox.ItemsSource = WithAllOption(await listing.LookupAsync("Clientes"));
+        CustomerBox.ItemsSource = ToChoices(await listing.LookupAsync("Clientes"));
         _reportArticles = await listing.LookupAsync("Artigos");
-        DocumentTypeBox.ItemsSource = WithAllOption(await listing.LookupAsync("Tipo de documento"));
-        TerminalBox.ItemsSource = WithAllOption(await listing.LookupAsync("Terminais"));
-        VatBox.ItemsSource = WithAllOption(await listing.LookupAsync("Taxas de imposto"));
-        WarehouseBox.ItemsSource = WithAllOption(await listing.LookupAsync("Armazém"));
-        FamilyBox.ItemsSource = WithAllOption(await listing.LookupAsync("Famílias"));
+        DocumentTypeBox.ItemsSource = ToChoices(await listing.LookupAsync("Tipo de documento"));
+        TerminalBox.ItemsSource = ToChoices(await listing.LookupAsync("Terminais"));
+        VatBox.ItemsSource = ToChoices(await listing.LookupAsync("Taxas de imposto"));
+        WarehouseBox.ItemsSource = ToChoices(await listing.LookupAsync("Armazém"));
+        FamilyBox.ItemsSource = ToChoices(await listing.LookupAsync("Famílias"));
         _reportGroups = await listing.LookupAsync("Subfamílias");
         ResetFilterDefaults();
         _lookupsLoaded = true;
-    }
-
-    private static IReadOnlyList<LookupOption> WithAllOption(IReadOnlyList<LookupOption> items)
-    {
-        var list = new List<LookupOption>(items.Count + 1) { AllOption };
-        list.AddRange(items);
-        return list;
     }
 
     private IReadOnlyList<LookupOption> _reportArticles = [];
@@ -403,25 +385,11 @@ public partial class ReportsWindow : UserControl
     {
         var month = DefaultPeriods.Month(DateTime.Today);
         Period.SetRange(month.Start, month.End);
-        ArticleBox.ItemsSource = WithAllOption(_reportArticles);
-        ReportClassification.Content = new ArticleSubfamilyPicker(_reportGroups, "", false, selected =>
+        BindArticles(null);
+        ReportClassification.Content = new ArticleSubfamilyPicker(_reportGroups, "", false, selected => BindArticles(selected?.Id));
+        foreach (var field in FilterFields())
         {
-            ArticleBox.ItemsSource = WithAllOption(_reportArticles.Where(item => selected is null || item.SubfamilyId == selected.Id).ToList());
-            ArticleBox.SelectedIndex = 0;
-        });
-        foreach (var box in new[]
-                 {
-                     CustomerBox, ArticleBox, DocumentTypeBox, TerminalBox, VatBox, WarehouseBox, FamilyBox
-                 })
-        {
-            if (box.ItemCount > 0)
-            {
-                box.SelectedIndex = 0;
-            }
-            else
-            {
-                box.SelectedItem = null;
-            }
+            ListingFilters.ClearChoice(field.Box);
         }
 
         SerialBox.Text = string.Empty;
@@ -481,12 +449,17 @@ public partial class ReportsWindow : UserControl
             return;
         }
 
+        foreach (var field in FilterFields())
+        {
+            ListingFilters.ClearIfUnmatched(field.Box);
+        }
+
         var missing = ReportFilterSelection.Missing(
             _selected.ShowCustomer,
-            CustomerBox.SelectedItem is not null,
+            FilterCountsAsChosen(CustomerBox),
             _selected.CustomerIsSupplier,
             _selected.ShowArticle,
-            ArticleBox.SelectedItem is not null);
+            FilterCountsAsChosen(ArticleBox));
         if (missing is not null)
         {
             FiltersNotice.Text = missing;
@@ -505,19 +478,19 @@ public partial class ReportsWindow : UserControl
 
     private ReportFilterRequest BuildFiltersFromUi()
     {
-        var documentType = SelectedOption(DocumentTypeBox);
+        var documentType = ListingFilters.SelectedChoice(DocumentTypeBox);
         return new ReportFilterRequest
         {
             Start = Period.StartDate,
             End = Period.EndDate,
-            CustomerId = SelectedId(CustomerBox),
-            ArticleId = SelectedId(ArticleBox),
-            TerminalId = SelectedId(TerminalBox),
+            CustomerId = ListingFilters.SelectedChoice(CustomerBox)?.Id,
+            ArticleId = ListingFilters.SelectedChoice(ArticleBox)?.Id,
+            TerminalId = ListingFilters.SelectedChoice(TerminalBox)?.Id,
             DocumentTypeId = documentType?.Id,
-            DocumentTypeAcronym = string.IsNullOrWhiteSpace(documentType?.Meta) ? null : documentType.Meta,
-            VatRateId = SelectedId(VatBox),
-            WarehouseId = SelectedId(WarehouseBox),
-            FamilyId = SelectedId(FamilyBox),
+            DocumentTypeAcronym = string.IsNullOrWhiteSpace(documentType?.Code) ? null : documentType.Code,
+            VatRateId = ListingFilters.SelectedChoice(VatBox)?.Id,
+            WarehouseId = ListingFilters.SelectedChoice(WarehouseBox)?.Id,
+            FamilyId = ListingFilters.SelectedChoice(FamilyBox)?.Id,
             SubfamilyId = SubfamilyPanel.IsVisible ? (ReportClassification.Content as ArticleSubfamilyPicker)?.Selected?.Id : null,
             SerialNumber = SerialBox.Text?.Trim() ?? string.Empty,
             DocumentNumber = DocumentNumberBox.Text?.Trim() ?? string.Empty,
@@ -580,12 +553,6 @@ public partial class ReportsWindow : UserControl
             Notice.Text = text;
         }
     }
-
-    private static Guid? SelectedId(ComboBox box)
-        => box.SelectedItem is LookupOption option && option.Id != Guid.Empty ? option.Id : null;
-
-    private static LookupOption? SelectedOption(ComboBox box)
-        => box.SelectedItem as LookupOption;
 
     private void OnCloseClick(object? sender, RoutedEventArgs e)
     {
@@ -658,4 +625,54 @@ public partial class ReportsWindow : UserControl
             button.Classes.Remove("bo_reports_quick_on");
         }
     }
+
+    private void WireFilterSearch()
+    {
+        foreach (var field in FilterFields())
+        {
+            var box = field.Box;
+            var clear = field.Clear;
+            ListingFilters.EnableReportFilter(box);
+            clear.Click += (_, _) => ListingFilters.ClearChoice(box);
+            box.TextChanged += (_, _) => clear.IsVisible = string.IsNullOrWhiteSpace(box.Text) == false;
+        }
+    }
+
+    private IEnumerable<(AutoCompleteBox Box, Button Clear)> FilterFields()
+    {
+        yield return (DocumentTypeBox, DocumentTypeClear);
+        yield return (TerminalBox, TerminalClear);
+        yield return (CustomerBox, CustomerClear);
+        yield return (VatBox, VatClear);
+        yield return (WarehouseBox, WarehouseClear);
+        yield return (ArticleBox, ArticleClear);
+        yield return (FamilyBox, FamilyClear);
+    }
+
+    private void BindArticles(Guid? subfamilyId)
+    {
+        var items = subfamilyId is null
+            ? _reportArticles
+            : _reportArticles.Where(item => item.SubfamilyId == subfamilyId).ToList();
+        ArticleBox.ItemsSource = ToChoices(items);
+        ListingFilters.ClearChoice(ArticleBox);
+    }
+
+    private static bool FilterCountsAsChosen(AutoCompleteBox box)
+        => box.ItemsSource is not null
+            && (ListingFilters.SelectedChoice(box) is not null || string.IsNullOrWhiteSpace(box.Text));
+
+    private static List<ListingFilterChoice> ToChoices(IReadOnlyList<LookupOption> items)
+        => items.Select(ToChoice).ToList();
+
+    private static ListingFilterChoice ToChoice(LookupOption option)
+        => new()
+        {
+            Id = option.Id,
+            Label = option.Label,
+            Code = option.Meta,
+            SearchText = string.Join(
+                ' ',
+                new[] { option.Search, option.Meta }.Where(part => string.IsNullOrWhiteSpace(part) == false))
+        };
 }
