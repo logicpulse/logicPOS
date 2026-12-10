@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -1512,6 +1512,9 @@ Um fortzufahren, drücken Sie Ja, um alle Terminals zu schließen, oder drücken
   </data>
   <data name="global_filter" xml:space="preserve">
     <value>Filter</value>
+  </data>
+  <data name="global_filter_all" xml:space="preserve">
+    <value>Alle</value>
   </data>
   <data name="global_final_consumer" xml:space="preserve">
     <value>Endverbraucher</value>

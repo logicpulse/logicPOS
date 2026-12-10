@@ -1561,6 +1561,9 @@ To continue press Yes to close all terminals, or press No and close all terminal
   <data name="global_filter" xml:space="preserve">
     <value>Filter</value>
   </data>
+  <data name="global_filter_all" xml:space="preserve">
+    <value>All</value>
+  </data>
   <data name="global_finance_document" xml:space="preserve">
     <value>Finance document</value>
   </data>
