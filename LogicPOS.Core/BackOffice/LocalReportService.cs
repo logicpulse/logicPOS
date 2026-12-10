@@ -185,7 +185,8 @@ public sealed class LocalReportService : IReportService
     {
         var database = services.GetRequiredService<LogicPOSDbContext>();
         var summary = services.GetRequiredService<ICustomersCurrentAccountSummaryReportDataBuilder>();
-        var rows = await ReadRowsAsync(database, summary, report, filters, cancellationToken);
+        var statement = services.GetService<ICurrentAccountReportDataBuilder>();
+        var rows = await ReadRowsAsync(database, summary, statement, report, filters, cancellationToken);
         if (rows.Count == 0)
         {
             rows.Add(Row(("Informação", "Sem registos. Verifique os filtros.")));
