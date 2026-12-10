@@ -88,7 +88,7 @@ public sealed class LocalReportService : IReportService
             var branded = scope.ServiceProvider.GetService<ILocalQuestPdfReportService>();
             if (format is ReportExportFormat.Xlsx or ReportExportFormat.Csv)
             {
-                if (report.Key != "sales-day")
+                if (report.Key != "sales-day" && ReportCatalog.HasSpreadsheetExport(report.Key) == false)
                 {
                     return ListingSaveResult.Fail(format == ReportExportFormat.Csv
                         ? "Este relatório ainda não exporta CSV."
@@ -98,10 +98,22 @@ public sealed class LocalReportService : IReportService
                 var table = branded is null
                     ? null
                     : await branded.TryBuildTableAsync(request, cancellationToken);
-                table ??= await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
+                if (report.Key == "sales-day")
+                {
+                    table ??= await BuildSalesDayTableAsync(scope.ServiceProvider, filters, cancellationToken);
+                }
+                else if (table is null && branded is not null)
+                {
+                    return ListingSaveResult.Fail(NoRecordsError);
+                }
+                else
+                {
+                    table ??= await BuildListedTableAsync(scope.ServiceProvider, report, filters, cancellationToken);
+                }
+
                 bytes = format == ReportExportFormat.Csv
-                    ? ListingTableExport.ToCsv(table)
-                    : ListingTableExport.ToExcel(table);
+                    ? ListingTableExport.ToCsv(table!)
+                    : ListingTableExport.ToExcel(table!);
                 extension = ReportExportFormats.Extension(format);
             }
             else
@@ -162,6 +174,32 @@ public sealed class LocalReportService : IReportService
             FinalTotal = sales.Sum(item => item.SignedTotal)
         };
         return SalesByDateExportTable.Create(data);
+    }
+
+    /// <summary>Same rows as the unbranded PDF when the QuestPDF host is not registered.</summary>
+    private static async Task<ExportableReport> BuildListedTableAsync(
+        IServiceProvider services,
+        ReportDefinition report,
+        ReportFilterRequest filters,
+        CancellationToken cancellationToken)
+    {
+        var database = services.GetRequiredService<LogicPOSDbContext>();
+        var summary = services.GetRequiredService<ICustomersCurrentAccountSummaryReportDataBuilder>();
+        var rows = await ReadRowsAsync(database, summary, report, filters, cancellationToken);
+        if (rows.Count == 0)
+        {
+            rows.Add(Row(("Informação", "Sem registos. Verifique os filtros.")));
+        }
+
+        var headers = rows[0].Keys.ToList();
+        return new ExportableReport
+        {
+            Title = report.Name,
+            Columns = headers.Select(header => new ReportColumn(header, ReportValueKind.Text)).ToList(),
+            Rows = rows.Select(row => (IReadOnlyList<ReportCell>)headers
+                .Select(header => ReportCell.Text(row[header]))
+                .ToList()).ToList()
+        };
     }
 
     private static async Task<byte[]> BuildTablePdfAsync(
