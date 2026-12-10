@@ -1561,6 +1561,9 @@ Prima "Sim" para continuar e fechar os terminais, ou prima "Não", feche o(s) te
   <data name="global_filter" xml:space="preserve">
     <value>Filtro</value>
   </data>
+  <data name="global_filter_all" xml:space="preserve">
+    <value>Todos</value>
+  </data>
   <data name="global_finance_document" xml:space="preserve">
     <value>Documento fiscal</value>
   </data>

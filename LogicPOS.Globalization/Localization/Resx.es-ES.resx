@@ -1561,6 +1561,9 @@ Para continuar y cerrar todas las terminales presione SI o NO y cierre todos los
   <data name="global_filter" xml:space="preserve">
     <value>Filtrar</value>
   </data>
+  <data name="global_filter_all" xml:space="preserve">
+    <value>Todos</value>
+  </data>
   <data name="global_finance_document" xml:space="preserve">
     <value>Documento financiero</value>
   </data>

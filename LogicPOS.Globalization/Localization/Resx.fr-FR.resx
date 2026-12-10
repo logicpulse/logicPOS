@@ -1561,6 +1561,9 @@ Pour continuer, appuyez sur Oui pour fermer tous les terminaux, ou appuyez sur N
   <data name="global_filter" xml:space="preserve">
     <value>Filtrer</value>
   </data>
+  <data name="global_filter_all" xml:space="preserve">
+    <value>Tous</value>
+  </data>
   <data name="global_finance_document" xml:space="preserve">
     <value>Document de l´impôt</value>
   </data>

@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:views="using:LogicPOS.App.Views"
@@ -117,35 +117,91 @@
                                 </StackPanel>
                                 <StackPanel x:Name="DocumentTypePanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Tipo de documento" />
-                                    <ComboBox x:Name="DocumentTypeBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="DocumentTypeClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="DocumentTypeBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="TerminalPanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Terminal" />
-                                    <ComboBox x:Name="TerminalBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="TerminalClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="TerminalBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                             </StackPanel>
                             <StackPanel x:Name="FieldsRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
                                 <StackPanel x:Name="CustomerPanel" IsVisible="False">
                                     <TextBlock x:Name="CustomerCaption" Classes="bo_reports_filter_caption" Text="Cliente" />
-                                    <ComboBox x:Name="CustomerBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="CustomerClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="CustomerBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="VatPanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Taxa IVA" />
-                                    <ComboBox x:Name="VatBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="VatClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="VatBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="WarehousePanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Armazém" />
-                                    <ComboBox x:Name="WarehouseBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="WarehouseClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="WarehouseBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="ArticlePanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Artigo" />
-                                    <ComboBox x:Name="ArticleBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="ArticleClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="ArticleBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                             </StackPanel>
                             <StackPanel x:Name="ExtraRow" Classes="bo_reports_filter_row" Orientation="Horizontal">
                                 <StackPanel x:Name="FamilyPanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Família" />
-                                    <ComboBox x:Name="FamilyBox" Classes="bo_new_doc_combo bo_reports_filter_input" />
+                                    <DockPanel>
+                                        <Button x:Name="FamilyClear"
+                                                Classes="bo_lookup_clear"
+                                                Content="×"
+                                                DockPanel.Dock="Right"
+                                                IsVisible="False"
+                                                ToolTip.Tip="Limpar" />
+                                        <AutoCompleteBox x:Name="FamilyBox" Classes="bo_new_doc_search bo_reports_filter_input" />
+                                    </DockPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="SubfamilyPanel" IsVisible="False">
                                     <TextBlock Classes="bo_reports_filter_caption" Text="Família / Sub-família" />
