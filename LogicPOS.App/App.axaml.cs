@@ -9,6 +9,8 @@ using LogicPOS.App.Themes;
 using LogicPOS.App.Views;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.Licensing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App;
 
@@ -22,14 +24,7 @@ public partial class App : global::Avalonia.Application
     /// <summary>
     /// Host applies first-run edition (writes appsettings, may download API/webapp, re-composes DI).
     /// </summary>
-    public static Func<ProductEdition, ProductHosting, string?, string?, string?, CloudClientSurface?, LicenseRegistrationFields?, Task<string?>>? ApplyProductEditionAsync { get; set; }
-
-    public sealed record LicenseRegistrationFields(
-        string Name,
-        string Company,
-        string FiscalNumber,
-        string Email,
-        string SoftwareKey);
+    public static Func<ProductEdition, ProductHosting, string?, string?, string?, CloudClientSurface?, Task<string?>>? ApplyProductEditionAsync { get; set; }
 
     /// <summary>
     /// Android: MainActivity define esta acção para chamar FinishAffinity + kill.
@@ -162,30 +157,13 @@ public partial class App : global::Avalonia.Application
                 return;
             }
 
-            LicenseRegistrationFields? registration = null;
-            if (wizard.SelectedEdition == ProductEdition.Business
-                && string.IsNullOrWhiteSpace(wizard.SoftwareKey) == false
-                && string.IsNullOrWhiteSpace(wizard.RegistrationName) == false
-                && string.IsNullOrWhiteSpace(wizard.RegistrationCompany) == false
-                && string.IsNullOrWhiteSpace(wizard.RegistrationFiscalNumber) == false
-                && string.IsNullOrWhiteSpace(wizard.RegistrationEmail) == false)
-            {
-                registration = new LicenseRegistrationFields(
-                    wizard.RegistrationName!,
-                    wizard.RegistrationCompany!,
-                    wizard.RegistrationFiscalNumber!,
-                    wizard.RegistrationEmail!,
-                    wizard.SoftwareKey!);
-            }
-
             var error = await ApplyProductEditionAsync!(
                 wizard.SelectedEdition,
                 wizard.SelectedHosting,
                 wizard.ApiAddress,
                 wizard.ClientId,
                 wizard.SoftwareKey,
-                wizard.SelectedEdition == ProductEdition.Cloud ? wizard.CloudSurface : null,
-                registration).ConfigureAwait(true);
+                wizard.SelectedEdition == ProductEdition.Cloud ? wizard.CloudSurface : null).ConfigureAwait(true);
             if (string.IsNullOrWhiteSpace(error) == false)
             {
                 // Still continue — Business server without licence works as local until activated.
@@ -198,6 +176,27 @@ public partial class App : global::Avalonia.Application
                 var bootstrap = Bootstrap ?? AppComposition.Configure;
                 bootstrap();
             }).ConfigureAwait(true);
+
+            // Business: activate right after the choice, in the single licence registration window
+            // (company data, address, phone, country). Closing it leaves the login gate to ask again.
+            if (wizard.SelectedEdition == ProductEdition.Business)
+            {
+                var license = AppComposition.Services?.GetService<ILicenseModule>();
+                if (license is { RegistrationRequired: true })
+                {
+                    var registrationWindow = await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        var window = new RegistrationWindow(license, requireRegistration: true);
+                        desktop.MainWindow = window;
+                        window.Show();
+                        return window;
+                    });
+
+                    var registrationClosed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    registrationWindow.Closed += (_, _) => registrationClosed.TrySetResult(true);
+                    await registrationClosed.Task.ConfigureAwait(true);
+                }
+            }
         }
 
         if (await NeedsFirstUserAsync().ConfigureAwait(true))
