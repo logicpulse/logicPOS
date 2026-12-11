@@ -255,12 +255,8 @@
             </Border>
             <StackPanel Spacing="8" Margin="16,12,16,14">
               <TextBlock Classes="edition_hint"
-                         Text="Introduza a chave e os dados da empresa. A API e a webapp só descarregam com o ficheiro de licença válido neste PC." />
+                         Text="Introduza a chave de software. A seguir abre o registo da licença, onde preenche os dados da empresa. A API e a webapp só descarregam com o ficheiro de licença válido neste PC." />
               <TextBox x:Name="TxtSoftwareKey" Classes="bo_entity_input" PlaceholderText="Chave de software" MaxWidth="420" HorizontalAlignment="Left" MinWidth="280" />
-              <TextBox x:Name="TxtRegName" Classes="bo_entity_input" PlaceholderText="Nome" MaxWidth="420" HorizontalAlignment="Left" MinWidth="280" />
-              <TextBox x:Name="TxtRegCompany" Classes="bo_entity_input" PlaceholderText="Empresa" MaxWidth="420" HorizontalAlignment="Left" MinWidth="280" />
-              <TextBox x:Name="TxtRegFiscal" Classes="bo_entity_input" PlaceholderText="NIF" MaxWidth="420" HorizontalAlignment="Left" MinWidth="280" />
-              <TextBox x:Name="TxtRegEmail" Classes="bo_entity_input" PlaceholderText="Email" MaxWidth="420" HorizontalAlignment="Left" MinWidth="280" />
               <Button Classes="edition_link" Content="Não tem chave? Mais informações em logic-pos.com" Click="OnPayBusinessClick" />
               <TextBlock Classes="edition_tagline" Margin="0,6,0,0" Text="Alojamento" />
               <RadioButton x:Name="RbLocalServer" GroupName="Hosting" IsChecked="True"
