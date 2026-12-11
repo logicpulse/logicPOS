@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Diagnostics;
+using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -69,17 +70,15 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         MarkFlag(UiCulture.Read(null));
         ApplySidebarTexts();
         SetSessionLabel(sessionLabel);
-        var version = Assembly.GetExecutingAssembly()
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var number = string.IsNullOrWhiteSpace(version)
-            ? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
-            : version.Split('+')[0];
+        var number = ReadAppVersion();
         var copyright = $"{DateTime.Now.Year} Copyright © Logicpulse";
-        VersionLabel.Text = string.IsNullOrWhiteSpace(number) ? "Versão" : $"Versão {number}";
+        VersionLabel.Text = string.IsNullOrWhiteSpace(number) ? "LOGICPOS" : $"LOGICPOS: v{number}";
+        SidebarVersion.Text = string.IsNullOrWhiteSpace(number) ? string.Empty : $"v{number}";
         CopyrightLabel.Text = copyright;
-        AboutCopyright.Text = copyright;
+        AboutCopyright.Text = $"{DateTime.Now.Year} Copyright © Logicpulse Technologies";
         ApplyBranding(number ?? "1.6.0");
         BuildMenu();
+        Loaded += OnBackOfficeLoaded;
         _clock.Tick += (_, _) => UpdateClock();
         EntityHost.FiscalYearCompleted += (_, _) => _ = RefreshHomeAfterSetupAsync();
         EntityHost.ArticleSetupCompleted += (_, _) => _ = RefreshHomeAfterSetupAsync();
@@ -323,7 +322,6 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         try
         {
             SidebarLogo.Source = AppBranding.LoadSimpleLogo();
-            AboutLogo.Source = AppBranding.LoadSimpleLogo();
             var reseller = AppComposition.Services?.GetService<ILicenseModule>()?.Reseller;
             if (string.IsNullOrWhiteSpace(reseller) == false &&
                 reseller.Contains("LogicPulse", StringComparison.OrdinalIgnoreCase) == false)
@@ -2063,10 +2061,10 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         QuitOverlay.IsVisible = true;
     }
 
-    private void OnAboutClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private async void OnAboutClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        RefreshAboutDetails();
         AboutOverlay.IsVisible = true;
+        await RefreshAboutDetailsAsync().ConfigureAwait(true);
     }
 
     private void OnAboutCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -2074,24 +2072,96 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         AboutOverlay.IsVisible = false;
     }
 
-    private void RefreshAboutDetails()
+    private void OnAboutScrimPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == AboutOverlay)
+        {
+            AboutOverlay.IsVisible = false;
+        }
+    }
+
+    private void OnAboutLinkPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control { Tag: string url } || string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        e.Handled = true;
+        Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private static string? ReadAppVersion()
     {
         var version = Assembly.GetExecutingAssembly()
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var number = string.IsNullOrWhiteSpace(version)
-            ? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
+        return string.IsNullOrWhiteSpace(version)
+            ? Assembly.GetExecutingAssembly().GetName().Version?.ToString()
             : version.Split('+')[0];
-        VersionLabel.Text = string.IsNullOrWhiteSpace(number) ? "Versão" : $"Versão {number}";
-        AboutCopyright.Text = $"{DateTime.Now.Year} Copyright © Logicpulse";
+    }
 
-        var hardwareId = AppComposition.Services?.GetService<ILicenseModule>()?.HardwareId;
-        if (string.IsNullOrWhiteSpace(hardwareId))
+    private async void OnBackOfficeLoaded(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        Loaded -= OnBackOfficeLoaded;
+        await RefreshAboutDetailsAsync();
+    }
+
+    private async Task RefreshAboutDetailsAsync()
+    {
+        var number = ReadAppVersion();
+        VersionLabel.Text = string.IsNullOrWhiteSpace(number) ? "LOGICPOS" : $"LOGICPOS: v{number}";
+        AboutCopyright.Text = $"{DateTime.Now.Year} Copyright © Logicpulse Technologies";
+
+        AboutInfo info;
+        try
         {
-            hardwareId = MachineIdentity.HardwareId;
+            var provider = AppComposition.Services?.GetService<IAboutInfoProvider>();
+            info = provider is null
+                ? new AboutInfo()
+                : await provider.LoadAsync().ConfigureAwait(true);
+        }
+        catch
+        {
+            info = new AboutInfo();
         }
 
+        var hardwareId = info.HardwareId;
+        if (string.IsNullOrWhiteSpace(hardwareId) || hardwareId == "—")
+        {
+            hardwareId = AppComposition.Services?.GetService<ILicenseModule>()?.HardwareId;
+            if (string.IsNullOrWhiteSpace(hardwareId))
+            {
+                hardwareId = MachineIdentity.HardwareId;
+            }
+        }
+
+        AboutUsers.Text = info.Users.ToString();
+        AboutLogins.Text = info.Logins.ToString();
+        AboutTerminals.Text = info.Terminals.ToString();
+        AboutSmsAcquired.Text = info.SmsAcquired.ToString();
+        AboutSmsSent.Text = info.SmsSent.ToString();
+        AboutSmsAvailable.Text = info.SmsAvailable.ToString();
+        ApplyAboutStatus(AboutInvoicingBadge, AboutInvoicingStatus, info.ElectronicInvoicing);
+        ApplyAboutStatus(AboutStockBadge, AboutStockStatus, info.StockManagement);
         AboutHardwareId.Text = string.IsNullOrWhiteSpace(hardwareId) ? "—" : hardwareId;
         AboutHardwareId.IsVisible = true;
+        var hasClient = string.IsNullOrWhiteSpace(info.ClientId) == false;
+        var hasApi = string.IsNullOrWhiteSpace(info.ApiVersion) == false;
+        AboutClientId.Text = hasClient ? $"Client ID: {info.ClientId}" : string.Empty;
+        AboutClientId.IsVisible = hasClient;
+        SidebarClientId.Text = hasClient ? info.ClientId! : string.Empty;
+        SidebarClientId.IsVisible = hasClient;
+        AboutApiVersion.Text = hasApi ? $"API: v{info.ApiVersion}" : string.Empty;
+        AboutApiVersion.IsVisible = hasApi;
+        AboutCloudLine.IsVisible = hasClient || hasApi;
+    }
+
+    private static void ApplyAboutStatus(Border badge, TextBlock label, bool active)
+    {
+        label.Text = active ? "ativo" : "inativo";
+        badge.Classes.Remove("bo_about_status_on");
+        badge.Classes.Remove("bo_about_status_off");
+        badge.Classes.Add(active ? "bo_about_status_on" : "bo_about_status_off");
     }
 
     private void OnQuitDismissClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)

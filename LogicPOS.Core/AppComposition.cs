@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using LogicPOS.Application.Features.Articles.Stocks;
 using LogicPOS.Application.Features.System;
 using LogicPOS.Core.Authentication;
@@ -86,6 +86,7 @@ public static class AppComposition
             AppLogging.AddToServices(services);
             services.AddSingleton<IConfiguration>(configuration);
             services.AddSingleton<ILicenseModule, NullLicenseModule>();
+            services.AddSingleton<IAboutInfoProvider, LocalAboutInfoProvider>();
             services.AddSingleton<ISystemInformationService, DesktopSystemInformationService>();
             services.AddSingleton<IAuditingInformationService, DesktopAuditingInformationService>();
             services.AddSingleton<IPasswordHasher, PasswordHasher>();

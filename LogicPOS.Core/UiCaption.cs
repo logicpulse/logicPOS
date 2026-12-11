@@ -888,5 +888,15 @@ public static class UiCaption
         ("Saída de caixa", "Cash drawer exit"),
         ("Entrada registada.", "Cash in recorded."),
         ("Saída registada.", "Cash out recorded."),
+        ("Nº Utilizadores", "Users"),
+        ("Nº Logins", "Logins"),
+        ("Nº Terminais", "Terminals"),
+        ("Adquiridos", "Purchased"),
+        ("Enviados", "Sent"),
+        ("Disponíveis", "Available"),
+        ("Módulo de Faturação Eletrónica", "Electronic invoicing module"),
+        ("Módulo de Gestão de Stock", "Stock management module"),
+        ("ativo", "active"),
+        ("inativo", "inactive"),
     ];
 }
