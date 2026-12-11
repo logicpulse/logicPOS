@@ -75,13 +75,14 @@
         <Border x:Name="Sidebar" Classes="bo_sidebar" Grid.Column="0" ZIndex="20">
             <DockPanel>
                 <Border Classes="bo_sidebar_header" DockPanel.Dock="Top">
-                    <Grid ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
                         <Button Classes="bo_sidebar_brand" Click="OnDashboardClick" ToolTip.Tip="Dashboard">
                             <Image x:Name="SidebarLogo" Classes="bo_sidebar_logo" Source="avares://LogicPOS.App/Assets/Images/logicpos_logo_simple.png" />
                         </Button>
                         <Button x:Name="SidebarToggle" Classes="bo_sidebar_toggle" Grid.Column="1" Click="OnSidebarToggleClick" ToolTip.Tip="Recolher menu">
                             <svg:Svg Classes="bo_sidebar_toggle_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/menu_icon.svg" />
                         </Button>
+                        <TextBlock x:Name="SidebarClientId" Grid.Row="1" Grid.ColumnSpan="2" Classes="bo_sidebar_client" IsVisible="False" />
                     </Grid>
                 </Border>
                 <StackPanel Classes="bo_sidebar_footer" DockPanel.Dock="Bottom">
@@ -126,6 +127,7 @@
                         </StackPanel>
                     </Button>
                     <Border Classes="bo_sidebar_line" />
+                    <TextBlock x:Name="SidebarVersion" Classes="bo_sidebar_version" />
                     <TextBlock x:Name="CopyrightLabel" Classes="bo_sidebar_copyright" />
                 </StackPanel>
                 <ScrollViewer>
@@ -264,36 +266,114 @@
                 </Border>
             </Panel>
 
-            <Panel x:Name="AboutOverlay" Classes="login_alert_overlay" IsVisible="False">
+            <Panel x:Name="AboutOverlay" Classes="login_alert_overlay" IsVisible="False" PointerPressed="OnAboutScrimPressed">
                 <Border Classes="login_alert_frame bo_about">
                     <DockPanel Classes="login_alert_inner">
                         <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
-                            <StackPanel Classes="login_alert_title_row">
-                                <Border Classes="bo_about_info_badge">
-                                    <TextBlock Classes="bo_about_info_mark" Text="i" />
-                                </Border>
-                                <TextBlock Classes="login_alert_title" Text="Acerca" />
-                            </StackPanel>
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Classes="login_alert_title" Text="Sobre" Margin="8,0,0,0" />
+                                <Button Grid.Column="1" Classes="bo_about_close" Content="×" Click="OnAboutCloseClick" />
+                            </Grid>
                         </Border>
-                        <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
-                            <StackPanel Classes="login_alert_action_buttons" HorizontalAlignment="Right">
-                                <Button Classes="login_alert_action action_secondary" Click="OnAboutCloseClick">
-                                    <StackPanel Classes="login_alert_action_content">
-                                        <Image Classes="login_alert_action_icon"
-                                               Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
-                                        <TextBlock Classes="login_alert_action_text" Text="Fechar" />
+                        <ScrollViewer Classes="bo_about_scroll">
+                            <StackPanel Classes="bo_about_panel">
+                                <Border Classes="bo_about_card">
+                                    <StackPanel>
+                                        <Grid ColumnDefinitions="*,Auto" Classes="bo_about_card_header">
+                                            <Image x:Name="AboutLogo" Classes="bo_about_logo" HorizontalAlignment="Left"
+                                                   Source="avares://LogicPOS.App/Assets/Images/About/logicpos_logo_simple_dark.png" />
+                                            <TextBlock Grid.Column="1" Classes="bo_about_brand" Text="logicPOS" />
+                                        </Grid>
+                                        <Grid ColumnDefinitions="150,200,*" Classes="bo_about_stats">
+                                            <StackPanel Classes="bo_about_stat_col">
+                                                <TextBlock Classes="bo_about_label" Text="Nº Utilizadores" />
+                                                <TextBlock x:Name="AboutUsers" Classes="bo_about_value" Text="0" />
+                                                <TextBlock Classes="bo_about_label" Text="Nº Logins" />
+                                                <TextBlock x:Name="AboutLogins" Classes="bo_about_value" Text="0" />
+                                                <TextBlock Classes="bo_about_label" Text="Nº Terminais" />
+                                                <TextBlock x:Name="AboutTerminals" Classes="bo_about_value" Text="0" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Classes="bo_about_stat_col bo_about_sms">
+                                                <svg:Svg Classes="bo_about_sms_icon" Path="avares://LogicPOS.App/Assets/Images/About/icon_sobre_sms.svg" />
+                                                <Grid ColumnDefinitions="*,*,*">
+                                                    <StackPanel>
+                                                        <TextBlock Classes="bo_about_label" Text="Adquiridos" />
+                                                        <TextBlock x:Name="AboutSmsAcquired" Classes="bo_about_value" Text="0" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="1">
+                                                        <TextBlock Classes="bo_about_label" Text="Enviados" />
+                                                        <TextBlock x:Name="AboutSmsSent" Classes="bo_about_value" Text="0" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Classes="bo_about_label" Text="Disponíveis" />
+                                                        <TextBlock x:Name="AboutSmsAvailable" Classes="bo_about_value" Text="0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </StackPanel>
+                                            <Grid Grid.Column="2" ColumnDefinitions="*,*" Classes="bo_about_modules">
+                                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                                                    <Image Classes="bo_about_module_icon" Source="avares://LogicPOS.App/Assets/Images/About/pos_backoffice_agt.png" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="bo_about_module_label" Text="Módulo de Faturação Eletrónica" TextWrapping="Wrap" />
+                                                        <Border x:Name="AboutInvoicingBadge" Classes="bo_about_status bo_about_status_off">
+                                                            <TextBlock x:Name="AboutInvoicingStatus" Text="inativo" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+                                                    <Image Classes="bo_about_module_icon" Source="avares://LogicPOS.App/Assets/Images/BackOffice/Accordion/pos_backoffice_artigos.png" />
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Classes="bo_about_module_label" Text="Módulo de Gestão de Stock" TextWrapping="Wrap" />
+                                                        <Border x:Name="AboutStockBadge" Classes="bo_about_status bo_about_status_off">
+                                                            <TextBlock x:Name="AboutStockStatus" Text="inativo" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
                                     </StackPanel>
-                                </Button>
+                                </Border>
+                                <Grid ColumnDefinitions="*,*,*" Classes="bo_about_links">
+                                    <Border Classes="bo_about_link" Tag="https://logic-pos.com/" PointerPressed="OnAboutLinkPressed">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <svg:Svg Classes="bo_about_link_icon" Path="avares://LogicPOS.App/Assets/Images/About/icon_sobre_site.svg" />
+                                            <TextBlock Classes="bo_about_link_text" Text="logic-pos.com" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="1" Classes="bo_about_link" Tag="https://www.logicpulse.com" PointerPressed="OnAboutLinkPressed">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <svg:Svg Classes="bo_about_link_icon" Path="avares://LogicPOS.App/Assets/Images/About/icon_sobre_site.svg" />
+                                            <TextBlock Classes="bo_about_link_text" Text="www.logicpulse.com" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Classes="bo_about_link" Tag="https://helpdesk.logicpulse.com" PointerPressed="OnAboutLinkPressed">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <svg:Svg Classes="bo_about_link_icon" Path="avares://LogicPOS.App/Assets/Images/About/icon_sobre_helpdesk.svg" />
+                                            <TextBlock Classes="bo_about_link_text" Text="helpdesk.logicpulse.com" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto,Auto" Classes="bo_about_footer">
+                                    <StackPanel Classes="bo_about_footer_info">
+                                        <TextBlock x:Name="VersionLabel" Classes="bo_about_version" />
+                                        <TextBlock x:Name="AboutHardwareId" Classes="bo_about_hardware" />
+                                        <StackPanel x:Name="AboutCloudLine" Orientation="Horizontal" Spacing="16" IsVisible="False">
+                                            <TextBlock x:Name="AboutClientId" Classes="bo_about_hardware" IsVisible="False" />
+                                            <TextBlock x:Name="AboutApiVersion" Classes="bo_about_hardware" IsVisible="False" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="AboutCopyright" Classes="bo_about_copyright" />
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Classes="bo_about_store" Tag="https://logic-pos.com/" PointerPressed="OnAboutLinkPressed">
+                                        <Image Classes="bo_about_store_badge" Stretch="Uniform"
+                                               Source="avares://LogicPOS.App/Assets/Images/About/botao_appstore.png" />
+                                    </Border>
+                                    <Border Grid.Column="2" Classes="bo_about_store" Tag="https://logic-pos.com/" PointerPressed="OnAboutLinkPressed">
+                                        <Image Classes="bo_about_store_badge" Stretch="Uniform"
+                                               Source="avares://LogicPOS.App/Assets/Images/About/botao_googleplay.png" />
+                                    </Border>
+                                </Grid>
                             </StackPanel>
-                        </Border>
-                        <StackPanel Classes="bo_about_body">
-                            <Border Classes="bo_about_logo_band">
-                                <Image x:Name="AboutLogo" Classes="bo_about_logo" Source="avares://LogicPOS.App/Assets/Images/logicpos_logo_simple.png" />
-                            </Border>
-                            <TextBlock x:Name="VersionLabel" Classes="bo_about_text bo_about_version" />
-                            <TextBlock x:Name="AboutHardwareId" Classes="bo_about_text bo_about_hardware" />
-                            <TextBlock x:Name="AboutCopyright" Classes="bo_about_text" />
-                        </StackPanel>
+                        </ScrollViewer>
                     </DockPanel>
                 </Border>
             </Panel>
