@@ -1,0 +1,74 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
+        x:Class="LogicPOS.App.Views.CloudAccountWindow"
+        Title="Conta Cloud LogicPulse"
+        WindowDecorations="None"
+        WindowStartupLocation="CenterOwner"
+        TransparencyLevelHint="Transparent"
+        Background="Transparent"
+        CanResize="False"
+        ShowInTaskbar="False"
+        FontFamily="avares://LogicPOS.App/Assets/Fonts#Montserrat">
+    <!-- Same popup chrome as CompanySetupWindow (no OS title bar). -->
+    <Panel>
+        <Panel Classes="login_alert_overlay" />
+        <Border x:Name="DialogFrame" Classes="login_alert_frame" Width="620"
+                HorizontalAlignment="Center" VerticalAlignment="Center">
+            <DockPanel Classes="login_alert_inner">
+                <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">
+                    <DockPanel>
+                        <Button Classes="bo_window_button" DockPanel.Dock="Right" Click="OnCloseClick"
+                                ToolTip.Tip="Fechar">
+                            <svg:Svg Classes="bo_window_icon"
+                                     Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
+                        </Button>
+                        <StackPanel Classes="login_alert_title_row">
+                            <svg:Svg Classes="login_alert_title_icon"
+                                     Path="avares://LogicPOS.App/Assets/Images/Articles/icon_user_g.svg" />
+                            <TextBlock Classes="login_alert_title" Text="Conta Cloud LogicPulse" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border Classes="login_alert_actions" DockPanel.Dock="Bottom">
+                    <DockPanel LastChildFill="True">
+                        <StackPanel DockPanel.Dock="Right" Classes="login_alert_action_buttons">
+                            <Button Classes="login_alert_action action_secondary" Click="OnCloseClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_no.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Cancelar" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnContinue" Classes="login_alert_action action_primary" Click="OnContinueClick">
+                                <StackPanel Classes="login_alert_action_content">
+                                    <Image Classes="login_alert_action_icon"
+                                           Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
+                                    <TextBlock Classes="login_alert_action_text" Text="Continuar com Cloud" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                        <TextBlock x:Name="LblStatus" Margin="12,0,8,0" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" Foreground="#B45309" FontSize="12.5" />
+                    </DockPanel>
+                </Border>
+                <StackPanel Spacing="10" Margin="20,16,20,16">
+                    <TextBlock FontSize="12" Foreground="#64748B" TextWrapping="Wrap"
+                               Text="Indique o Client ID de uma conta Cloud já criada. Não é instalada API local." />
+                    <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="#1F2937" Text="O que usar neste posto" />
+                    <RadioButton x:Name="RbCloudAvalonia" GroupName="CloudSurface" IsChecked="True"
+                                 Content="versão windows" />
+                    <RadioButton x:Name="RbCloudWebapp" GroupName="CloudSurface"
+                                 Content="versão web (webapp)" />
+                    <RadioButton x:Name="RbCloudBoth" GroupName="CloudSurface"
+                                 Content="versão windows e versão web (webapp)" />
+                    <TextBox x:Name="TxtCloudClientId" Classes="bo_entity_input" PlaceholderText="Client ID"
+                             HorizontalAlignment="Stretch" />
+                    <Button Background="Transparent" Foreground="#2E5F8A" Padding="0" BorderThickness="0"
+                            Cursor="Hand" Content="Não tem conta? Mais informações em logic-pos.com"
+                            Click="OnMoreInfoClick" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Panel>
+</Window>
