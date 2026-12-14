@@ -2915,6 +2915,7 @@ public partial class NewDocumentWindow : UserControl
         _customerId = null;
         _customer = null;
         _customerIsFinal = false;
+        HideCustomerAddress();
         CustomerEditButton.IsVisible = false;
         _ = SuggestCustomersAsync(sender is TextBox box ? box.Text : CustomerName.Text);
     }
@@ -2934,10 +2935,43 @@ public partial class NewDocumentWindow : UserControl
             ApplyCustomerAddress();
         }
 
+        CustomerAddressBox.Text = customer.Address ?? string.Empty;
+        CustomerZipBox.Text = customer.ZipCode ?? string.Empty;
+        CustomerCityBox.Text = customer.City ?? string.Empty;
+        CustomerAddressRow.IsVisible = customer.IsFinalConsumer == false;
         _filling = wasFilling;
         CustomerEditButton.IsVisible = customer.IsFinalConsumer == false;
         HideCustomerSuggest();
         Dispatcher.UIThread.Post(() => _customerLock--, DispatcherPriority.Background);
+    }
+
+    private void HideCustomerAddress()
+    {
+        CustomerAddressRow.IsVisible = false;
+        CustomerAddressBox.Text = string.Empty;
+        CustomerZipBox.Text = string.Empty;
+        CustomerCityBox.Text = string.Empty;
+    }
+
+    // Address typed in the window prevails over the customer record for this document.
+    private PosCustomerAddress? ReadCustomerAddress()
+    {
+        if (_customer is null || CustomerAddressRow.IsVisible == false)
+        {
+            return null;
+        }
+
+        return new PosCustomerAddress
+        {
+            Address = CustomerAddressBox.Text,
+            ZipCode = CustomerZipBox.Text,
+            City = CustomerCityBox.Text
+        };
+    }
+
+    private string? EffectiveCustomerCity()
+    {
+        return PosCustomerAddress.Prevail(ReadCustomerAddress()?.City, _customer?.City);
     }
 
     private bool ShowsFinalConsumer()
@@ -2957,6 +2991,7 @@ public partial class NewDocumentWindow : UserControl
         _customerId = null;
         _customer = null;
         _customerIsFinal = true;
+        HideCustomerAddress();
         CustomerName.Text = string.Empty;
         CustomerFiscal.Text = string.Empty;
         CustomerEditButton.IsVisible = false;
@@ -3657,6 +3692,15 @@ public partial class NewDocumentWindow : UserControl
                 RefreshTransportDates(notify: false);
                 return;
             }
+
+            var customerError = _customer is null
+                ? null
+                : PosDocumentRules.ValidateTransportCustomer(EffectiveCustomerCity());
+            if (customerError is not null)
+            {
+                ShowDocumentError(customerError);
+                return;
+            }
         }
 
         var invoiceRefusal = PosDocumentRules.RefuseFinalConsumerInvoice(type.Acronym, CustomerName.Text, CustomerFiscal.Text);
@@ -3793,7 +3837,8 @@ public partial class NewDocumentWindow : UserControl
             Notes = NotesBox.Text,
             IsDraft = draft,
             ShipTo = transport ? ReadDestination() : null,
-            ShipFrom = transport ? ReadOrigin() : null
+            ShipFrom = transport ? ReadOrigin() : null,
+            CustomerAddress = ReadCustomerAddress()
         };
         var issued = await documents.IssueDocumentAsync(type.Acronym, customerId, saleLines, header);
         if (issued.Succeeded == false || issued.DocumentId == Guid.Empty)

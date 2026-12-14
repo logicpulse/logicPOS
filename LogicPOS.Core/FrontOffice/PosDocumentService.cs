@@ -224,6 +224,26 @@ public sealed class PosDocumentHeader
     public PosShipAddress? ShipTo { get; init; }
 
     public PosShipAddress? ShipFrom { get; init; }
+
+    /// <summary>
+    /// Customer address typed in the document window. Non-empty fields prevail over the customer record
+    /// for this document only; the customer record is not changed.
+    /// </summary>
+    public PosCustomerAddress? CustomerAddress { get; init; }
+}
+
+public sealed class PosCustomerAddress
+{
+    public string? Address { get; init; }
+
+    public string? ZipCode { get; init; }
+
+    public string? City { get; init; }
+
+    public static string? Prevail(string? typed, string? record)
+    {
+        return string.IsNullOrWhiteSpace(typed) ? record : typed.Trim();
+    }
 }
 
 public sealed class PosShipAddress
@@ -796,6 +816,15 @@ public static class PosDocumentRules
     public static bool SupportsOptionalTransport(string? acronym)
     {
         return string.IsNullOrWhiteSpace(acronym) == false && new DocumentTypeAnalyzer(acronym).IsSalesInvoiceFamily();
+    }
+
+    public const string TransportCustomerCityRequired =
+        "Falta a cidade do cliente. Preencha a cidade na morada do cliente antes de emitir o documento de transporte.";
+
+    // The transport document copies the customer address from the customer record, and its city is mandatory.
+    public static string? ValidateTransportCustomer(string? customerCity)
+    {
+        return string.IsNullOrWhiteSpace(customerCity) ? TransportCustomerCityRequired : null;
     }
 
     public static string? ValidateTransport(
@@ -2628,6 +2657,26 @@ public sealed class PosDocumentService : IPosDocumentService
                 row.CreatedAt);
     }
 
+    // Without a typed address the document keeps the customer record (DocumentCreator reads it).
+    private static async Task<LogicPOS.Domain.ValueObjects.DocumentCustomer?> TypedDocumentCustomerAsync(
+        IServiceProvider services,
+        Guid customerId,
+        PosCustomerAddress? typed,
+        CancellationToken cancellationToken)
+    {
+        if (typed is null || customerId == Guid.Empty)
+        {
+            return null;
+        }
+
+        var customer = await services.GetRequiredService<ICustomerRepository>()
+            .CreateDocumentCustomerAsync(customerId, cancellationToken);
+        customer.Address = PosCustomerAddress.Prevail(typed.Address, customer.Address);
+        customer.ZipCode = PosCustomerAddress.Prevail(typed.ZipCode, customer.ZipCode);
+        customer.City = PosCustomerAddress.Prevail(typed.City, customer.City);
+        return customer;
+    }
+
     public async Task<PosDocumentResult> IssueDocumentAsync(
         string documentType,
         Guid customerId,
@@ -2759,7 +2808,7 @@ public sealed class PosDocumentService : IPosDocumentService
             ShipToAddress: header?.ShipTo is null ? null : PosDocumentRules.ToAddress(header.ShipTo, postalRules),
             ShipFromAddress: header?.ShipFrom is null ? null : PosDocumentRules.ToAddress(header.ShipFrom, postalRules),
             Discount: header?.DiscountPercent ?? 0,
-            Customer: null,
+            Customer: await TypedDocumentCustomerAsync(scope.ServiceProvider, customerId, header?.CustomerAddress, cancellationToken),
             ExchangeRate: exchangeRate,
             TotalDelivery: null,
             Notes: string.IsNullOrWhiteSpace(header?.Notes) ? null : header!.Notes.Trim(),
