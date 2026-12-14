@@ -36,8 +36,6 @@ public partial class EditionSetupWindow : Window
         CommunityFeature.Text = CommunityFirstRunCopy.Feature(logicPulse);
         TouchFields.Attach(this);
         ListingNotice.BindToast(LblStatus, this, skipProgress: true);
-        RbRemoteApi.IsCheckedChanged += (_, _) => RefreshApiFields();
-        RbLocalServer.IsCheckedChanged += (_, _) => RefreshApiFields();
         SelectEdition(ProductEdition.Community, closeImmediately: false);
     }
 
@@ -86,27 +84,11 @@ public partial class EditionSetupWindow : Window
         CardBusiness.Classes.Set("selected", edition == ProductEdition.Business);
         CardCloud.Classes.Set("selected", edition == ProductEdition.Cloud);
 
-        PanelBusinessHosting.IsVisible = edition == ProductEdition.Business;
-        PanelCloudClient.IsVisible = edition == ProductEdition.Cloud;
-        RefreshApiFields();
         RefreshContinueButton(edition);
-        FitWindowToContent();
 
-        if (edition == ProductEdition.Business)
-            TxtSoftwareKey.Focus();
-        else if (edition == ProductEdition.Cloud)
-            TxtCloudClientId.Focus();
-
-        if (closeImmediately)
+        // Business and Cloud ask for their details in a popup, opened as soon as the edition is chosen.
+        if (closeImmediately || edition != ProductEdition.Community)
             _ = TryCompleteAndCloseAsync();
-    }
-
-    private void FitWindowToContent()
-    {
-        SizeToContent = SizeToContent.Manual;
-        SizeToContent = SizeToContent.Height;
-        InvalidateMeasure();
-        InvalidateArrange();
     }
 
     private void RefreshContinueButton(ProductEdition edition)
@@ -119,13 +101,6 @@ public partial class EditionSetupWindow : Window
             _ => throw new System.ComponentModel.InvalidEnumArgumentException(
                 nameof(edition), (int)edition, typeof(ProductEdition)),
         };
-    }
-
-    private void RefreshApiFields()
-    {
-        var remote = SelectedEdition == ProductEdition.Business && RbRemoteApi.IsChecked == true;
-        TxtApiAddress.IsVisible = remote;
-        TxtClientId.IsVisible = remote;
     }
 
     private void OnContinueClick(object? sender, RoutedEventArgs e)
@@ -144,63 +119,30 @@ public partial class EditionSetupWindow : Window
         {
             if (SelectedEdition == ProductEdition.Cloud)
             {
-                var cloudClientId = TxtCloudClientId.Text?.Trim();
-                if (string.IsNullOrWhiteSpace(cloudClientId))
-                {
-                    LblStatus.Text = "Indique o Client ID da conta Cloud.";
-                    PanelCloudClient.IsVisible = true;
-                    TxtCloudClientId.Focus();
+                var account = new CloudAccountWindow();
+                await account.ShowDialog(this).ConfigureAwait(true);
+                if (account.Confirmed == false || string.IsNullOrWhiteSpace(account.ClientId))
                     return;
-                }
-
-                LblStatus.Text = "A validar a conta Cloud…";
-                var (ok, error) = await CloudClientIdProbe.ValidateAsync(cloudClientId).ConfigureAwait(true);
-                if (ok == false)
-                {
-                    LblStatus.Text = error ?? "Conta Cloud inválida.";
-                    PanelCloudClient.IsVisible = true;
-                    TxtCloudClientId.Focus();
-                    return;
-                }
 
                 SelectedHosting = ProductHosting.Cloud;
                 ApiAddress = CloudClientIdProbe.ProductionApiBase;
-                ClientId = cloudClientId;
+                ClientId = account.ClientId;
                 SoftwareKey = null;
-                CloudSurface = RbCloudWebapp.IsChecked == true
-                    ? CloudClientSurface.Webapp
-                    : RbCloudBoth.IsChecked == true
-                        ? CloudClientSurface.Both
-                        : CloudClientSurface.Avalonia;
+                CloudSurface = account.Surface;
             }
             else if (SelectedEdition == ProductEdition.Business)
             {
                 // Company data and activation live in the licence registration window, opened next.
-                var key = TxtSoftwareKey.Text?.Trim();
-                SoftwareKey = string.IsNullOrWhiteSpace(key) ? null : key;
+                var activation = new BusinessActivationWindow();
+                await activation.ShowDialog(this).ConfigureAwait(true);
+                if (activation.Confirmed == false)
+                    return;
 
-                if (RbRemoteApi.IsChecked == true)
-                {
-                    SelectedHosting = ProductHosting.RemoteApi;
-                    ApiAddress = string.IsNullOrWhiteSpace(TxtApiAddress.Text)
-                        ? null
-                        : TxtApiAddress.Text.Trim();
-                    if (string.IsNullOrWhiteSpace(ApiAddress))
-                    {
-                        LblStatus.Text = "Indique o endereço da API.";
-                        PanelBusinessHosting.IsVisible = true;
-                        return;
-                    }
-
-                    // Modo API: no Client ID.
-                    ClientId = null;
-                }
-                else
-                {
-                    SelectedHosting = ProductHosting.LocalServer;
-                    ApiAddress = null;
-                    ClientId = null;
-                }
+                SoftwareKey = activation.SoftwareKey;
+                SelectedHosting = activation.Hosting;
+                ApiAddress = activation.ApiAddress;
+                // API mode: no Client ID.
+                ClientId = null;
             }
             else
             {

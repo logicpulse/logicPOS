@@ -320,6 +320,34 @@ public sealed class PublicEditionStartupTests
     }
 
     [Fact]
+    public void Choosing_cloud_asks_for_the_account_in_a_popup_not_below_the_cards()
+    {
+        var edition = File.ReadAllText(ResolveEditionSetupAxamlPath());
+        var popup = Path.Combine(Path.GetDirectoryName(ResolveEditionSetupAxamlPath())!, "CloudAccountWindow.axaml");
+
+        Assert.DoesNotContain("PanelCloudClient", edition, StringComparison.Ordinal);
+        Assert.DoesNotContain("TxtCloudClientId", edition, StringComparison.Ordinal);
+        Assert.True(File.Exists(popup), $"Missing {popup}");
+        var popupAxaml = File.ReadAllText(popup);
+        Assert.Contains("TxtCloudClientId", popupAxaml, StringComparison.Ordinal);
+        Assert.Contains("login_alert_frame", popupAxaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Choosing_business_asks_for_the_activation_in_a_popup_not_below_the_cards()
+    {
+        var edition = File.ReadAllText(ResolveEditionSetupAxamlPath());
+        var popup = Path.Combine(Path.GetDirectoryName(ResolveEditionSetupAxamlPath())!, "BusinessActivationWindow.axaml");
+
+        Assert.DoesNotContain("PanelBusinessHosting", edition, StringComparison.Ordinal);
+        Assert.DoesNotContain("TxtSoftwareKey", edition, StringComparison.Ordinal);
+        Assert.True(File.Exists(popup), $"Missing {popup}");
+        var popupAxaml = File.ReadAllText(popup);
+        Assert.Contains("TxtSoftwareKey", popupAxaml, StringComparison.Ordinal);
+        Assert.Contains("login_alert_frame", popupAxaml, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Dashboard_billing_loads_on_sqlite_after_a_sale()
     {
         var root = Directory.CreateTempSubdirectory("logicpos-dashboard-");
