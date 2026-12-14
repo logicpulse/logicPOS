@@ -150,7 +150,7 @@
                         </DockPanel>
                     </StackPanel>
                     <Border Grid.Row="2" Grid.ColumnSpan="4" Classes="bo_new_doc_customer_card">
-                        <Grid ColumnDefinitions="*,180,Auto">
+                        <Grid ColumnDefinitions="*,180,Auto" RowDefinitions="Auto,Auto">
                             <StackPanel>
                                 <StackPanel Classes="bo_new_doc_label">
                                     <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_clientes_b.svg" />
@@ -195,6 +195,24 @@
                                     <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Listing/botao_limpar_b.svg" />
                                 </Button>
                             </StackPanel>
+                            <Grid x:Name="CustomerAddressRow"
+                                  Grid.Row="1"
+                                  Grid.ColumnSpan="3"
+                                  ColumnDefinitions="*,140,*"
+                                  IsVisible="False">
+                                <StackPanel>
+                                    <TextBlock Classes="bo_new_doc_caption" Text="Morada" />
+                                    <TextBox x:Name="CustomerAddressBox" Classes="bo_line_editor_input" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Classes="bo_new_doc_caption" Text="Código postal" />
+                                    <TextBox x:Name="CustomerZipBox" Classes="bo_line_editor_input" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Classes="bo_new_doc_caption" Text="Cidade" />
+                                    <TextBox x:Name="CustomerCityBox" Classes="bo_line_editor_input" />
+                                </StackPanel>
+                            </Grid>
                         </Grid>
                     </Border>
                     <StackPanel Grid.Row="3" Grid.ColumnSpan="4">

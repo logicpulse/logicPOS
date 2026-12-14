@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.ValueObjects;
 
 namespace LogicPOS.Core.BackOffice;
@@ -68,6 +69,10 @@ public static class GtkFormRules
     private static string? Customer(IReadOnlyDictionary<string, string> fields)
     {
         var portugal = Portugal(fields);
+        // Transport documents need the customer address: address, postal code and city are mandatory.
+        var addressRequired = PosDocumentRules.IsFinalConsumerBuyer(
+            fields.TryGetValue("Name", out var name) ? name : null,
+            fields.TryGetValue("FiscalNumber", out var fiscal) ? fiscal : null) == false;
         return Optional(fields, "Name", "o nome", NamePattern, required: true)
             ?? Fiscal(fields, portugal)
             ?? RequiredLookup(fields, "CustomerTypeId", "o tipo de cliente")
@@ -78,11 +83,11 @@ public static class GtkFormRules
             ?? Optional(fields, "Phone", "o telefone", PhonePattern, required: false)
             ?? Optional(fields, "MobilePhone", "o telemóvel", PhonePattern, required: false)
             ?? Optional(fields, "Fax", "o fax", PhonePattern, required: false)
-            ?? Optional(fields, "ZipCode", "o código postal", portugal ? ZipPattern : ForeignZipPattern, required: false)
+            ?? Optional(fields, "Address", "a morada", AddressPattern, required: addressRequired)
+            ?? Optional(fields, "ZipCode", "o código postal", portugal ? ZipPattern : ForeignZipPattern, required: addressRequired)
+            ?? Optional(fields, "City", "a cidade", AddressPattern, required: addressRequired)
             ?? Optional(fields, "CardNumber", "o cartão", CardPattern, required: false)
-            ?? Optional(fields, "Address", "a morada", AddressPattern, required: false)
             ?? Optional(fields, "Locality", "a localidade", AddressPattern, required: false)
-            ?? Optional(fields, "City", "a cidade", AddressPattern, required: false)
             ?? Optional(fields, "BirthDate", "a data de nascimento", DatePattern, required: false);
     }
 
