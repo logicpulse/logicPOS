@@ -340,6 +340,67 @@ public sealed class A4DocumentPrintTests
         }
     }
 
+    [Theory]
+    [InlineData("FT")]
+    [InlineData("FS")]
+    public async Task M09_mention_is_printed_whole_and_issued_documents_keep_their_text(string documentType)
+    {
+        const string legalText = "IVA - não confere direito à dedução";
+        const string laterText = "Texto mudado depois da emissão";
+        var root = Directory.CreateTempSubdirectory("logicpos-m09-print-");
+        string? pdfFirst = null;
+        string? pdfSecond = null;
+        try
+        {
+            var services = await ConfigureReadyToIssueFtAsync(root);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
+            var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
+            var article = catalog.Articles.First();
+            await using var scope = services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+            var m09 = await database.VatExemptionReasons.AsNoTracking().SingleAsync(item => item.Acronym == "M09");
+            var zeroRateId = await database.VatRates.AsNoTracking()
+                .Where(item => item.IsDeleted == false && item.Value == 0m)
+                .Select(item => item.Id)
+                .FirstAsync();
+            var documents = services.GetRequiredService<IPosDocumentService>();
+            var issued = await documents.IssueDocumentAsync(
+                documentType,
+                customerId,
+                [new PosSaleLine(article.Id, 1, 1m, 0, zeroRateId, vatExemptionId: m09.Id)],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            Assert.Null(issued.Error);
+
+            var line = await database.Documents.AsNoTracking()
+                .Where(item => item.Id == issued.DocumentId)
+                .SelectMany(item => item.Details!)
+                .SingleAsync();
+            Assert.Equal("M09", line.VatExemptionCode);
+            Assert.Equal(legalText, line.VatExemptionReason);
+
+            pdfFirst = await documents.CreateA4FileAsync(issued.DocumentId, CancellationToken.None);
+            Assert.NotNull(pdfFirst);
+            Assert.Contains(legalText, ReadPdfText(pdfFirst), StringComparison.Ordinal);
+
+            await database.VatExemptionReasons
+                .Where(item => item.Id == m09.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Designation, laterText));
+            await services.GetRequiredService<IThermalPrintSource>()
+                .RegisterPrintAsync(issued.DocumentId, isThermalPrint: documentType == "FS");
+
+            pdfSecond = await documents.CreateA4FileAsync(issued.DocumentId, CancellationToken.None);
+            Assert.NotNull(pdfSecond);
+            var secondText = ReadPdfText(pdfSecond);
+            Assert.Contains(legalText, secondText, StringComparison.Ordinal);
+            Assert.DoesNotContain(laterText, secondText, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Cleanup(root, pdfFirst, pdfSecond);
+        }
+    }
+
     private static async Task<IServiceProvider> ConfigureReadyToIssueFtAsync(DirectoryInfo root)
     {
         var databasePath = Path.Combine(root.FullName, "logicpos.db");

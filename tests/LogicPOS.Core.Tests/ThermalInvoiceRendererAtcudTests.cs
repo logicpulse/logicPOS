@@ -55,11 +55,26 @@ public sealed class ThermalInvoiceRendererAtcudTests
         Assert.True(printable.TrimEnd('\r').Length <= 32);
     }
 
+    [Theory]
+    [InlineData(48, 64)]
+    [InlineData(32, 32)]
+    public void EscPos_prints_the_whole_exemption_reason(int columns, int smallColumns)
+    {
+        var job = BuildJob(
+            atcud: "-1",
+            atDocCodeId: null,
+            printer: new ThermalPrinterSettings { ColumnsNormal = columns, ColumnsBold = columns, ColumnsSmall = smallColumns },
+            exemptionReason: "IVA - não confere direito à dedução");
+        var text = Decode(ThermalInvoiceRenderer.Render(job)).Replace('\n', ' ');
+        Assert.Contains("IVA - não confere direito à dedução", text, StringComparison.Ordinal);
+    }
+
     private static ThermalInvoiceJob BuildJob(
         string? atcud,
         string? atDocCodeId,
         string? qr = null,
-        ThermalPrinterSettings? printer = null)
+        ThermalPrinterSettings? printer = null,
+        string? exemptionReason = null)
         => new()
         {
             Printer = printer ?? new ThermalPrinterSettings(),
@@ -85,14 +100,15 @@ public sealed class ThermalInvoiceRendererAtcudTests
                         Quantity = 1,
                         UnitPrice = 1,
                         TotalNet = 1,
-                        TotalTax = 0.23m,
-                        TotalFinal = 1.23m,
-                        Tax = 23
+                        TotalTax = exemptionReason is null ? 0.23m : 0m,
+                        TotalFinal = exemptionReason is null ? 1.23m : 1m,
+                        Tax = exemptionReason is null ? 23 : 0,
+                        VatExemptionReason = exemptionReason
                     }
                 ],
                 TotalNet = 1,
-                TotalTax = 0.23m,
-                TotalFinal = 1.23m,
+                TotalTax = exemptionReason is null ? 0.23m : 0m,
+                TotalFinal = exemptionReason is null ? 1.23m : 1m,
                 Atcud = atcud,
                 AtDocCodeId = atDocCodeId,
                 AtQrCode = qr
