@@ -7,6 +7,7 @@ public sealed class PosTicketLine
     public PosTicketLine(PosArticle article)
     {
         ArticleId = article.Id;
+        Code = article.Code;
         Designation = article.Designation;
         PriceIncludesVat = article.PriceIncludesVat;
         VatPercentage = article.VatPercentage;
@@ -20,6 +21,8 @@ public sealed class PosTicketLine
     }
 
     public Guid ArticleId { get; }
+
+    public string Code { get; }
 
     public string ClassAcronym { get; }
 
@@ -60,6 +63,37 @@ public sealed class PosTicketLine
         var copy = (PosTicketLine)MemberwiseClone();
         copy.Quantity = quantity;
         return copy;
+    }
+
+    /// <summary>Rebuilds a saved order line; <paramref name="article"/> is null when it left the catalog.</summary>
+    public static PosTicketLine FromStored(PosStoredLine stored, PosArticle? article)
+    {
+        article ??= new PosArticle(
+            stored.ArticleId,
+            Guid.Empty,
+            stored.Designation ?? "Artigo",
+            stored.Designation ?? "Artigo",
+            stored.Code ?? string.Empty,
+            null,
+            favorite: false,
+            catalogPrice: stored.NetUnitPrice,
+            priceIncludesVat: false,
+            vatPercentage: stored.VatPercentage ?? 0m,
+            defaultQuantity: 1m,
+            discount: stored.Discount ?? 0m,
+            vatRateId: Guid.Empty);
+
+        var line = new PosTicketLine(article)
+        {
+            Quantity = stored.Quantity,
+            NetUnitPrice = stored.NetUnitPrice
+        };
+        if (stored.Discount is decimal discount)
+        {
+            line.Discount = discount;
+        }
+
+        return line;
     }
 
     public static decimal ToNetUnitPrice(decimal price, decimal vatPercentage, bool priceIncludesVat)
