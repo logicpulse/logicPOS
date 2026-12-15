@@ -2208,6 +2208,13 @@
         <Setter Property="MaxWidth" Value="120" />
     </Style>
 
+    <Style Selector="TextBlock.pos_button_key">
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="Bold" />
+    </Style>
+
     <Style Selector="Window.pos_pay_window">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="SizeToContent" Value="Manual" />

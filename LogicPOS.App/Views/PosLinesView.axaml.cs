@@ -53,6 +53,12 @@ public partial class PosLinesView : UserControl
 
     public void SetCanChooseCustomer(bool allowed) => CustomerButton.IsEnabled = allowed;
 
+    public void SetCustomerKey(string? key)
+    {
+        CustomerKey.Text = key;
+        CustomerKey.IsVisible = key is not null;
+    }
+
     public void SetFontSize(int fontSize)
     {
         _fontSize = fontSize;

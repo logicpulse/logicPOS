@@ -652,6 +652,13 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 }
             }
 
+            if (entity is PreferenceParameter shortcuts
+                && string.Equals(shortcuts.Token, PosShortcuts.PreferenceToken, StringComparison.OrdinalIgnoreCase)
+                && PosShortcuts.Validate(shortcuts.Value) is { } shortcutProblem)
+            {
+                return ListingSaveResult.Fail(shortcutProblem.Message);
+            }
+
             if (entity is PreferenceParameter demoPref
                 && string.Equals(demoPref.Token, DemoDataParameterTokens.Enabled, StringComparison.OrdinalIgnoreCase))
             {

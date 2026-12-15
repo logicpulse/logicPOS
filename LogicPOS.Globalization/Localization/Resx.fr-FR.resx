@@ -4075,4 +4075,8 @@ Veuillez entrer un autre numéro et réessayer.</value>
   <data name="pos_lines_customer_hint" xml:space="preserve"><value>Nom, numéro fiscal ou carte</value></data>
   <data name="pos_lines_customer_none" xml:space="preserve"><value>Aucun client trouvé.</value></data>
   <data name="pos_lines_customer_error" xml:space="preserve"><value>Impossible de rechercher les clients.</value></data>
+  <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Tiroir</value></data>
+  <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>Les actions « {0} » et « {1} » ont la même touche : {2}.</value></data>
+  <data name="pos_lines_shortcut_none" xml:space="preserve"><value>Aucune touche</value></data>
+  <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Écran des lignes :: Touches de raccourci</value></data>
 </root>

@@ -201,6 +201,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         BuildKeypad();
         TouchFields.Attach(this);
         AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, OnShortcutKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _clock.Tick += (_, _) => UpdateClock();
         _relayoutTimer.Tick += (_, _) =>
         {
@@ -272,6 +273,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             // Read once: a change on the terminal only applies the next time the front office opens
             _screen = await Task.Run(() => services.GetRequiredService<ILoginService>().GetFrontOfficeScreenAsync())
                 .ConfigureAwait(true);
+            await LoadShortcutsAsync(services);
 
             await YieldUiAsync();
 
@@ -694,6 +696,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         {
             PlaceLinesScreen(layout);
             PlaceToolbar(layout);
+            ShowShortcutKeys();
             return;
         }
 
@@ -2989,7 +2992,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        if (HandleCellKey(e))
+        if (HandleOrdersListKey(e) || HandleShortcutKey(e) || HandleCellKey(e))
         {
             return;
         }
@@ -3307,7 +3310,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         return _currentTable is null ? string.Empty : $"{TableSingularLabel} {_currentTable.Name}";
     }
 
-    private static bool UsesRetailOrderVocabulary()
+    internal static bool UsesRetailOrderVocabulary()
     {
         var module = AppComposition.Services?.GetService<IConfiguration>()?["DatabaseSettings:Module"];
         return OperationModes.UsesRetailOrderVocabulary(module);
@@ -5414,7 +5417,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
         TicketBarcode.Focus();
     }
 
-    private async void RequestPayments()
+    private async void RequestPayments() => await RequestPaymentsAsync();
+
+    private async Task RequestPaymentsAsync()
     {
         if (RequireAccess(_access.AllowsPayments, "Não tem permissão para pagamentos.") == false)
         {

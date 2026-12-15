@@ -375,6 +375,9 @@ public sealed class PosOrderService : IPosOrderService
         var details = await database.OrderDetails
             .AsNoTracking()
             .Where(detail => detail.IsDeleted == false && detail.Ticket != null && detail.Ticket.OrderId == orderId)
+            .OrderBy(detail => detail.Ticket!.TicketId)
+            .ThenBy(detail => detail.CreatedAt)
+            .ThenBy(detail => detail.Id)
             .ToListAsync(cancellationToken);
 
         return details.Select(detail => new PosStoredLine(

@@ -447,6 +447,7 @@ public static class UiCaption
         ("Fornecedor", "Supplier"),
         ("Impressora", "Printer"),
         ("Localidade", "Locality"),
+        ("Atalhos do ecrã de linhas", "Lines screen shortcuts"),
         ("Pagamentos", "Payments"),
         ("Quantidade", "Quantity"),
         ("Residência", "Residence"),

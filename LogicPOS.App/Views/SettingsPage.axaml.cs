@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using LogicPOS.App.Themes;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
+using LogicPOS.Core.FrontOffice;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
@@ -164,6 +165,13 @@ public partial class SettingsPage : UserControl
             foreach (var row in cardTokens.SelectMany(token => byToken[token]))
             {
                 var input = AddField(row);
+                if (input is PosShortcutsField shortcuts)
+                {
+                    blocks.AddRange(shortcuts.Boxes.Select(item => ((Control)CompanySetupWindow.Labelled(
+                        new TextBlock { Classes = { "bo_new_doc_caption" }, Text = item.Label }, null, item.Box), false)));
+                    continue;
+                }
+
                 if (input is ToggleSwitch toggle)
                 {
                     toggles.Add((ToggleRow(LabelOf(row), toggle), false));
@@ -321,6 +329,11 @@ public partial class SettingsPage : UserControl
             return CreateScreenSizeField(value);
         }
 
+        if (token.Equals(PosShortcuts.PreferenceToken, StringComparison.OrdinalIgnoreCase))
+        {
+            return new PosShortcutsField(value);
+        }
+
         var kind = row["InputType"];
         if (kind.Contains("FilePicker", StringComparison.OrdinalIgnoreCase))
         {
@@ -475,6 +488,11 @@ public partial class SettingsPage : UserControl
         if (input.Tag is LogoPick logo)
         {
             return logo.Value;
+        }
+
+        if (input is PosShortcutsField shortcuts)
+        {
+            return shortcuts.Value;
         }
 
         if (input is ToggleSwitch toggle)
@@ -795,6 +813,13 @@ public partial class SettingsPage : UserControl
         var service = AppComposition.Services?.GetService<IBackOfficeListingService>();
         if (service is null)
         {
+            return;
+        }
+
+        // Before the first field, so a refusal leaves nothing saved
+        if (_byToken.GetValueOrDefault(PosShortcuts.PreferenceToken) is PosShortcutsField shortcuts && shortcuts.Problem() is { } problem)
+        {
+            Notice.Text = problem;
             return;
         }
 
