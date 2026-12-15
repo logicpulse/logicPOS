@@ -4070,6 +4070,6 @@ Veuillez entrer un autre numéro et réessayer.</value>
   <data name="pos_lines_label_vat" xml:space="preserve"><value>TVA</value></data>
   <data name="pos_lines_label_new" xml:space="preserve"><value>Non enregistré</value></data>
   <data name="pos_lines_label_count" xml:space="preserve"><value>Lignes</value></data>
-  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Code ou code-barres</value></data>
+  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Code, code-barres ou nom</value></data>
   <data name="pos_lines_empty" xml:space="preserve"><value>L’addition n’a pas de lignes. Scannez ou saisissez un code.</value></data>
 </root>

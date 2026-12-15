@@ -4071,6 +4071,6 @@ Por favor, insira outro número e tente novamente.</value>
   <data name="pos_lines_label_vat" xml:space="preserve"><value>IVA</value></data>
   <data name="pos_lines_label_new" xml:space="preserve"><value>Por gravar</value></data>
   <data name="pos_lines_label_count" xml:space="preserve"><value>Linhas</value></data>
-  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Código ou código de barras</value></data>
+  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Código, código de barras ou nome</value></data>
   <data name="pos_lines_empty" xml:space="preserve"><value>A conta não tem linhas. Leia ou escreva um código.</value></data>
 </root>
