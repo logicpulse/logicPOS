@@ -4056,4 +4056,10 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   <data name="report_export_sales_vat_type" xml:space="preserve"><value>Sales by VAT rate and article type</value></data>
   <data name="report_export_suppliers" xml:space="preserve"><value>Suppliers</value></data>
   <data name="report_export_system_audit" xml:space="preserve"><value>System audit</value></data>
+  <data name="pos_lines_label_discount" xml:space="preserve"><value>Disc.</value></data>
+  <data name="pos_lines_label_vat" xml:space="preserve"><value>VAT</value></data>
+  <data name="pos_lines_label_new" xml:space="preserve"><value>Not saved</value></data>
+  <data name="pos_lines_label_count" xml:space="preserve"><value>Lines</value></data>
+  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Code or barcode</value></data>
+  <data name="pos_lines_empty" xml:space="preserve"><value>The bill has no lines. Scan or type a code.</value></data>
 </root>

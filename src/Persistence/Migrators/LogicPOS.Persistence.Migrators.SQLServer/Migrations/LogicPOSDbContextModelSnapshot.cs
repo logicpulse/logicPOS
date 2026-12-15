@@ -3846,6 +3846,9 @@ namespace LogicPOS.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("FrontOfficeScreen")
+                        .HasColumnType("int");
+
                     b.Property<string>("HardwareId")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

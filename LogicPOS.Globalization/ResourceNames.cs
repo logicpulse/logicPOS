@@ -872,6 +872,12 @@
         public const string POS_PINPAD_MESSAGE_TYPE_NEW_PASSWORD_CONFIRM = "pos_pinpad_message_type_new_password_confirm";
         public const string POS_PINPAD_MESSAGE_TYPE_OLD_PASSWORD = "pos_pinpad_message_type_old_password";
         public const string POS_PINPAD_MESSAGE_TYPE_PASSWORD = "pos_pinpad_message_type_password";
+        public const string POS_LINES_EMPTY = "pos_lines_empty";
+        public const string POS_LINES_ENTRY_HINT = "pos_lines_entry_hint";
+        public const string POS_LINES_LABEL_COUNT = "pos_lines_label_count";
+        public const string POS_LINES_LABEL_DISCOUNT = "pos_lines_label_discount";
+        public const string POS_LINES_LABEL_NEW = "pos_lines_label_new";
+        public const string POS_LINES_LABEL_VAT = "pos_lines_label_vat";
         public const string POS_TICKETLIST_LABEL_DESIGNATION = "pos_ticketlist_label_designation";
         public const string POS_TICKETLIST_LABEL_DISCOUNT = "pos_ticketlist_label_discount";
         public const string POS_TICKETLIST_LABEL_PRICE = "pos_ticketlist_label_price";

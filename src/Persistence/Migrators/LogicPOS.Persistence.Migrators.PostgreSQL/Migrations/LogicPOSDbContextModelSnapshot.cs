@@ -4025,6 +4025,9 @@ namespace LogicPOS.Persistence.Migrators.PostgreSQL.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int>("FrontOfficeScreen")
+                        .HasColumnType("integer");
+
                     b.Property<string>("HardwareId")
                         .IsRequired()
                         .HasColumnType("text");
