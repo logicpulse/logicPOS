@@ -392,7 +392,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         var next = UiViewport.From(this);
         // Chrome portrait (tabs) só no Android — Windows mantém FO landscape clássico.
-        var preferPortrait = OperatingSystem.IsAndroid() && next.PreferFrontOfficePortrait;
+        var preferPortrait = UsesPortraitChrome(next);
         if (force == false
             && next.Width == _viewport.Width
             && next.Height == _viewport.Height
@@ -418,7 +418,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
     private void ApplyViewportMetrics(bool force)
     {
         var next = UiViewport.From(this);
-        var preferPortrait = OperatingSystem.IsAndroid() && next.PreferFrontOfficePortrait;
+        var preferPortrait = UsesPortraitChrome(next);
         if (force == false
             && next.Width == _viewport.Width
             && next.Height == _viewport.Height
@@ -597,7 +597,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void BuildChrome()
     {
-        Surface.Children.Clear();
+        ClearSurface();
         _menuControls.Clear();
         _toolbarButtons.Clear();
         _padButtons.Clear();

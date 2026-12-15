@@ -15,11 +15,13 @@ namespace LogicPOS.App.Views;
 /// </summary>
 public partial class PosLinesView : UserControl
 {
-    // Code, designation, quantity, price, discount, VAT, total
-    private static readonly double[] ColumnWeights = [1.5, 4.2, 1.0, 1.1, 0.9, 0.9, 1.3];
+    /// <summary>Below this width the customer takes its own row in the footer.</summary>
+    private const double NarrowFooterWidth = 500;
 
     private readonly string _newLabel = PreferenceLabels.Text(ResourceNames.POS_LINES_LABEL_NEW, "Por gravar");
     private int _fontSize = 16;
+    private IReadOnlyList<PosLineColumn> _columns = PosLinesColumns.All;
+    private bool _editingDiscount;
 
     public PosLinesView()
     {
@@ -31,6 +33,11 @@ public partial class PosLinesView : UserControl
         EmptyText.Text = PreferenceLabels.Text(ResourceNames.POS_LINES_EMPTY, "A conta não tem linhas. Leia ou escreva um código.");
         TouchFields.Attach(this);
         CustomerButton.Click += (_, _) => CustomerPressed?.Invoke();
+        HeaderGrid.SizeChanged += (_, _) =>
+        {
+            FitColumns();
+            Footer.Classes.Set("narrow", HeaderGrid.Bounds.Width < NarrowFooterWidth);
+        };
     }
 
     /// <summary>Raised when the operator presses the customer in the footer.</summary>
@@ -50,7 +57,6 @@ public partial class PosLinesView : UserControl
     {
         _fontSize = fontSize;
         HeaderGrid.Children.Clear();
-        SetColumns(HeaderGrid);
         AddHeader(0, ResourceNames.GLOBAL_ARTICLE_CODE, "Código");
         AddHeader(1, ResourceNames.POS_TICKETLIST_LABEL_DESIGNATION, "Designação");
         AddHeader(2, ResourceNames.POS_TICKETLIST_LABEL_QUANTITY, "Qtd.");
@@ -58,6 +64,7 @@ public partial class PosLinesView : UserControl
         AddHeader(4, ResourceNames.POS_LINES_LABEL_DISCOUNT, "Desc.");
         AddHeader(5, ResourceNames.POS_LINES_LABEL_VAT, "IVA");
         AddHeader(6, ResourceNames.POS_TICKETLIST_LABEL_TOTAL, "Total");
+        SetColumns(HeaderGrid);
     }
 
     internal void Show(
@@ -77,6 +84,8 @@ public partial class PosLinesView : UserControl
         }
 
         Rows.Children.Clear();
+        _editingDiscount = editing?.Field == PosLineField.Discount;
+        FitColumns();
         Control? selectedRow = null;
         for (var index = 0; index < lines.Count; index++)
         {
@@ -121,7 +130,6 @@ public partial class PosLinesView : UserControl
         row.Classes.Set("selected", selected);
 
         var columns = new Grid();
-        SetColumns(columns);
         AddCell(columns, 0, line.Code);
         AddDesignation(columns, line.Designation, item.IsSaved);
         AddEditableCell(columns, 2, item, PosLineField.Quantity, string.Empty, selected && canEdit(PosLineField.Quantity), editing);
@@ -129,6 +137,7 @@ public partial class PosLinesView : UserControl
         AddEditableCell(columns, 4, item, PosLineField.Discount, "%", selected && canEdit(PosLineField.Discount), editing);
         AddCell(columns, 5, Percentage(line.VatPercentage));
         AddCell(columns, 6, line.Total.ToString("0.00", CultureInfo.CurrentCulture));
+        SetColumns(columns);
         row.Child = columns;
         row.PointerPressed += (_, args) =>
         {
@@ -140,12 +149,41 @@ public partial class PosLinesView : UserControl
 
     private static string Percentage(decimal value) => value.ToString("0.##", CultureInfo.CurrentCulture) + "%";
 
-    private static void SetColumns(Grid grid)
+    /// <summary>Hides in place the columns that do not fit, so an open cell keeps its box and cursor.</summary>
+    private void FitColumns()
+    {
+        var width = HeaderGrid.Bounds.Width;
+        if (width <= 0)
+        {
+            return;
+        }
+
+        var columns = PosLinesColumns.Visible(width, _fontSize, _editingDiscount);
+        if (columns.SequenceEqual(_columns))
+        {
+            return;
+        }
+
+        _columns = columns;
+        SetColumns(HeaderGrid);
+        foreach (var row in Rows.Children.OfType<Border>())
+        {
+            SetColumns((Grid)row.Child!);
+        }
+    }
+
+    private void SetColumns(Grid grid)
     {
         grid.ColumnDefinitions.Clear();
-        foreach (var weight in ColumnWeights)
+        foreach (var column in PosLinesColumns.All)
         {
+            var weight = _columns.Contains(column) ? PosLinesColumns.Weight(column) : 0;
             grid.ColumnDefinitions.Add(new ColumnDefinition(weight, GridUnitType.Star));
+        }
+
+        foreach (var cell in grid.Children)
+        {
+            cell.IsVisible = _columns.Contains((PosLineColumn)Grid.GetColumn(cell));
         }
     }
 

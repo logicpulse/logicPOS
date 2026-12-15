@@ -16,7 +16,7 @@ namespace LogicPOS.App.Views;
 public partial class PosWindow
 {
     private const int LinesPadColumns = 2;
-    private const int LinesPadRows = 8;
+    private const int LinesPadButtonMinWidth = 90;
     private const int LinesGap = 12;
 
     private IReadOnlyList<PosArticle>? _articleChoices;
@@ -25,8 +25,7 @@ public partial class PosWindow
     private FrontOfficeScreen _screen = FrontOfficeScreen.Tiles;
     private PosLinesView? _linesView;
 
-    /// <summary>The phone portrait layout has no lines version yet and keeps the tiles.</summary>
-    private bool UsesLinesScreen => _screen == FrontOfficeScreen.Lines && _layout.IsPortrait == false;
+    private bool UsesLinesScreen => _screen == FrontOfficeScreen.Lines;
 
     private bool IsLinesEntryFocused => UsesLinesScreen && _linesView is { Entry.IsFocused: true };
 
@@ -37,6 +36,24 @@ public partial class PosWindow
         => _orderListMode
             ? _orderSelectedIndex
             : _ticket.HasLines ? _orderLines.Count + _ticket.SelectedIndex : -1;
+
+    /// <summary>The phone chrome fits the lines only when the screen is really tall.</summary>
+    private bool UsesPortraitChrome(UiViewport viewport)
+        => OperatingSystem.IsAndroid()
+            && viewport.PreferFrontOfficePortrait
+            && (UsesLinesScreen == false || viewport.IsPortrait);
+
+    /// <summary>The lines view stays in place, so a new layout keeps the cursor and what is being typed.</summary>
+    private void ClearSurface()
+    {
+        if (UsesLinesScreen && _linesView is not null && Surface.Children.Contains(_linesView))
+        {
+            Surface.Children.RemoveAll(Surface.Children.Where(child => ReferenceEquals(child, _linesView) == false).ToList());
+            return;
+        }
+
+        Surface.Children.Clear();
+    }
 
     private void PlaceLinesScreen(PosLayout layout)
     {
@@ -51,17 +68,57 @@ public partial class PosWindow
             WatchDialogsForLinesEntry();
         }
 
-        var top = layout.StatusBar1Y + layout.StatusBar1Height + LinesGap;
         _linesView.SetFontSize(layout.TicketFontSize);
-        Place(_linesView, layout.StatusBar1X, top, layout.StatusBar1Width, Math.Max(0, layout.ToolbarY - top));
-        PlaceLinesPad(layout);
+        if (layout.ScreenHeight > layout.ScreenWidth)
+        {
+            PlaceLinesAbovePad(_linesView, layout);
+        }
+        else
+        {
+            PlaceLinesBesidePad(_linesView, layout);
+        }
+
         RefreshTicket();
     }
 
-    private void PlaceLinesPad(PosLayout layout)
+    private void PlaceLinesBesidePad(PosLinesView view, PosLayout layout)
     {
-        var buttons = new (string Text, string Icon, string Style, Action Click)[]
-        {
+        var top = layout.StatusBar1Y + layout.StatusBar1Height + LinesGap;
+        Place(view, layout.StatusBar1X, top, layout.StatusBar1Width, Math.Max(0, layout.ToolbarY - top));
+
+        var buttons = LinesPadButtons();
+        var padTop = layout.LogoY + layout.LogoHeight + LinesGap;
+        var rows = buttons.Length / LinesPadColumns;
+        PlaceLinesPad(
+            buttons,
+            LinesPadColumns,
+            layout.TicketPadX + PosLayout.Margin,
+            padTop,
+            layout.TicketButtonWidth * PosLayout.TicketColumns / LinesPadColumns,
+            Math.Max(0, layout.ScreenHeight - PosLayout.Margin - padTop) / rows);
+    }
+
+    /// <summary>Tall screen: the grid takes the whole width and the buttons go between it and the toolbar.</summary>
+    private void PlaceLinesAbovePad(PosLinesView view, PosLayout layout)
+    {
+        var buttons = LinesPadButtons();
+        var width = layout.ScreenWidth - (PosLayout.Margin * 2);
+        var columns = width / (buttons.Length / 2) >= LinesPadButtonMinWidth ? buttons.Length / 2 : buttons.Length / 4;
+        // Room for the icon and a caption of two lines
+        var rowHeight = Math.Max(layout.TicketButtonHeight, layout.TicketIconSize + 40);
+        // The phone chrome has a floating toolbar, and no logo nor status bar
+        var padBottom = layout.IsPortrait ? layout.ToolbarY - PosLayout.Margin : layout.ToolbarY;
+        var padTop = padBottom - (rowHeight * (buttons.Length / columns));
+        var top = layout.IsPortrait
+            ? PosLayout.Margin
+            : Math.Max(layout.StatusBar1Y + layout.StatusBar1Height, layout.LogoY + layout.LogoHeight) + LinesGap;
+        Place(view, PosLayout.Margin, top, width, Math.Max(0, padTop - LinesGap - top));
+        PlaceLinesPad(buttons, columns, PosLayout.Margin, padTop, width / columns, rowHeight);
+    }
+
+    private (string Text, string Icon, string Style, Action Click)[] LinesPadButtons()
+        =>
+        [
             ("Anterior", "icon_pos_ticketpad_prev.png", "pos_pad_button_grey", SelectPreviousLine),
             ("Próximo", "icon_pos_ticketpad_next.png", "pos_pad_button_grey", SelectNextLine),
             ("Aumentar", "icon_pos_ticketpad_increase.png", "pos_pad_button_grey", IncreaseSelected),
@@ -78,23 +135,24 @@ public partial class PosWindow
             (TablesPadLabel, "icon_pos_retail_view_orders.png", "pos_pad_button_green", ShowOrders),
             ("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", "pos_pad_button_green", FinishTicket),
             ("Pagamentos", "icon_pos_ticketpad_payments.png", "pos_pad_button_green", RequestPayments)
-        };
+        ];
 
-        // On a tall window the toolbar runs under this column; otherwise the column goes down to the edge
-        var left = layout.TicketPadX + PosLayout.Margin;
-        var top = layout.LogoY + layout.LogoHeight + LinesGap;
-        var toolbarRight = layout.ToolbarX + layout.ToolbarWidth;
-        var bottom = toolbarRight > left ? layout.ToolbarY : layout.ScreenHeight - PosLayout.Margin;
-        var width = layout.TicketButtonWidth * PosLayout.TicketColumns / LinesPadColumns;
-        var height = Math.Max(0, bottom - top) / LinesPadRows;
+    private void PlaceLinesPad(
+        (string Text, string Icon, string Style, Action Click)[] buttons,
+        int columns,
+        int left,
+        int top,
+        int width,
+        int height)
+    {
         for (var index = 0; index < buttons.Length; index++)
         {
             var item = buttons[index];
             var button = CreatePadButton(item.Text, item.Icon, item.Style, () => RunAfterCell(item.Click), iconOnly: false, compact: false);
             Place(
                 button,
-                left + (index % LinesPadColumns * width),
-                top + (index / LinesPadColumns * height),
+                left + (index % columns * width),
+                top + (index / columns * height),
                 width,
                 height,
                 inset: 2);

@@ -59,6 +59,19 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector="TextBlock.pos_lines_count">
+            <Setter Property="Margin" Value="24,0,0,0" />
+        </Style>
+        <Style Selector="Border.pos_ticket_total.narrow">
+            <Setter Property="Height" Value="84" />
+        </Style>
+        <Style Selector="Border.pos_ticket_total.narrow Button.pos_lines_customer">
+            <Setter Property="Grid.ColumnSpan" Value="3" />
+        </Style>
+        <Style Selector="Border.pos_ticket_total.narrow TextBlock.pos_lines_count">
+            <Setter Property="Grid.Row" Value="1" />
+            <Setter Property="Margin" Value="24,0,0,8" />
+        </Style>
         <Style Selector="Border.pos_lines_cell">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -112,13 +125,13 @@
             <Border Classes="pos_ticket_header_row" DockPanel.Dock="Top">
                 <Grid x:Name="HeaderGrid" />
             </Border>
-            <Border Classes="pos_ticket_total" DockPanel.Dock="Bottom">
-                <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0">
+            <Border x:Name="Footer" Classes="pos_ticket_total" DockPanel.Dock="Bottom">
+                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="*,Auto" Margin="16,0">
                     <Button x:Name="CustomerButton" Classes="pos_lines_customer">
                         <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
                     </Button>
-                    <TextBlock x:Name="CountText" Grid.Column="1" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
-                    <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
+                    <TextBlock x:Name="CountText" Grid.Column="1" Classes="pos_ticket_total_label pos_lines_count" />
+                    <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label pos_lines_count" />
                 </Grid>
             </Border>
             <Panel>
