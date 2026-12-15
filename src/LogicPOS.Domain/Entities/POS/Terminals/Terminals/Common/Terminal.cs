@@ -1,6 +1,7 @@
 using LogicPOS.Domain.Entities.Common.Entity;
 using LogicPOS.Domain.Entities.Dtos;
 using LogicPOS.Domain.Entities.Utilities;
+using LogicPOS.Domain.Enums;
 using LogicPOS.Domain.Repositories;
 using LogicPOS.Domain.Results;
 
@@ -35,6 +36,7 @@ public class Terminal : Entity.WithCode.AndOrder.AndDesignation
     public string HardwareId { get; set; } = null!;
     public uint TimerInterval { get; set; }
     public bool IsDefault { get; set; }
+    public FrontOfficeScreen FrontOfficeScreen { get; set; }
 
     public async Task<Result> UpdateAsync(UpdateTerminalDto dto,
         ITerminalRepository repository,

@@ -22,6 +22,8 @@ public sealed class PosBill
 
     public decimal Total => _savedLines.Sum(line => line.Total) + _ticket.Total;
 
+    public decimal Quantity => _savedLines.Sum(line => line.Quantity) + _ticket.Lines.Sum(line => line.Quantity);
+
     /// <summary>Adds to the unsaved line with the same article and price, or creates one. Saved lines never change.</summary>
     public void Add(PosArticle article, decimal? displayUnitPrice = null) => _ticket.Add(article, displayUnitPrice);
 }
