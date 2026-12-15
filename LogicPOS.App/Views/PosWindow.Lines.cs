@@ -4,6 +4,7 @@ using Avalonia.Threading;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Domain.Enums;
+using LogicPOS.Globalization;
 
 namespace LogicPOS.App.Views;
 
@@ -17,6 +18,8 @@ public partial class PosWindow
     private const int LinesPadRows = 8;
     private const int LinesGap = 12;
 
+    private IReadOnlyList<PosArticle>? _articleChoices;
+    private int _articleChoiceIndex;
     private readonly ReaderBurst _readerBurst = new();
     private FrontOfficeScreen _screen = FrontOfficeScreen.Tiles;
     private PosLinesView? _linesView;
@@ -165,6 +168,11 @@ public partial class PosWindow
             {
                 if (args.Property == IsVisibleProperty && args.NewValue is false)
                 {
+                    if (ReferenceEquals(dialog, ListOverlay))
+                    {
+                        _articleChoices = null;
+                    }
+
                     FocusLinesEntry();
                 }
             };
@@ -189,7 +197,7 @@ public partial class PosWindow
             ClearLinesEntry();
             if (string.IsNullOrEmpty(text) == false)
             {
-                OnScannerCaptured(this, new ScannerCapturedEventArgs { Code = text, Device = ScannerDevice.BarCodeReader });
+                SubmitLinesEntry(text);
             }
 
             return;
@@ -204,6 +212,122 @@ public partial class PosWindow
             _scanner.Reset();
             _readerBurst.Reset();
         }
+    }
+
+    /// <summary>
+    /// Text typed in the entry line: an exact code or barcode first, then the name.
+    /// A reading never comes here, so a code that is not found never opens a list.
+    /// </summary>
+    private void SubmitLinesEntry(string text)
+    {
+        if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
+        {
+            ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
+            return;
+        }
+
+        var result = PosArticleSearch.Find(_catalog, text);
+        switch (result.Kind)
+        {
+            case PosArticleSearchKind.Single:
+                AddArticle(result.Articles[0]);
+                break;
+            case PosArticleSearchKind.Many:
+                ShowArticleChoices(result.Articles);
+                break;
+            default:
+                ShowQuestion(TicketPrompt.Notice, "Aviso", "Artigo não encontrado", question: false, confirmText: "Ok", showCancel: false);
+                break;
+        }
+    }
+
+    private void ShowArticleChoices(IReadOnlyList<PosArticle> articles)
+    {
+        RestoreListChrome();
+        ListTitle.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_ARTICLES, "Artigos");
+        ListTitleIcon.IsVisible = false;
+        ListDismissText.Text = "Fechar";
+        _articleChoices = articles;
+        _articleChoiceIndex = 0;
+        RenderArticleChoices();
+        ListOverlay.IsVisible = true;
+        FitHostedOverlays();
+    }
+
+    private void RenderArticleChoices()
+    {
+        ListHost.Children.Clear();
+        if (_articleChoices is null)
+        {
+            return;
+        }
+
+        for (var index = 0; index < _articleChoices.Count; index++)
+        {
+            var article = _articleChoices[index];
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*,90") };
+            row.Children.Add(new TextBlock { Text = article.Code, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
+            var designation = new TextBlock { Text = article.Designation, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+            Grid.SetColumn(designation, 1);
+            row.Children.Add(designation);
+            var price = new TextBlock
+            {
+                Text = article.RequiresPriceEntry ? "-" : article.CatalogPrice.ToString("0.00"),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+            Grid.SetColumn(price, 2);
+            row.Children.Add(price);
+
+            var button = new Button { Classes = { "pos_list_item" }, Content = row, Focusable = false, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+            if (index == _articleChoiceIndex)
+            {
+                button.Classes.Add("pos_list_on");
+                // Same green as the existing .pos_list_on style, set directly because the button template ignores it
+                button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9bbe1d"));
+                button.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+            }
+
+            var chosen = article;
+            button.Click += (_, _) => ChooseArticle(chosen);
+            ListHost.Children.Add(button);
+        }
+    }
+
+    private void ChooseArticle(PosArticle article)
+    {
+        _articleChoices = null;
+        ListOverlay.IsVisible = false;
+        AddArticle(article);
+    }
+
+    /// <summary>Arrows, Enter and Escape while the result list is open.</summary>
+    private bool HandleArticleChoiceKey(KeyEventArgs e)
+    {
+        if (_articleChoices is not { Count: > 0 } choices || ListOverlay.IsVisible == false)
+        {
+            return false;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Down or Key.Up:
+                _articleChoiceIndex = Math.Clamp(_articleChoiceIndex + (e.Key == Key.Down ? 1 : -1), 0, choices.Count - 1);
+                RenderArticleChoices();
+                (ListHost.Children[_articleChoiceIndex] as Control)?.BringIntoView();
+                break;
+            case Key.Enter or Key.Return:
+                ChooseArticle(choices[_articleChoiceIndex]);
+                break;
+            case Key.Escape:
+                ListOverlay.IsVisible = false;
+                break;
+            default:
+                return false;
+        }
+
+        e.Handled = true;
+        return true;
     }
 
     private void ClearLinesEntry()

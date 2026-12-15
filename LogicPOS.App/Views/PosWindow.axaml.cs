@@ -2941,6 +2941,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
+        if (HandleArticleChoiceKey(e))
+        {
+            return;
+        }
+
         // Ticket/Pedido notices and confirms: Escape dismisses (Não / Ok) and must not
         // fall through to Quantidade or other pad actions behind the overlay.
         if (TicketOverlay.IsVisible && _prompt is not TicketPrompt.None)

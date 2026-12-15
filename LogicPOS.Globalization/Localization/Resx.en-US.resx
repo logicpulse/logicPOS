@@ -4060,6 +4060,6 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   <data name="pos_lines_label_vat" xml:space="preserve"><value>VAT</value></data>
   <data name="pos_lines_label_new" xml:space="preserve"><value>Not saved</value></data>
   <data name="pos_lines_label_count" xml:space="preserve"><value>Lines</value></data>
-  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Code or barcode</value></data>
+  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Code, barcode or name</value></data>
   <data name="pos_lines_empty" xml:space="preserve"><value>The bill has no lines. Scan or type a code.</value></data>
 </root>
