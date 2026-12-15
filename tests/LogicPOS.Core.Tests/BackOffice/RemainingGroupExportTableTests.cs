@@ -17,6 +17,11 @@ public sealed class RemainingGroupExportTableTests
     [Fact]
     public void Customers_table_matches_the_pdf_columns_and_rows()
     {
+        var previousUi = CultureInfo.CurrentUICulture;
+        var previous = CultureInfo.CurrentCulture;
+        var portuguese = CultureInfo.GetCultureInfo("pt-PT");
+        CultureInfo.CurrentUICulture = portuguese;
+        CultureInfo.CurrentCulture = portuguese;
         var when = new DateTime(2026, 3, 2, 9, 15, 0);
         var data = new CustomersReportData
         {
@@ -50,6 +55,8 @@ public sealed class RemainingGroupExportTableTests
         Assert.Equal("123456789", row[4].TextValue);
         Assert.Contains("Código;Nome;Desconto;Telefone;Número Fiscal", Csv(report));
         Assert.Contains("C1;Ana;10;N/A;123456789", Csv(report));
+        CultureInfo.CurrentUICulture = previousUi;
+        CultureInfo.CurrentCulture = previous;
     }
 
     [Fact]
