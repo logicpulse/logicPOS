@@ -22,7 +22,8 @@ public sealed class PosStoredLine
         bool priceWithVat = false,
         decimal? discount = null,
         string? designation = null,
-        decimal? vatPercentage = null)
+        decimal? vatPercentage = null,
+        string? code = null)
     {
         ArticleId = articleId;
         Quantity = quantity;
@@ -33,6 +34,7 @@ public sealed class PosStoredLine
         Discount = discount;
         Designation = designation;
         VatPercentage = vatPercentage;
+        Code = code;
     }
 
     public string? TicketKey { get; }
@@ -52,6 +54,8 @@ public sealed class PosStoredLine
     public string? Designation { get; }
 
     public decimal? VatPercentage { get; }
+
+    public string? Code { get; }
 }
 
 public sealed class PosOpenOrder
@@ -380,7 +384,8 @@ public sealed class PosOrderService : IPosOrderService
             detail.TicketId.ToString(),
             discount: detail.Discount,
             designation: detail.Designation,
-            vatPercentage: detail.Vat)).ToList();
+            vatPercentage: detail.Vat,
+            code: detail.Code)).ToList();
     }
 
     public async Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, CancellationToken cancellationToken = default)

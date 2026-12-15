@@ -3317,33 +3317,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _orderTicketCount = stored.Select(line => line.TicketKey).Distinct().Count();
             foreach (var storedLine in stored)
             {
-                var article = _catalog.Articles.FirstOrDefault(item => item.Id == storedLine.ArticleId)
-                    ?? new PosArticle(
-                        storedLine.ArticleId,
-                        Guid.Empty,
-                        storedLine.Designation ?? "Artigo",
-                        storedLine.Designation ?? "Artigo",
-                        string.Empty,
-                        null,
-                        favorite: false,
-                        catalogPrice: storedLine.NetUnitPrice,
-                        priceIncludesVat: false,
-                        vatPercentage: storedLine.VatPercentage ?? 0m,
-                        defaultQuantity: 1m,
-                        discount: storedLine.Discount ?? 0m,
-                        vatRateId: Guid.Empty);
-
-                var line = new PosTicketLine(article)
-                {
-                    Quantity = storedLine.Quantity,
-                    NetUnitPrice = storedLine.NetUnitPrice
-                };
-                if (storedLine.Discount is decimal discount)
-                {
-                    line.Discount = discount;
-                }
-
-                _orderLines.Add(line);
+                var article = _catalog.Articles.FirstOrDefault(item => item.Id == storedLine.ArticleId);
+                _orderLines.Add(PosTicketLine.FromStored(storedLine, article));
             }
         }
 
