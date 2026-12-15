@@ -555,6 +555,12 @@
                         <Grid x:Name="TicketQuestionBody" Classes="login_alert_body">
                             <Image x:Name="TicketDialogSymbol" Classes="login_alert_symbol" />
                             <TextBlock x:Name="TicketDialogMessage" Classes="login_alert_message" />
+                            <TextBox x:Name="TicketDeleteReason"
+                                     Classes="login_alert_reason"
+                                     IsVisible="False"
+                                     PlaceholderText="Motivo"
+                                     MaxLength="500"
+                                     TextChanged="OnTicketDeleteReasonChanged" />
                         </Grid>
                         <StackPanel x:Name="TicketKeypad" Classes="pos_ticket_keypad" IsVisible="False" />
                         <Grid x:Name="PricePad" Classes="pos_price_pad" IsVisible="False" RowDefinitions="Auto,*" ColumnDefinitions="140,*,140">

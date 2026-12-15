@@ -4134,13 +4134,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
             delete.Click += (_, _) =>
             {
                 _pendingDeleteOrderId = orderId;
-                ShowQuestion(
+                ShowDeleteOrderQuestion(
                     TicketPrompt.DeleteOpenOrder,
                     "Eliminar pedido",
                     "Confirma que deseja eliminar este pedido?",
-                    question: true,
-                    confirmText: "Sim",
-                    showCancel: true);
+                    "Sim");
             };
             Grid.SetColumn(delete, 1);
             row.Children.Add(open);
@@ -4156,20 +4154,18 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        ShowQuestion(
+        ShowDeleteOrderQuestion(
             TicketPrompt.DeleteOpenOrdersAll,
             "Eliminar todas",
             $"Eliminar todas as {_ordersViewItems.Count} ordens abertas desta {TableSingularLabel.ToLowerInvariant()}?",
-            question: true,
-            confirmText: "Eliminar",
-            showCancel: true);
+            "Eliminar");
     }
 
-    private async Task ConfirmDeleteAllOpenOrdersAsync()
+    private async Task ConfirmDeleteAllOpenOrdersAsync(string reason)
     {
         foreach (var order in _ordersViewItems.ToList())
         {
-            await DeleteOpenOrderAsync(order.Id, reloadUi: false).ConfigureAwait(true);
+            await DeleteOpenOrderAsync(order.Id, reason, reloadUi: false).ConfigureAwait(true);
         }
 
         var table = _tableSlots.FirstOrDefault(item => item.Id == _ordersViewTableId);
@@ -4177,7 +4173,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         await ReloadTablesAfterOrderChangeAsync().ConfigureAwait(true);
     }
 
-    private async Task DeleteOpenOrderAsync(Guid orderId, bool reloadUi = true)
+    private async Task DeleteOpenOrderAsync(Guid orderId, string reason, bool reloadUi = true)
     {
         var services = AppComposition.Services;
         if (services is null)
@@ -4185,7 +4181,13 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        var result = await services.GetRequiredService<IPosOrderService>().DeleteOpenOrderAsync(orderId);
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, "Indique o motivo da eliminação.", question: false, confirmText: "Ok", showCancel: false);
+            return;
+        }
+
+        var result = await services.GetRequiredService<IPosOrderService>().DeleteOpenOrderAsync(orderId, reason.Trim());
         if (result.Succeeded == false)
         {
             ShowQuestion(TicketPrompt.Notice, TablesDialogTitle, result.Error ?? "Não foi possível eliminar a ordem.", question: false, confirmText: "Ok", showCancel: false);
@@ -5560,6 +5562,47 @@ public partial class PosWindow : UserControl, IOfficeSurface
         PricePad.IsVisible = false;
         TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketBarcode.IsVisible = false;
+        HideDeleteReason();
+    }
+
+    private void ShowDeleteOrderQuestion(TicketPrompt prompt, string title, string message, string confirmText)
+    {
+        ShowQuestion(prompt, title, message, question: true, confirmText: confirmText, showCancel: true);
+        TicketDeleteReason.Text = string.Empty;
+        TicketDeleteReason.IsVisible = true;
+        TicketDialogConfirm.IsEnabled = false;
+        TicketDeleteReason.Focus();
+    }
+
+    private void HideDeleteReason()
+    {
+        TicketDeleteReason.IsVisible = false;
+        TicketDeleteReason.Text = string.Empty;
+        TicketDialogConfirm.IsEnabled = true;
+    }
+
+    private void OnTicketDeleteReasonChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_prompt is not (TicketPrompt.DeleteOpenOrder or TicketPrompt.DeleteOpenOrdersAll))
+        {
+            return;
+        }
+
+        TicketDialogConfirm.IsEnabled = string.IsNullOrWhiteSpace(TicketDeleteReason.Text) == false;
+    }
+
+    private bool TryReadDeleteReason(out string reason)
+    {
+        reason = (TicketDeleteReason.Text ?? string.Empty).Trim();
+        if (reason.Length > 0)
+        {
+            return true;
+        }
+
+        TicketDialogMessage.Text = "Indique o motivo da eliminação.";
+        TicketDialogConfirm.IsEnabled = false;
+        TicketDeleteReason.Focus();
+        return false;
     }
 
     private void ShowKeypad(TicketPrompt prompt, string title, decimal value)
@@ -5570,6 +5613,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         ShowDialogChrome(title, question: true, confirmText: "Ok", showCancel: true, cancelText: "Cancelar");
         TicketQuestionBody.IsVisible = false;
         TicketBarcode.IsVisible = false;
+        HideDeleteReason();
         TicketDialogCancelText.Text = "Cancelar";
         HidePinPad();
 
@@ -5987,17 +6031,27 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 RefreshTicket();
                 break;
             case TicketPrompt.DeleteOpenOrder:
+                if (TryReadDeleteReason(out var deleteReason) == false)
+                {
+                    return;
+                }
+
                 CloseTicketDialog();
                 if (_pendingDeleteOrderId is Guid orderId)
                 {
                     _pendingDeleteOrderId = null;
-                    await DeleteOpenOrderAsync(orderId).ConfigureAwait(true);
+                    await DeleteOpenOrderAsync(orderId, deleteReason).ConfigureAwait(true);
                 }
 
                 return;
             case TicketPrompt.DeleteOpenOrdersAll:
+                if (TryReadDeleteReason(out var deleteAllReason) == false)
+                {
+                    return;
+                }
+
                 CloseTicketDialog();
-                await ConfirmDeleteAllOpenOrdersAsync();
+                await ConfirmDeleteAllOpenOrdersAsync(deleteAllReason);
                 return;
             case TicketPrompt.CloseDay:
                 CloseTicketDialog();
@@ -6166,6 +6220,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         TicketFrame.Classes.Set("pos_ticket_money", false);
         TicketBarcode.IsVisible = false;
         TicketBarcode.Watermark = null;
+        HideDeleteReason();
         TicketQuestionBody.IsVisible = true;
         TicketDialogCancelText.Text = "Não";
         // Restore non-destructive chrome for the next open.
