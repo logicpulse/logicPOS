@@ -4,6 +4,44 @@ namespace LogicPOS.Core.Tests.FrontOffice;
 
 public sealed class ReaderBurstTests
 {
+    [Theory]
+    [InlineData(150, 40, 40)]
+    [InlineData(90, 40, 45)]
+    [InlineData(40, 120, 30)]
+    public void Typing_with_some_quick_keys_is_not_the_reader(params int[] gaps)
+    {
+        var burst = new ReaderBurst();
+        var at = 0;
+        burst.Press(TimeSpan.Zero);
+        foreach (var gap in gaps)
+        {
+            at += gap;
+            burst.Press(TimeSpan.FromMilliseconds(at));
+        }
+
+        Assert.False(burst.IsReader);
+    }
+
+    [Fact]
+    public void A_stall_of_the_app_in_the_middle_does_not_hide_the_reading()
+    {
+        var burst = new ReaderBurst();
+        for (var key = 0; key < 13; key++)
+        {
+            burst.Press(TimeSpan.FromMilliseconds(key * 8 + (key < 5 ? 0 : 900)));
+        }
+
+        Assert.True(burst.IsReader);
+
+        var late = new ReaderBurst();
+        for (var key = 0; key < 13; key++)
+        {
+            late.Press(TimeSpan.FromMilliseconds(key * 8 + (key < 11 ? 0 : 900)));
+        }
+
+        Assert.True(late.IsReader);
+    }
+
     [Fact]
     public void Keys_a_few_milliseconds_apart_come_from_the_reader()
     {

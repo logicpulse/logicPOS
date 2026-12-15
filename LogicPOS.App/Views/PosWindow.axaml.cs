@@ -173,6 +173,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         var configuration = AppComposition.Services?.GetService<IConfiguration>();
         _scanner = ScannerInputReader.FromConfiguration(configuration);
         _scanner.Captured += OnScannerCaptured;
+        _scanner.Discarded += OnScannerDiscarded;
         InitializeComponent();
         // The startup scrim sits above the toolbar. A click on BackOffice must still reach it.
         StartupOverlay.AddHandler(
@@ -222,6 +223,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _relayoutTimer.Stop();
             _scanner.Reset();
             _scanner.Captured -= OnScannerCaptured;
+            _scanner.Discarded -= OnScannerDiscarded;
         };
     }
 
@@ -913,7 +915,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         };
         if (click is not null)
         {
-            button.Click += (_, _) => click();
+            button.Click += (_, _) => RunAfterCell(click);
         }
 
         return button;
@@ -2987,6 +2989,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
+        if (HandleCellKey(e))
+        {
+            return;
+        }
+
         if (CanCaptureScanner() == false)
         {
             return;
@@ -3053,15 +3060,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private async void OnScannerCaptured(object? sender, ScannerCapturedEventArgs e)
     {
-        if (IsLinesEntryFocused)
+        if (AcceptsReading(ReferenceEquals(sender, _scanner)) == false)
         {
-            // Someone typing paused: the text stays in the entry line until Enter
-            if (ReferenceEquals(sender, _scanner) && _readerBurst.IsReader == false)
-            {
-                return;
-            }
-
-            ClearLinesEntry();
+            return;
         }
 
         switch (e.Device)
@@ -3199,22 +3200,18 @@ public partial class PosWindow : UserControl, IOfficeSurface
             ? _orderLines[_orderSelectedIndex]
             : null;
 
-    private async Task ChangeOrderLineAsync(PosTicketLine line, decimal quantity, decimal netUnitPrice, decimal? discount = null)
+    private async Task<bool> ChangeOrderLineAsync(PosTicketLine line, decimal quantity, decimal netUnitPrice, decimal? discount = null)
     {
         var services = AppComposition.Services;
         if (_orderEditBusy || services is null || _openOrderId is not Guid orderId)
         {
-            return;
+            return false;
         }
 
         var nextDiscount = discount ?? line.Discount;
-        // Stored lines are matched by article and unit price, so a price/discount change replaces the whole line
-        var replaceLine = netUnitPrice != line.NetUnitPrice || nextDiscount != line.Discount;
-        var reduce = replaceLine ? line.Quantity : Math.Max(0m, line.Quantity - quantity);
-        var add = replaceLine ? quantity : Math.Max(0m, quantity - line.Quantity);
-        if (reduce == 0m && add == 0m)
+        if (quantity == line.Quantity && netUnitPrice == line.NetUnitPrice && nextDiscount == line.Discount)
         {
-            return;
+            return true;
         }
 
         _orderEditBusy = true;
@@ -3222,29 +3219,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         try
         {
             var orders = services.GetRequiredService<IPosOrderService>();
-            if (reduce > 0m)
-            {
-                var reduced = await orders.ReduceLineAsync(orderId, line.ArticleId, line.NetUnitPrice, reduce);
-                error = reduced.Succeeded ? null : reduced.Error ?? "Não foi possível alterar a ordem.";
-            }
-
-            if (error is null && add > 0m)
-            {
-                var unitPrice = netUnitPrice == line.NetUnitPrice
-                    ? line.DisplayUnitPrice
-                    : DocumentReopenedLinePrice.FromStoredNet(netUnitPrice, line.VatPercentage, line.PriceIncludesVat).UnitPrice;
-                var saved = await orders.SaveAsync(
-                    orderId,
-                    [new PosStoredLine(
-                        line.ArticleId,
-                        add,
-                        netUnitPrice,
-                        unitPrice: unitPrice,
-                        priceWithVat: line.PriceIncludesVat,
-                        discount: nextDiscount)],
-                    _currentTable?.Id);
-                error = saved.Succeeded ? null : saved.Error ?? "Não foi possível alterar a ordem.";
-            }
+            error = await PosOrderLineChange.ApplyAsync(orders, orderId, _currentTable?.Id, line, quantity, netUnitPrice, nextDiscount);
         }
         catch (Exception exception)
         {
@@ -3255,11 +3230,23 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _orderEditBusy = false;
         }
 
-        await ReloadCurrentTableAsync();
+        _orderReloading = true;
+        try
+        {
+            await ReloadCurrentTableAsync();
+        }
+        finally
+        {
+            _orderReloading = false;
+        }
+
+        SelectChangedOrderLine(line, quantity, netUnitPrice, nextDiscount, error is null);
         if (error is not null)
         {
             ShowQuestion(TicketPrompt.Notice, "Ordens", error, question: false, confirmText: "Ok", showCancel: false);
         }
+
+        return error is null;
     }
 
     private void ToggleListMode()
@@ -6086,38 +6073,25 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 return;
             case TicketPrompt.Quantity:
             case TicketPrompt.Weight:
-                if (TryReadKeypad(out var quantity))
+                if (PosLineEdit.TryRead(PosLineField.Quantity, _keypadValue?.Text, SelectedOrderLine is not null, out var quantity))
                 {
-                    if (SelectedOrderLine is { } quantityLine)
-                    {
-                        CloseTicketDialog();
-                        await ChangeOrderLineAsync(quantityLine, quantity, quantityLine.NetUnitPrice);
-                        return;
-                    }
-
-                    _ticket.SetSelectedQuantity(quantity);
-                    RefreshTicket();
+                    CloseTicketDialog();
+                    await ApplyLineEditAsync(SelectedOrderLine, PosLineField.Quantity, quantity);
+                    return;
                 }
 
                 break;
             case TicketPrompt.Discount:
-                if (TryReadKeypad(out var discount) == false || discount < 0m || discount > 100m)
+                if (PosLineEdit.TryRead(PosLineField.Discount, _keypadValue?.Text, SelectedOrderLine is not null, out var discount) == false)
                 {
                     return;
                 }
 
-                if (SelectedOrderLine is { } discountLine)
-                {
-                    CloseTicketDialog();
-                    await ChangeOrderLineAsync(discountLine, discountLine.Quantity, discountLine.NetUnitPrice, discount);
-                    return;
-                }
-
-                _ticket.SetSelectedDiscount(discount);
-                RefreshTicket();
-                break;
+                CloseTicketDialog();
+                await ApplyLineEditAsync(SelectedOrderLine, PosLineField.Discount, discount);
+                return;
             case TicketPrompt.Price:
-                if (TryReadKeypad(out var price) == false || price <= 0m)
+                if (PosLineEdit.TryRead(PosLineField.Price, PriceEntry.Text, SelectedOrderLine is not null, out var price) == false)
                 {
                     return;
                 }
@@ -6132,19 +6106,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
                     return;
                 }
 
-                if (SelectedOrderLine is { } priceLine)
-                {
-                    CloseTicketDialog();
-                    await ChangeOrderLineAsync(
-                        priceLine,
-                        priceLine.Quantity,
-                        PosTicketLine.ToNetUnitPrice(price, priceLine.VatPercentage, priceLine.PriceIncludesVat));
-                    return;
-                }
-
-                _ticket.SetSelectedDisplayPrice(price);
-                RefreshTicket();
-                break;
+                CloseTicketDialog();
+                await ApplyLineEditAsync(SelectedOrderLine, PosLineField.Price, price);
+                return;
             case TicketPrompt.Barcode:
                 if (TryAddArticleByCode(TicketBarcode.Text) == false)
                 {
@@ -6298,17 +6262,6 @@ public partial class PosWindow : UserControl, IOfficeSurface
         PriceEntry.Text = current.Length <= 1 ? string.Empty : current[..^1];
         _priceTyping = true;
         _priceMoney = 0;
-    }
-
-    private bool TryReadKeypad(out decimal value)
-    {
-        var text = _prompt == TicketPrompt.Price ? PriceEntry.Text : _keypadValue?.Text;
-        if (_prompt is TicketPrompt.Quantity or TicketPrompt.Weight or TicketPrompt.Discount)
-        {
-            return QuantityFormat.TryParse(text, out value);
-        }
-
-        return MoneyFormat.TryParse(text, out value);
     }
 
     private bool TryAddArticleByCode(string? code)

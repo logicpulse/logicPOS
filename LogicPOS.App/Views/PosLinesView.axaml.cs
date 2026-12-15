@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using LogicPOS.Core;
 using LogicPOS.Core.FrontOffice;
@@ -31,8 +32,11 @@ public partial class PosLinesView : UserControl
         TouchFields.Attach(this);
     }
 
-    /// <summary>Raised with the row index when the operator touches a line.</summary>
-    public event Action<int>? LineSelected;
+    /// <summary>Raised when the operator touches a line.</summary>
+    public event Action<PosBillLine>? LineSelected;
+
+    /// <summary>Raised when the operator opens a cell that can be changed; the last value tells a touch.</summary>
+    public event Action<PosBillLine, PosLineField, bool>? CellPressed;
 
     public TextBox Entry => EntryBox;
 
@@ -50,19 +54,40 @@ public partial class PosLinesView : UserControl
         AddHeader(6, ResourceNames.POS_TICKETLIST_LABEL_TOTAL, "Total");
     }
 
-    public void Show(PosBill bill, int selectedIndex, string table, string? customer)
+    internal void Show(
+        PosBill bill,
+        int selectedIndex,
+        string table,
+        string? customer,
+        Func<PosLineField, bool> canEdit,
+        PosLinesCell? editing)
     {
         var lines = bill.Lines;
+        var selectionStart = editing?.Box.SelectionStart ?? 0;
+        var selectionEnd = editing?.Box.SelectionEnd ?? 0;
+        if (editing?.Box.Parent is Panel previous)
+        {
+            previous.Children.Remove(editing.Box);
+        }
+
         Rows.Children.Clear();
         Control? selectedRow = null;
         for (var index = 0; index < lines.Count; index++)
         {
-            var row = CreateRow(lines[index], index, index == selectedIndex);
+            var selected = index == selectedIndex;
+            var row = CreateRow(lines[index], selected, canEdit, selected ? editing : null);
             Rows.Children.Add(row);
             if (index == selectedIndex)
             {
                 selectedRow = row;
             }
+        }
+
+        if (editing is not null)
+        {
+            editing.Box.Focus();
+            editing.Box.SelectionStart = selectionStart;
+            editing.Box.SelectionEnd = selectionEnd;
         }
 
         EmptyText.IsVisible = lines.Count == 0;
@@ -82,7 +107,7 @@ public partial class PosLinesView : UserControl
     private static string Caption(string key, string fallback, string value)
         => $"{PreferenceLabels.Text(key, fallback)}: {value}";
 
-    private Border CreateRow(PosBillLine item, int index, bool selected)
+    private Border CreateRow(PosBillLine item, bool selected, Func<PosLineField, bool> canEdit, PosLinesCell? editing)
     {
         var line = item.Line;
         var row = new Border { Classes = { "pos_ticket_row" } };
@@ -93,16 +118,16 @@ public partial class PosLinesView : UserControl
         SetColumns(columns);
         AddCell(columns, 0, line.Code);
         AddDesignation(columns, line.Designation, item.IsSaved);
-        AddCell(columns, 2, PosWindow.FormatQuantity(line.Quantity));
-        AddCell(columns, 3, line.DisplayUnitPrice.ToString("0.00", CultureInfo.CurrentCulture));
-        AddCell(columns, 4, Percentage(line.Discount));
+        AddEditableCell(columns, 2, item, PosLineField.Quantity, string.Empty, selected && canEdit(PosLineField.Quantity), editing);
+        AddEditableCell(columns, 3, item, PosLineField.Price, string.Empty, selected && canEdit(PosLineField.Price), editing);
+        AddEditableCell(columns, 4, item, PosLineField.Discount, "%", selected && canEdit(PosLineField.Discount), editing);
         AddCell(columns, 5, Percentage(line.VatPercentage));
         AddCell(columns, 6, line.Total.ToString("0.00", CultureInfo.CurrentCulture));
         row.Child = columns;
         row.PointerPressed += (_, args) =>
         {
             args.Handled = true;
-            LineSelected?.Invoke(index);
+            LineSelected?.Invoke(item);
         };
         return row;
     }
@@ -140,6 +165,57 @@ public partial class PosLinesView : UserControl
         };
         Grid.SetColumn(block, column);
         grid.Children.Add(block);
+    }
+
+    /// <summary>
+    /// Any line opens its cell with a press. On the selected line the cells that can be changed show a frame
+    /// and take the keyboard focus, and Enter or F2 opens them.
+    /// </summary>
+    private void AddEditableCell(
+        Grid grid,
+        int column,
+        PosBillLine item,
+        PosLineField field,
+        string suffix,
+        bool available,
+        PosLinesCell? editing)
+    {
+        var cell = new Panel();
+        Grid.SetColumn(cell, column);
+        grid.Children.Add(cell);
+        var name = $"{((TextBlock)HeaderGrid.Children[column]).Text}, {item.Line.Designation}";
+        if (editing?.Field == field)
+        {
+            editing.Box.FontSize = _fontSize;
+            AutomationProperties.SetName(editing.Box, name);
+            cell.Children.Add(editing.Box);
+            return;
+        }
+
+        var frame = new Border { Classes = { "pos_lines_cell" }, Focusable = available };
+        frame.Classes.Set("available", available);
+        AutomationProperties.SetName(frame, name);
+        var text = new TextBlock
+        {
+            Classes = { "pos_ticket_cell_right" },
+            Text = PosLinesCell.TextOf(item.Line, field) + suffix,
+            FontSize = _fontSize
+        };
+        frame.Child = text;
+        frame.PointerPressed += (_, args) =>
+        {
+            args.Handled = true;
+            CellPressed?.Invoke(item, field, args.Pointer.Type == PointerType.Touch);
+        };
+        frame.KeyDown += (_, args) =>
+        {
+            if (args.Key is Key.Enter or Key.Return or Key.F2)
+            {
+                args.Handled = true;
+                CellPressed?.Invoke(item, field, false);
+            }
+        };
+        cell.Children.Add(frame);
     }
 
     /// <summary>Lines not saved yet carry a label, so the difference does not depend on colour.</summary>

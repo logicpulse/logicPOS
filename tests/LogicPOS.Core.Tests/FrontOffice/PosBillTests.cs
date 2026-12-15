@@ -42,6 +42,36 @@ public sealed class PosBillTests
     }
 
     [Fact]
+    public void A_saved_line_is_found_again_after_the_order_is_read_again()
+    {
+        var target = new PosBillLine(Stored(quantity: 2m, price: 1.00m, discount: 0m), IsSaved: true);
+        var reread = new List<PosTicketLine>
+        {
+            Stored(quantity: 2m, price: 1.00m, discount: 10m),
+            Stored(quantity: 5m, price: 1.00m, discount: 0m),
+            Stored(quantity: 2m, price: 1.00m, discount: 0m)
+        };
+
+        Assert.Equal(2, new PosBill(reread, new PosTicket()).IndexOf(target));
+        Assert.Equal(1, new PosBill(reread.Take(2).ToList(), new PosTicket()).IndexOf(target));
+        Assert.Equal(-1, new PosBill(reread.Take(1).ToList(), new PosTicket()).IndexOf(target));
+    }
+
+    [Fact]
+    public void A_new_line_is_found_after_the_saved_lines_and_only_by_itself()
+    {
+        var ticket = new PosTicket();
+        ticket.Add(Article(CoffeeId, "CAFE", 1.00m));
+        var bill = new PosBill([Stored(quantity: 1m, price: 1.00m, discount: 0m)], ticket);
+
+        Assert.Equal(1, bill.IndexOf(bill.Lines[1]));
+        Assert.Equal(-1, bill.IndexOf(new PosBillLine(new PosTicketLine(Article(CoffeeId, "CAFE", 1.00m)), IsSaved: false)));
+    }
+
+    private static PosTicketLine Stored(decimal quantity, decimal price, decimal discount)
+        => PosTicketLine.FromStored(new PosStoredLine(CoffeeId, quantity, price, discount: discount), article: null);
+
+    [Fact]
     public void Bill_lists_saved_lines_first_and_marks_each_line()
     {
         var saved = new List<PosTicketLine> { Saved("CAFE"), Saved("BOLO") };
