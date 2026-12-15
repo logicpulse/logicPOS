@@ -596,9 +596,52 @@ public sealed class PosOrderService : IPosOrderService
             database.Tickets.Add(moved);
         }
 
+        await ReleaseSourceWhenBillIsEmptyAsync(database, order, cancellationToken);
         await database.SaveChangesAsync(cancellationToken);
         return PosDocumentResult.Ok(string.Empty);
     }
+
+    /// <summary>
+    /// The source account is the open order. With no lines left it is no longer a bill,
+    /// and the table is free when no other open order remains.
+    /// </summary>
+    private static async Task ReleaseSourceWhenBillIsEmptyAsync(
+        LogicPOSDbContext database,
+        Order order,
+        CancellationToken cancellationToken)
+    {
+        if (HasBillableItems(order))
+        {
+            return;
+        }
+
+        order.OrderStatus = OrderStatus.Closed;
+
+        var otherOpenOrder = await database.Orders.AnyAsync(
+            item => item.Id != order.Id
+                && item.TableId == order.TableId
+                && item.OrderStatus == OrderStatus.Open
+                && item.IsDeleted == false,
+            cancellationToken);
+        if (otherOpenOrder)
+        {
+            return;
+        }
+
+        var table = order.Table
+            ?? await database.Tables.FirstOrDefaultAsync(item => item.Id == order.TableId, cancellationToken);
+        if (table is null || table.Status == TableStatus.Free)
+        {
+            return;
+        }
+
+        table.Close();
+    }
+
+    private static bool HasBillableItems(Order order) =>
+        order.Tickets?.Any(ticket =>
+            ticket.IsDeleted == false
+            && ticket.Details?.Any(detail => detail.IsDeleted == false && detail.Quantity > 0) == true) == true;
 
     public async Task<PosDocumentResult> SplitAsync(Guid orderId, int splitters, IReadOnlyList<PosStoredLine> lines, CancellationToken cancellationToken = default)
     {
@@ -683,8 +726,13 @@ public sealed class PosOrderService : IPosOrderService
         await database.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<PosDocumentResult> DeleteOpenOrderAsync(Guid orderId, CancellationToken cancellationToken = default)
+    public async Task<PosDocumentResult> DeleteOpenOrderAsync(Guid orderId, string? reason = null, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return PosDocumentResult.Fail("Indique o motivo da eliminação.");
+        }
+
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
         var order = await database.Orders
@@ -704,6 +752,7 @@ public sealed class PosOrderService : IPosOrderService
         order.IsDeleted = true;
         order.DeletedAt = DateTime.Now;
         order.OrderStatus = OrderStatus.Closed;
+        order.Notes = reason.Trim();
 
         if (tableId is Guid tid)
         {
