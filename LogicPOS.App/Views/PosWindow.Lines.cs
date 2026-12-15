@@ -1,5 +1,6 @@
 ﻿using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core.FrontOffice;
@@ -42,7 +43,10 @@ public partial class PosWindow
         if (_linesView is null)
         {
             _linesView = new PosLinesView();
-            _linesView.LineSelected += SelectBillLine;
+            _linesView.LineSelected += line => RunAfterCell(() => SelectBillLine(IndexOfBillLine(line)));
+            _linesView.CellPressed += (line, field, touch) => RunAfterCell(() => BeginCellEdit(line, field, touch));
+            AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
+            AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
             WatchDialogsForLinesEntry();
         }
 
@@ -85,7 +89,7 @@ public partial class PosWindow
         for (var index = 0; index < buttons.Length; index++)
         {
             var item = buttons[index];
-            var button = CreatePadButton(item.Text, item.Icon, item.Style, item.Click, iconOnly: false, compact: false);
+            var button = CreatePadButton(item.Text, item.Icon, item.Style, () => RunAfterCell(item.Click), iconOnly: false, compact: false);
             Place(
                 button,
                 left + (index % LinesPadColumns * width),
@@ -98,6 +102,8 @@ public partial class PosWindow
 
     private void RefreshLines()
     {
+        KeepCellLineSelected();
+
         // Loading the order turns the list mode on with nothing selected: unsaved lines stay in charge
         if (_orderListMode && _orderSelectedIndex < 0 && _ticket.HasLines)
         {
@@ -106,8 +112,8 @@ public partial class PosWindow
 
         var bill = new PosBill(_orderLines, _ticket);
         var selected = LinesSelectedIndex;
-        _linesView?.Show(bill, selected, CurrentTableCaption(), _saleCustomer?.Name);
         ApplyFrontOfficeRules();
+        _linesView?.Show(bill, selected, CurrentTableCaption(), _saleCustomer?.Name, CanEditCell, _cellEdit);
         var shown = selected >= 0 && selected < bill.Lines.Count ? bill.Lines[selected].Line : null;
         CustomerDisplay.Show(shown, bill.Total, shown is null);
         FocusLinesEntry();
@@ -115,6 +121,11 @@ public partial class PosWindow
 
     private void SelectBillLine(int index)
     {
+        if (index < 0)
+        {
+            return;
+        }
+
         _orderListMode = index < _orderLines.Count;
         if (_orderListMode)
         {
@@ -143,9 +154,10 @@ public partial class PosWindow
             {
                 // A window opened on top, such as the payment, keeps the cursor
                 var covered = TopLevel.GetTopLevel(this) is Window { OwnedWindows.Count: > 0 };
-                if (UsesLinesScreen && covered == false && CanCaptureScanner())
+                // Taking the focus from a button while it is pressed would lose the click
+                if (UsesLinesScreen && covered == false && _buttonHeld == false && CanCaptureScanner())
                 {
-                    _linesView?.Entry.Focus();
+                    (_cellEdit?.Box ?? _linesView?.Entry)?.Focus();
                 }
             },
             DispatcherPriority.Input);
@@ -211,6 +223,11 @@ public partial class PosWindow
         {
             _scanner.Reset();
             _readerBurst.Reset();
+        }
+        else if (e.Key is Key.Up or Key.Down)
+        {
+            e.Handled = true;
+            MoveLinesSelection(e.Key == Key.Up ? -1 : 1);
         }
     }
 
@@ -316,6 +333,9 @@ public partial class PosWindow
                 RenderArticleChoices();
                 (ListHost.Children[_articleChoiceIndex] as Control)?.BringIntoView();
                 break;
+            case Key.Enter or Key.Return when _readerBurst.IsReader && _scanner.TryHandleKey(e.Key, e.KeyModifiers, out _):
+                // A reading made with the list open is not a choice: AcceptsReading closed the list
+                break;
             case Key.Enter or Key.Return:
                 ChooseArticle(choices[_articleChoiceIndex]);
                 break;
@@ -323,7 +343,13 @@ public partial class PosWindow
                 ListOverlay.IsVisible = false;
                 break;
             default:
-                return false;
+                if (_scanner.TryHandleKey(e.Key, e.KeyModifiers, out var handled) == false || handled == false)
+                {
+                    return false;
+                }
+
+                _readerBurst.Press(TimeSpan.FromMilliseconds(Environment.TickCount64));
+                break;
         }
 
         e.Handled = true;

@@ -24,6 +24,41 @@ public sealed class PosBill
 
     public decimal Quantity => _savedLines.Sum(line => line.Quantity) + _ticket.Lines.Sum(line => line.Quantity);
 
+    /// <summary>
+    /// Where the line is now, or -1. Saved lines are read again after each change of the order, so without the
+    /// same object the line is the one with the same values, or at least the same article, price and discount.
+    /// </summary>
+    public int IndexOf(PosBillLine target)
+    {
+        var lines = Lines;
+        var index = Find(line => ReferenceEquals(line, target.Line));
+        if (index < 0 && target.IsSaved)
+        {
+            index = Find(line => IsSame(line) && line.Quantity == target.Line.Quantity);
+            index = index < 0 ? Find(IsSame) : index;
+        }
+
+        return index;
+
+        int Find(Func<PosTicketLine, bool> matches)
+        {
+            for (var position = 0; position < lines.Count; position++)
+            {
+                if (lines[position].IsSaved == target.IsSaved && matches(lines[position].Line))
+                {
+                    return position;
+                }
+            }
+
+            return -1;
+        }
+
+        bool IsSame(PosTicketLine line)
+            => line.ArticleId == target.Line.ArticleId
+                && decimal.Round(line.NetUnitPrice, 4) == decimal.Round(target.Line.NetUnitPrice, 4)
+                && line.Discount == target.Line.Discount;
+    }
+
     /// <summary>Adds to the unsaved line with the same article and price, or creates one. Saved lines never change.</summary>
     public void Add(PosArticle article, decimal? displayUnitPrice = null) => _ticket.Add(article, displayUnitPrice);
 }

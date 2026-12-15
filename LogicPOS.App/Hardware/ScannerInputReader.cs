@@ -55,6 +55,9 @@ public sealed class ScannerInputReader
 
     public event EventHandler<ScannerCapturedEventArgs>? Captured;
 
+    /// <summary>The keys ended without matching a reader code.</summary>
+    public event EventHandler? Discarded;
+
     public static ScannerInputReader FromConfiguration(IConfiguration? configuration)
     {
         var section = configuration?.GetSection("LogicPOS:Scanner");
@@ -140,6 +143,7 @@ public sealed class ScannerInputReader
 
         if (device == ScannerDevice.None)
         {
+            Discarded?.Invoke(this, EventArgs.Empty);
             return;
         }
 

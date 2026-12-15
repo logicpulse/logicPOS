@@ -47,6 +47,34 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <Style Selector="Border.pos_lines_cell">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Margin" Value="6,3,0,3" />
+        </Style>
+        <Style Selector="Border.pos_lines_cell.available">
+            <Setter Property="Background" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="#8A8A8A" />
+            <Setter Property="Cursor" Value="Ibeam" />
+        </Style>
+        <Style Selector="Border.pos_lines_cell:focus">
+            <Setter Property="BorderBrush" Value="#3D3D3D" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
+        <Style Selector="TextBox.pos_lines_cell_box">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="Margin" Value="2,2,0,2" />
+            <Setter Property="Padding" Value="1,0" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBox.pos_lines_cell_box.invalid /template/ Border#PART_BorderElement">
+            <Setter Property="BorderBrush" Value="#C42B1C" />
+            <Setter Property="BorderThickness" Value="2" />
+        </Style>
         <Style Selector="TextBlock.pos_lines_empty">
             <Setter Property="Foreground" Value="#4A4A4A" />
             <Setter Property="FontSize" Value="18" />
