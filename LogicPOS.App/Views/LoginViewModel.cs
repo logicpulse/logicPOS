@@ -36,6 +36,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
     private bool _alertShowsCancel;
     private string _alertConfirmText = "Ok";
     private Action? _alertConfirm;
+    private Action? _alertNext;
     private int _page;
     private int _pageSize = 7;
     private Guid? _terminalId;
@@ -448,18 +449,50 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         });
     }
 
+    /// <summary>
+    /// Asks to install a newer release. An alert already on screen stays; the question follows it.
+    /// </summary>
+    public void AskUpdate(string question, Action onConfirm)
+    {
+        if (AlertVisible)
+        {
+            _alertNext = () => AskUpdate(question, onConfirm);
+            return;
+        }
+
+        ShowAlert("Atualizar", question, AlertKind.Question, 520, true, onConfirm);
+        AlertIgnoresEnter = true;
+    }
+
+    /// <summary>
+    /// The update question can appear while a PIN is being typed: the Enter that ends the PIN must not accept it.
+    /// </summary>
+    public bool AlertIgnoresEnter { get; private set; }
+
+    public void ShowUpdateError(string message)
+        => ShowAlert("Erro", message, AlertKind.Error, 520, false, null);
+
     public void ConfirmAlert()
     {
         AlertVisible = false;
         var confirm = _alertConfirm;
         _alertConfirm = null;
         confirm?.Invoke();
+        ShowNextAlert();
     }
 
     public void DismissAlert()
     {
         AlertVisible = false;
         _alertConfirm = null;
+        ShowNextAlert();
+    }
+
+    private void ShowNextAlert()
+    {
+        var next = _alertNext;
+        _alertNext = null;
+        next?.Invoke();
     }
 
     private void ShowAlert(
@@ -479,6 +512,7 @@ public sealed class LoginViewModel : INotifyPropertyChanged
         AlertShowsCancel = yesNo;
         AlertConfirmText = yesNo ? "Sim" : "Ok";
         _alertConfirm = onConfirm;
+        AlertIgnoresEnter = false;
         AlertVisible = true;
     }
 

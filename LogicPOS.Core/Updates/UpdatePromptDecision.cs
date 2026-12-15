@@ -13,7 +13,7 @@ public readonly record struct UpdatePromptDecision(bool Ask, string Version)
             return new UpdatePromptDecision(false, string.Empty);
         }
 
-        return new UpdatePromptDecision(true, published.Trim());
+        return new UpdatePromptDecision(true, ApplicationVersionComparer.Display(published));
     }
 
     public string Question

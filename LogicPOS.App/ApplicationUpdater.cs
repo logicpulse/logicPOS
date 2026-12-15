@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using LogicPOS.Core;
 using LogicPOS.Core.Updates;
 
 namespace LogicPOS.App;
@@ -144,6 +145,37 @@ internal static class ApplicationUpdater
             }
 
             TryDeleteDirectory(dir);
+        }
+    }
+
+    /// <summary>
+    /// Closes the application so the scheduled apply script can replace the files.
+    /// </summary>
+    internal static void ExitToApply()
+    {
+        // Leave the UI thread before Exit. Shutdown() calls Dispatcher.InvokeShutdown on
+        // this thread; doing that inside the download try/catch brought the confirmation
+        // dialog back whenever shutdown threw, and the apply script never saw the process end.
+        var exit = new Thread(() =>
+        {
+            Thread.Sleep(800);
+            Environment.Exit(0);
+        })
+        {
+            IsBackground = false,
+            Name = "logicpos-update-exit"
+        };
+        exit.Start();
+        try
+        {
+            if (global::Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.Shutdown();
+            }
+        }
+        catch (Exception exception)
+        {
+            AppLogging.Warning(exception, "Updater shutdown failed after the apply script was scheduled");
         }
     }
 
