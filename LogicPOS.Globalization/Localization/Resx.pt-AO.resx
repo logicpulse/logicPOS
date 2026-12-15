@@ -2936,7 +2936,7 @@ Por motivos de segurança, para prosseguir tem que alterar a palavra-passe!</val
     <value>País</value>
   </data>
   <data name="prefparam_company_country_code2" xml:space="preserve">
-    <value>Código2 do País</value>
+    <value>Código do País (2 letras)</value>
   </data>
   <data name="prefparam_company_email" xml:space="preserve">
     <value>E-Mail</value>

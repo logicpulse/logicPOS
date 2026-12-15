@@ -37,7 +37,7 @@ public sealed class LocalFiscalYearWizard : IFiscalYearWizard
         return new FiscalYearDraft
         {
             Year = year,
-            Designation = $"Ano {year} {count + 1}",
+            Designation = count == 0 ? $"Ano {year}" : $"Ano {year} ({count + 1})",
             Acronym = $"{year}A{count + 1}",
             Portugal = system.IsPortugal(),
             ActiveYearId = active?.Id,

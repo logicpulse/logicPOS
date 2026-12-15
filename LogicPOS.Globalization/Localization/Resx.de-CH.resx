@@ -5132,7 +5132,7 @@ Um fortzufahren, müssen Sie das alte Passwort ändern!</value>
     <value>Land</value>
   </data>
   <data name="prefparam_company_country_code2" xml:space="preserve">
-    <value>Ländercode2</value>
+    <value>Ländercode (2 Buchstaben)</value>
   </data>
   <data name="prefparam_company_country_code21" xml:space="preserve">
     <value>Ländercode2.</value>
