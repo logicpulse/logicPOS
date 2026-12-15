@@ -2972,6 +2972,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 }
             }
 
+            HandleKeypadKey(e);
             return;
         }
 
@@ -6250,7 +6251,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        var caption = button.Tag as string ?? button.Content as string ?? string.Empty;
+        AppendPriceKey(button.Tag as string ?? button.Content as string ?? string.Empty);
+    }
+
+    private void AppendPriceKey(string caption)
+    {
         if (_priceTyping == false)
         {
             PriceEntry.Text = caption == "," ? "0," : caption;
