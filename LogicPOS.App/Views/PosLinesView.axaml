@@ -47,6 +47,18 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
+        <Style Selector="Button.pos_lines_customer">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="#B0B0B0" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Margin" Value="0,4" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
         <Style Selector="Border.pos_lines_cell">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
@@ -102,7 +114,9 @@
             </Border>
             <Border Classes="pos_ticket_total" DockPanel.Dock="Bottom">
                 <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0">
-                    <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="CustomerButton" Classes="pos_lines_customer">
+                        <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
+                    </Button>
                     <TextBlock x:Name="CountText" Grid.Column="1" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
                     <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
                 </Grid>

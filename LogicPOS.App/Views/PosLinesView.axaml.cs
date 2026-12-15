@@ -30,7 +30,11 @@ public partial class PosLinesView : UserControl
         TotalLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_TOTAL_PRICE_TO_PAY, "Total a pagar");
         EmptyText.Text = PreferenceLabels.Text(ResourceNames.POS_LINES_EMPTY, "A conta não tem linhas. Leia ou escreva um código.");
         TouchFields.Attach(this);
+        CustomerButton.Click += (_, _) => CustomerPressed?.Invoke();
     }
+
+    /// <summary>Raised when the operator presses the customer in the footer.</summary>
+    public event Action? CustomerPressed;
 
     /// <summary>Raised when the operator touches a line.</summary>
     public event Action<PosBillLine>? LineSelected;
@@ -39,6 +43,8 @@ public partial class PosLinesView : UserControl
     public event Action<PosBillLine, PosLineField, bool>? CellPressed;
 
     public TextBox Entry => EntryBox;
+
+    public void SetCanChooseCustomer(bool allowed) => CustomerButton.IsEnabled = allowed;
 
     public void SetFontSize(int fontSize)
     {

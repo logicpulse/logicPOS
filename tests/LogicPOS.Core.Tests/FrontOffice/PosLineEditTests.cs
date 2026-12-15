@@ -42,4 +42,14 @@ public sealed class PosLineEditTests
         Assert.True(PosLineEdit.TryRead(PosLineField.Quantity, "0", isSaved: true, out _));
         Assert.False(PosLineEdit.TryRead(PosLineField.Quantity, "0", isSaved: false, out _));
     }
+
+    [Theory]
+    [InlineData(PosLineField.Quantity, 0, true, true)]
+    [InlineData(PosLineField.Quantity, 0.5, true, false)]
+    [InlineData(PosLineField.Quantity, 0, false, false)]
+    [InlineData(PosLineField.Discount, 0, true, false)]
+    public void Only_quantity_zero_on_a_saved_line_deletes_it(PosLineField field, double value, bool isSaved, bool deletes)
+    {
+        Assert.Equal(deletes, PosLineEdit.DeletesLine(field, (decimal)value, isSaved));
+    }
 }
