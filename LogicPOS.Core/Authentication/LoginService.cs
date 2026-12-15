@@ -1,4 +1,5 @@
 using LogicPOS.Domain.Entities;
+using LogicPOS.Domain.Enums;
 using LogicPOS.Domain.Services;
 using LogicPOS.Persistence.Database;
 using LogicPOS.Persistence.Interceptors;
@@ -56,6 +57,19 @@ public sealed class LoginService : ILoginService
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
 
         return await FindTerminalIdAsync(database, cancellationToken);
+    }
+
+    public async Task<FrontOfficeScreen> GetFrontOfficeScreenAsync(CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var terminalId = await FindTerminalIdAsync(database, cancellationToken);
+
+        return await database.Terminals
+            .AsNoTracking()
+            .Where(terminal => terminal.Id == terminalId)
+            .Select(terminal => terminal.FrontOfficeScreen)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     public async Task<TerminalLookup> LookupTerminalAsync(CancellationToken cancellationToken = default)

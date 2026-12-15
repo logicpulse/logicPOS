@@ -1,0 +1,90 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="LogicPOS.App.Views.PosLinesView">
+    <UserControl.Styles>
+        <Style Selector="Border.pos_lines_total">
+            <Setter Property="Background" Value="#3D3D3D" />
+            <Setter Property="Padding" Value="16,8" />
+        </Style>
+        <Style Selector="Border.pos_lines_total TextBlock">
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.pos_lines_total_value">
+            <Setter Property="FontSize" Value="40" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+        <Style Selector="Border.pos_lines_entry">
+            <Setter Property="Background" Value="#E4E4E4" />
+            <Setter Property="Padding" Value="8" />
+        </Style>
+        <Style Selector="TextBox.pos_lines_entry_box">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="MinHeight" Value="44" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.pos_ticket_row">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="BorderBrush" Value="#E4E4E4" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+        </Style>
+        <Style Selector="Border.pos_ticket_row.saved">
+            <Setter Property="Background" Value="#EBFFEB" />
+        </Style>
+        <Style Selector="Border.pos_ticket_row.selected">
+            <Setter Property="Background" Value="#D7D7D7" />
+        </Style>
+        <Style Selector="Border.pos_lines_new">
+            <Setter Property="BorderBrush" Value="#3D3D3D" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="4" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.pos_lines_new TextBlock">
+            <Setter Property="Foreground" Value="#000000" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="TextBlock.pos_lines_empty">
+            <Setter Property="Foreground" Value="#4A4A4A" />
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </UserControl.Styles>
+    <Border Classes="pos_ticket_list">
+        <DockPanel>
+            <Border Classes="pos_lines_total" DockPanel.Dock="Top">
+                <Grid ColumnDefinitions="*,Auto,Auto">
+                    <TextBlock x:Name="TableText" FontSize="20" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="TotalLabel" Grid.Column="1" FontSize="18" Margin="0,0,16,0" />
+                    <TextBlock x:Name="TotalText" Grid.Column="2" Classes="pos_lines_total_value" />
+                </Grid>
+            </Border>
+            <Border Classes="pos_lines_entry" DockPanel.Dock="Top">
+                <Panel>
+                    <TextBox x:Name="EntryBox" Classes="pos_lines_entry_box" />
+                </Panel>
+            </Border>
+            <Border Classes="pos_ticket_header_row" DockPanel.Dock="Top">
+                <Grid x:Name="HeaderGrid" />
+            </Border>
+            <Border Classes="pos_ticket_total" DockPanel.Dock="Bottom">
+                <Grid ColumnDefinitions="*,Auto,Auto" Margin="16,0">
+                    <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="CountText" Grid.Column="1" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
+                    <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label" Margin="24,0,0,0" />
+                </Grid>
+            </Border>
+            <Panel>
+                <ScrollViewer Classes="pos_ticket_lines">
+                    <StackPanel x:Name="Rows" />
+                </ScrollViewer>
+                <TextBlock x:Name="EmptyText" Classes="pos_lines_empty" />
+            </Panel>
+        </DockPanel>
+    </Border>
+</UserControl>

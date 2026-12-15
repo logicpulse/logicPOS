@@ -267,6 +267,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _terminalName = await Task.Run(async () =>
                     await services.GetRequiredService<ILoginService>().GetFirstTerminalNameAsync() ?? string.Empty)
                 .ConfigureAwait(true);
+            // Read once: a change on the terminal only applies the next time the front office opens
+            _screen = await Task.Run(() => services.GetRequiredService<ILoginService>().GetFrontOfficeScreenAsync())
+                .ConfigureAwait(true);
 
             await YieldUiAsync();
 
@@ -663,7 +666,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             status.Child = statusGrid;
             Place(status, layout.StatusBar1X, layout.StatusBar1Y, layout.StatusBar1Width, layout.StatusBar1Height);
 
-            if (layout.StatusBar2Width > 0)
+            if (layout.StatusBar2Width > 0 && UsesLinesScreen == false)
             {
                 var order = new Border { Classes = { "pos_status_bar_2" } };
                 var orderGrid = new Grid { Classes = { "pos_status_bar_content" } };
@@ -683,6 +686,13 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 order.Child = orderGrid;
                 Place(order, layout.StatusBar2X, layout.StatusBar2Y, layout.StatusBar2Width, layout.StatusBar2Height);
             }
+        }
+
+        if (UsesLinesScreen)
+        {
+            PlaceLinesScreen(layout);
+            PlaceToolbar(layout);
+            return;
         }
 
         PlaceTicketList(layout);
@@ -923,6 +933,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void RefreshMenusCore()
     {
+        if (UsesLinesScreen)
+        {
+            return;
+        }
+
         ClearMenuControls();
         var version = ++_menuVersion;
         var layout = _layout;
@@ -935,6 +950,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private async Task RefreshMenusChunkedAsync()
     {
+        if (UsesLinesScreen)
+        {
+            return;
+        }
+
         ClearMenuControls();
         var version = ++_menuVersion;
         var layout = _layout;
@@ -2061,23 +2081,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
     {
         var layout = _layout;
         var iconOnly = forceCaption == false && (layout.IsPortrait || half is not null);
-        var button = new Button
-        {
-            Classes = { "pos_pad_button", styleClass },
-            Content = CreateIconContent(
-                $"avares://LogicPOS.App/Assets/Images/Pos/{iconFile}",
-                text,
-                layout.TicketIconSize,
-                iconOnly)
-        };
-        ToolTip.SetTip(button, ListingLabelTips.Tooltip(text));
-        if (iconOnly || half is not null)
-        {
-            button.Classes.Add("pos_pad_button_compact");
-        }
-
-        button.Click += (_, _) => click();
-        _padButtons[text] = button;
+        var button = CreatePadButton(text, iconFile, styleClass, click, iconOnly, compact: iconOnly || half is not null);
         var width = layout.TicketButtonWidth * columnSpan;
         var x = layout.TicketPadX + PosLayout.Margin + (column * layout.TicketButtonWidth);
         if (half is int index)
@@ -2093,6 +2097,28 @@ public partial class PosWindow : UserControl, IOfficeSurface
             width,
             layout.TicketButtonHeight,
             inset: 2);
+    }
+
+    private Button CreatePadButton(string text, string iconFile, string styleClass, Action click, bool iconOnly, bool compact)
+    {
+        var button = new Button
+        {
+            Classes = { "pos_pad_button", styleClass },
+            Content = CreateIconContent(
+                $"avares://LogicPOS.App/Assets/Images/Pos/{iconFile}",
+                text,
+                _layout.TicketIconSize,
+                iconOnly)
+        };
+        ToolTip.SetTip(button, ListingLabelTips.Tooltip(text));
+        if (compact)
+        {
+            button.Classes.Add("pos_pad_button_compact");
+        }
+
+        button.Click += (_, _) => click();
+        _padButtons[text] = button;
+        return button;
     }
 
     private Control CreateIconContent(string iconUri, string text, int iconSize, bool iconOnly = false)
@@ -2271,19 +2297,21 @@ public partial class PosWindow : UserControl, IOfficeSurface
             }
         }
 
+        var canBrowse = UsesLinesScreen ? hasLines || hasOrder : editingTicket ? hasLines : hasOrder;
+        var canFinish = hasLines && (editingTicket || UsesLinesScreen);
         var lineEditable = editingTicket ? hasLines : SelectedOrderLine is not null && _orderEditBusy == false;
-        SetNamedButton(_padButtons, "Anterior", selling && (editingTicket ? hasLines : hasOrder));
-        SetNamedButton(_padButtons, "Próximo", selling && (editingTicket ? hasLines : hasOrder));
+        SetNamedButton(_padButtons, "Anterior", selling && canBrowse);
+        SetNamedButton(_padButtons, "Próximo", selling && canBrowse);
         SetNamedButton(_padButtons, "Aumentar", selling && lineEditable);
         SetNamedButton(_padButtons, "Diminuir", selling && lineEditable);
         SetNamedButton(_padButtons, "Quantidade", selling && lineEditable);
         SetNamedButton(_padButtons, "Preço", selling && lineEditable && _access.AllowsChangePrice);
         SetNamedButton(_padButtons, "Peso", selling && lineEditable);
         SetNamedButton(_padButtons, "Desconto", selling && lineEditable);
-        SetNamedButton(_padButtons, "Finalizar pedido", selling && hasLines && editingTicket);
+        SetNamedButton(_padButtons, "Finalizar pedido", selling && canFinish);
         SetNamedButton(_padButtons, "Eliminar", selling && lineEditable && _access.AllowsDeleteTicket);
         SetNamedButton(_padButtons, "Pagamentos", selling && (hasLines || hasOrder) && _access.AllowsPayments);
-        SetNamedButton(_padButtons, "Dividir", selling && hasOrder && editingTicket == false && _openOrderId is not null && _access.AllowsPayments);
+        SetNamedButton(_padButtons, "Dividir", selling && hasOrder && ShowsSavedOrderOnly && _openOrderId is not null && _access.AllowsPayments);
         SetNamedButton(_padButtons, TablesPadLabel, selling);
         SetNamedButton(_padButtons, "Alternar lista", selling);
         SetNamedButton(_padButtons, "Cartão", selling);
@@ -2677,6 +2705,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
                 IsVisible = true;
                 await ReloadCatalogAsync();
+                FocusLinesEntry();
             };
             _backOffice.LoggedOut += (_, _) => Logout();
         }
@@ -2958,6 +2987,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
+        if (IsLinesEntryFocused)
+        {
+            OnLinesEntryKeyDown(e);
+            return;
+        }
+
         if (_scanner.TryHandleKey(e.Key, e.KeyModifiers, out var handled) && handled)
         {
             e.Handled = true;
@@ -2997,8 +3032,13 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return false;
         }
 
+        if (UsesLinesScreen && IsLinesDialogOpen())
+        {
+            return false;
+        }
+
         // Do not steal keys while the operator types in a focused text box.
-        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox)
+        if (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is TextBox && IsLinesEntryFocused == false)
         {
             return false;
         }
@@ -3008,6 +3048,17 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private async void OnScannerCaptured(object? sender, ScannerCapturedEventArgs e)
     {
+        if (IsLinesEntryFocused)
+        {
+            // Someone typing paused: the text stays in the entry line until Enter
+            if (ReferenceEquals(sender, _scanner) && _readerBurst.IsReader == false)
+            {
+                return;
+            }
+
+            ClearLinesEntry();
+        }
+
         switch (e.Device)
         {
             case ScannerDevice.BarCodeReader:
@@ -3059,7 +3110,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        _orderListMode = false;
+        // On the lines screen a cancelled price must leave the selected line as it was
+        _orderListMode = _orderListMode && UsesLinesScreen && article.RequiresPriceEntry;
         if (article.RequiresPriceEntry)
         {
             _pendingPriceArticle = article;
@@ -3073,6 +3125,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void SelectPreviousLine()
     {
+        if (UsesLinesScreen)
+        {
+            MoveLinesSelection(-1);
+            return;
+        }
+
         if (_orderListMode)
         {
             _orderSelectedIndex = Math.Max(0, _orderSelectedIndex - 1);
@@ -3087,6 +3145,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void SelectNextLine()
     {
+        if (UsesLinesScreen)
+        {
+            MoveLinesSelection(1);
+            return;
+        }
+
         if (_orderListMode)
         {
             _orderSelectedIndex = Math.Min(_orderLines.Count - 1, _orderSelectedIndex + 1);
@@ -3336,7 +3400,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void RequestSplit()
     {
-        if (_orderListMode == false || _openOrderId is null || _orderLines.Count == 0)
+        if (ShowsSavedOrderOnly == false || _openOrderId is null || _orderLines.Count == 0)
         {
             ShowQuestion(TicketPrompt.Notice, "Dividir conta", UsesRetailOrderVocabulary() ? "Mostre a ordem antes de a dividir." : "Mostre a mesa antes de a dividir.", question: false, confirmText: "Ok", showCancel: false);
             return;
@@ -3675,7 +3739,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private static decimal MoneyRound(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 
-    private static string FormatQuantity(decimal quantity)
+    internal static string FormatQuantity(decimal quantity)
     {
         var thousandths = decimal.Round(quantity, 3, MidpointRounding.AwayFromZero);
         var cents = decimal.Round(quantity, 2, MidpointRounding.AwayFromZero);
@@ -5382,6 +5446,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         var paid = await ShowPaymentDialogAsync(payment);
         if (paid == false)
         {
+            FocusLinesEntry();
             return;
         }
 
@@ -6002,6 +6067,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 {
                     _pendingPriceArticle = null;
                     CloseTicketDialog();
+                    _orderListMode = false;
                     _ticket.Add(pendingPriceArticle, price);
                     RefreshTicket();
                     return;
@@ -6187,16 +6253,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private bool TryAddArticleByCode(string? code)
     {
-        var text = code?.Trim();
-        if (string.IsNullOrEmpty(text))
+        if (string.IsNullOrWhiteSpace(code))
         {
             return false;
         }
 
-        var article = _catalog.Articles.FirstOrDefault(item =>
-            string.Equals(item.Code, text, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(item.Barcode, text, StringComparison.OrdinalIgnoreCase));
-
+        var article = _catalog.FindByCode(code);
         if (article is null)
         {
             ShowQuestion(TicketPrompt.Notice, "Aviso", "Artigo não encontrado", question: false, confirmText: "Ok", showCancel: false);
@@ -6209,6 +6271,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void RefreshTicket()
     {
+        if (UsesLinesScreen)
+        {
+            RefreshLines();
+            return;
+        }
+
         if (_ticketRows is null || _ticketLines is null)
         {
             ApplyFrontOfficeRules();

@@ -1,3 +1,5 @@
+using LogicPOS.Domain.Enums;
+
 namespace LogicPOS.Core.Authentication;
 
 public interface ILoginService
@@ -7,6 +9,10 @@ public interface ILoginService
     Task<string?> GetFirstTerminalNameAsync(CancellationToken cancellationToken = default);
 
     Task<Guid?> GetFirstTerminalIdAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Sale screen chosen for this terminal. Tiles when the source does not say.</summary>
+    Task<FrontOfficeScreen> GetFrontOfficeScreenAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(FrontOfficeScreen.Tiles);
 
     Task<TerminalLookup> LookupTerminalAsync(CancellationToken cancellationToken = default);
 

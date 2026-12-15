@@ -69,6 +69,16 @@ public sealed class PosBillTests
     }
 
     [Fact]
+    public void Bill_quantity_counts_saved_and_new_lines()
+    {
+        var saved = new List<PosTicketLine> { Saved("CAFE", quantity: 2m) };
+        var ticket = new PosTicket();
+        ticket.Add(Article(Guid.NewGuid(), "AGUA", 1.50m));
+
+        Assert.Equal(3m, new PosBill(saved, ticket).Quantity);
+    }
+
+    [Fact]
     public void Same_article_at_the_same_price_adds_to_the_new_line()
     {
         var bill = new PosBill([], new PosTicket());
