@@ -9,7 +9,7 @@ namespace LogicPOS.App;
 /// Call after <see cref="TouchFields.Attach"/> so the button sits over the field
 /// beside the touch-keyboard row.
 /// </summary>
-internal static class PasswordReveal
+public static class PasswordReveal
 {
     private const string InvisibleIcon = "avares://LogicPOS.App/Assets/Images/Login/botao_password_invisivel.svg";
     private const string VisibleIcon = "avares://LogicPOS.App/Assets/Images/Login/botao_password_visivel.svg";
