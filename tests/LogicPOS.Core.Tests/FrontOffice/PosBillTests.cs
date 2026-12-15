@@ -27,6 +27,26 @@ public sealed class PosBillTests
         Assert.Equal(10m, line.Discount);
     }
 
+    [Theory]
+    [InlineData("12.35")] // catalog price, untouched
+    [InlineData("2.00")]
+    [InlineData("13.99")]
+    public void Saved_line_keeps_the_price_with_VAT_it_was_sold_at(string sold)
+    {
+        var article = new PosArticle(
+            CoffeeId, Guid.NewGuid(), "Café", "Café", "CAFE", null, false, 12.35m,
+            priceIncludesVat: true, vatPercentage: 23m, defaultQuantity: 1, discount: 0m, vatRateId: Guid.NewGuid());
+        var price = decimal.Parse(sold, System.Globalization.CultureInfo.InvariantCulture);
+        // The order keeps the net price with six decimals
+        var net = decimal.Round(price / 1.23m, 6);
+
+        var line = PosTicketLine.FromStored(new PosStoredLine(CoffeeId, quantity: 1m, netUnitPrice: net), article);
+
+        Assert.Equal(price, line.DisplayUnitPrice);
+        Assert.Equal(price, line.Total);
+        Assert.Equal(net, line.NetUnitPrice);
+    }
+
     [Fact]
     public void Saved_line_keeps_the_order_code_when_the_article_left_the_catalog()
     {

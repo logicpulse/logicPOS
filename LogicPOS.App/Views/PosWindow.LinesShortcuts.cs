@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Threading;
+using LogicPOS.App.Hardware;
 using LogicPOS.Core;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.FrontOffice;
@@ -21,6 +22,7 @@ public partial class PosWindow
     private Key _shortcutKey;
     private TimeSpan _shortcutAt;
     private bool _finishingLines;
+    private readonly KeypadTyping _keypadTyping = new();
 
     /// <summary>Read once, like the screen: a change in the settings applies the next time the front office opens.</summary>
     private async Task LoadShortcutsAsync(IServiceProvider services)
@@ -116,6 +118,74 @@ public partial class PosWindow
         _buttonHeld = false;
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         return true;
+    }
+
+    /// <summary>On the lines screen the numbers of the keyboard work the keypad dialogs that the shortcuts open.</summary>
+    private void HandleKeypadKey(KeyEventArgs e)
+    {
+        var pricing = PricePad.IsVisible;
+        if (UsesLinesScreen == false
+            || (pricing == false && (TicketKeypad.IsVisible && _quantityPad is { IsVisible: true }) == false))
+        {
+            return;
+        }
+
+        var now = TimeSpan.FromMilliseconds(Environment.TickCount64);
+        if (e.Key is Key.Enter or Key.Return)
+        {
+            e.Handled = _keypadTyping.EndsReading(now);
+            return;
+        }
+
+        if (e.Key == Key.Back)
+        {
+            e.Handled = true;
+            _keypadTyping.Reset();
+            if (pricing)
+            {
+                OnPriceClearClick(null, new RoutedEventArgs());
+            }
+            else
+            {
+                RemoveKeypadDigit();
+            }
+
+            return;
+        }
+
+        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) || KeypadTyping.CaptionOf(e.KeySymbol) is not { } caption)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var shown = (pricing ? PriceEntry.Text : _keypadValue?.Text) ?? string.Empty;
+        if (_keypadTyping.IsReading(now, shown))
+        {
+            ShowKeypadText(pricing, _keypadTyping.TextBeforeReading);
+        }
+        else if (pricing)
+        {
+            AppendPriceKey(caption);
+        }
+        else
+        {
+            AppendKey(caption);
+        }
+    }
+
+    private void ShowKeypadText(bool pricing, string text)
+    {
+        if (pricing)
+        {
+            PriceEntry.Text = text;
+            _priceTyping = false;
+        }
+        else if (_keypadValue is not null)
+        {
+            _keypadValue.Text = text;
+            _replaceKeypad = true;
+        }
     }
 
     /// <summary>Escape closes the orders list, as its Cancelar button does.</summary>

@@ -93,6 +93,14 @@ public sealed class PosTicketLine
             line.Discount = discount;
         }
 
+        // The order only keeps the net price. One that is not the catalog's was changed in the sale,
+        // and it is the price with VAT that the screen shows and the document bills.
+        if (line.PriceIncludesVat
+            && decimal.Round(ToNetUnitPrice(line.ShelfUnitPrice, line.VatPercentage, true), 4) != decimal.Round(stored.NetUnitPrice, 4))
+        {
+            line.ShelfUnitPrice = decimal.Round(stored.NetUnitPrice * (1 + line.VatPercentage / 100m), 4);
+        }
+
         return line;
     }
 
