@@ -2943,7 +2943,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        if (HandleArticleChoiceKey(e))
+        if (HandleArticleChoiceKey(e) || HandleCustomerChoiceKey(e))
         {
             return;
         }
@@ -3187,7 +3187,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         if (SelectedOrderLine is { } line)
         {
             var step = line.QuantityStep > 0m ? line.QuantityStep : 1m;
-            _ = ChangeOrderLineAsync(line, Math.Max(0m, line.Quantity - step), line.NetUnitPrice);
+            _ = ApplyLineEditAsync(line, PosLineField.Quantity, Math.Max(0m, line.Quantity - step));
             return;
         }
 
@@ -4952,6 +4952,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         }
 
         _saleCustomer = customer;
+        RefreshLinesCustomer();
         return (true, customer.Name);
     }
 
@@ -5478,6 +5479,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
                         catch (Exception exception)
                         {
                             ShowQuestion(TicketPrompt.Notice, "Ordens", $"O pagamento foi registado, mas não foi possível fechar a ordem: {exception.Message}", question: false, confirmText: "Ok", showCancel: false);
+                        }
+
+                        if (UsesLinesScreen)
+                        {
+                            _saleCustomer = null;
                         }
 
                         await ReloadCurrentTableAsync();

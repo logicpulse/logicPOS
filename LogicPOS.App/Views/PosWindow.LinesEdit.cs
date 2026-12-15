@@ -2,6 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core.FrontOffice;
@@ -314,11 +315,39 @@ public partial class PosWindow
         }
     }
 
+    /// <summary>The delete action with the cursor in the reason, so it can be written right away.</summary>
+    private void RequestDeleteFromLines()
+    {
+        RequestDeleteTicket();
+
+        // After the focus that the dialog gives to its default button
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (_prompt == TicketPrompt.DeleteOrderLine)
+                {
+                    TicketBarcode.Focus();
+                }
+            },
+            DispatcherPriority.Input);
+    }
+
     /// <summary>Used by the ticket dialogs and by the cells. Without a saved line it changes the selected new one.</summary>
     private async Task<bool> ApplyLineEditAsync(PosTicketLine? saved, PosLineField field, decimal value)
     {
         if (saved is not null)
         {
+            if (UsesLinesScreen && PosLineEdit.DeletesLine(field, value, isSaved: true))
+            {
+                // Same permission and reason as the delete button; the line stays until the operator confirms
+                if (ReferenceEquals(SelectedOrderLine, saved))
+                {
+                    RequestDeleteFromLines();
+                }
+
+                return false;
+            }
+
             return field switch
             {
                 PosLineField.Quantity => await ChangeOrderLineAsync(saved, value, saved.NetUnitPrice),

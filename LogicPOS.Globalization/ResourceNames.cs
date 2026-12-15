@@ -872,6 +872,9 @@
         public const string POS_PINPAD_MESSAGE_TYPE_NEW_PASSWORD_CONFIRM = "pos_pinpad_message_type_new_password_confirm";
         public const string POS_PINPAD_MESSAGE_TYPE_OLD_PASSWORD = "pos_pinpad_message_type_old_password";
         public const string POS_PINPAD_MESSAGE_TYPE_PASSWORD = "pos_pinpad_message_type_password";
+        public const string POS_LINES_CUSTOMER_ERROR = "pos_lines_customer_error";
+        public const string POS_LINES_CUSTOMER_HINT = "pos_lines_customer_hint";
+        public const string POS_LINES_CUSTOMER_NONE = "pos_lines_customer_none";
         public const string POS_LINES_EMPTY = "pos_lines_empty";
         public const string POS_LINES_ENTRY_HINT = "pos_lines_entry_hint";
         public const string POS_LINES_LABEL_COUNT = "pos_lines_label_count";

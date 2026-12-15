@@ -45,6 +45,7 @@ public partial class PosWindow
             _linesView = new PosLinesView();
             _linesView.LineSelected += line => RunAfterCell(() => SelectBillLine(IndexOfBillLine(line)));
             _linesView.CellPressed += (line, field, touch) => RunAfterCell(() => BeginCellEdit(line, field, touch));
+            _linesView.CustomerPressed += () => RunAfterCell(ShowCustomerChoices);
             AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
             AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
             WatchDialogsForLinesEntry();
@@ -69,7 +70,7 @@ public partial class PosWindow
             ("Preço", "icon_pos_ticketpad_change_price.png", "pos_pad_button_grey", RequestPrice),
             ("Desconto", "icon_pos_ticketpad_decrease.png", "pos_pad_button_grey", RequestDiscount),
             ("Peso", "icon_pos_ticketpad_weight.png", "pos_pad_button_grey", RequestWeight),
-            ("Eliminar", "icon_pos_ticketpad_delete.png", "pos_pad_button_grey", RequestDeleteTicket),
+            ("Eliminar", "icon_pos_ticketpad_delete.png", "pos_pad_button_grey", RequestDeleteFromLines),
             ("Código de barras/Artigo", "icon_pos_ticketpad_barcode.png", "pos_pad_button_grey", RequestBarcode),
             ("Cartão", "icon_pos_ticketpad_card_entry.png", "pos_pad_button_grey", RequestCard),
             ("Reembolso de depósito", "icon_pos_ticketpad_payments.png", "pos_pad_button_grey", ShowVoltaRefund),
@@ -114,6 +115,7 @@ public partial class PosWindow
         var selected = LinesSelectedIndex;
         ApplyFrontOfficeRules();
         _linesView?.Show(bill, selected, CurrentTableCaption(), _saleCustomer?.Name, CanEditCell, _cellEdit);
+        _linesView?.SetCanChooseCustomer(_terminalOpen);
         var shown = selected >= 0 && selected < bill.Lines.Count ? bill.Lines[selected].Line : null;
         CustomerDisplay.Show(shown, bill.Total, shown is null);
         FocusLinesEntry();
@@ -183,6 +185,7 @@ public partial class PosWindow
                     if (ReferenceEquals(dialog, ListOverlay))
                     {
                         _articleChoices = null;
+                        _customerChoices = null;
                     }
 
                     FocusLinesEntry();
@@ -296,19 +299,25 @@ public partial class PosWindow
             Grid.SetColumn(price, 2);
             row.Children.Add(price);
 
-            var button = new Button { Classes = { "pos_list_item" }, Content = row, Focusable = false, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
-            if (index == _articleChoiceIndex)
-            {
-                button.Classes.Add("pos_list_on");
-                // Same green as the existing .pos_list_on style, set directly because the button template ignores it
-                button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9bbe1d"));
-                button.FontWeight = Avalonia.Media.FontWeight.SemiBold;
-            }
-
+            var button = CreateChoiceRow(row, index == _articleChoiceIndex);
             var chosen = article;
             button.Click += (_, _) => ChooseArticle(chosen);
             ListHost.Children.Add(button);
         }
+    }
+
+    private static Button CreateChoiceRow(Grid row, bool selected)
+    {
+        var button = new Button { Classes = { "pos_list_item" }, Content = row, Focusable = false, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+        if (selected)
+        {
+            button.Classes.Add("pos_list_on");
+            // Same green as the existing .pos_list_on style, set directly because the button template ignores it
+            button.Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9bbe1d"));
+            button.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+        }
+
+        return button;
     }
 
     private void ChooseArticle(PosArticle article)
