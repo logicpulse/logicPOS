@@ -184,6 +184,26 @@ _Avoid_: cidade como sinónimo exclusivo; tabela de ruas
 O cliente de sistema usado quando não há cliente comercial específico; não se edita nem apaga na listagem nem no documento. Na face da fatura não leva NIF, salvo se o pedir. O 999999990 não se imprime: serve só o SAF-T e o QR.
 _Avoid_: anónimo, cliente vazio, 999999990 impresso, NIF obrigatório
 
+**Movimento de stock**:
+Uma entrada, uma saída ou um ajuste de stock, com uma ou mais linhas de artigos. Quando é feito à mão, recebe o número seguinte do seu tipo, numa sequência que recomeça em cada ano. Quando vem de uma venda ou de uma nota de crédito, identifica-se pelo número desse documento. O número do documento do fornecedor é outro dado. Um movimento numerado anula-se: mantém o número e deixa de contar para o stock.
+_Avoid_: número da fatura do fornecedor como número do movimento, documento fiscal
+
+**Baixa de stock**:
+Saída de stock sem venda, como quebra, oferta ou consumo próprio. Exige motivo e não tem fornecedor.
+_Avoid_: ajuste de stock, venda, entrada com quantidade negativa, apagar movimento
+
+**Preço de custo**:
+O preço da entrada de stock mais recente do artigo que tenha preço. Sem entradas, não há preço de custo.
+_Avoid_: custo médio, preço escrito na ficha do artigo
+
+**Ecrã de mosaicos**:
+O ecrã de venda em que os artigos se escolhem por família, em botões com imagem. É o de um posto que não escolheu outro.
+_Avoid_: modo normal, modo com imagens, modo de operação
+
+**Ecrã de linhas**:
+O ecrã de venda sem famílias nem imagens: a conta ocupa o ecrã numa grelha e o artigo entra por código, código de barras ou nome. Escolhe-se na ficha do posto, em qualquer modo de operação.
+_Avoid_: modo lista, Alternar lista, modo de operação, frontoffice clássico
+
 **Documento novo**:
 O ecrã de emissão de um documento (Avalonia NewDocument / portal Novo Doc.).
 _Avoid_: invoice wizard, formulário de fatura genérico
@@ -247,6 +267,10 @@ _Avoid_: tipo de cliente Empresa, NIF singular como sujeito passivo
 **Regime de isenção (artigo 53.º)**:
 Regime marcado na ficha da empresa. Enquanto estiver marcado, a fatura simplificada não tem teto de 100 € nem de 1000 €. Enquanto não estiver marcado, aplicam-se os tetos normais. O NIF do sujeito passivo continua obrigatório na face, e o do consumidor final só se ele o pedir.
 _Avoid_: motivo M10, isenção de IVA de uma linha
+
+**Regime dos pequenos retalhistas (artigos 60.º a 68.º)**:
+Regime especial de IVA marcado na ficha da empresa. As faturas levam só o preço, sem IVA discriminado, e a menção «IVA - não confere direito à dedução». Os tetos da fatura simplificada mantêm-se. Não coexiste com o regime de isenção do artigo 53.º.
+_Avoid_: isenção do artigo 53.º, modo de retalho, vendedor ambulante
 
 **Fatura-recibo (FR)**:
 Documento fiscal de venda liquidada na emissão, com os elementos da fatura completa. Pode sair para o consumidor final sem NIF. O NIF desse cliente só entra se ele o pedir. Se o adquirente for sujeito passivo, o NIF é obrigatório.
