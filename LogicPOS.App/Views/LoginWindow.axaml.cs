@@ -11,6 +11,7 @@ using LogicPOS.Core;
 using LogicPOS.Core.Authentication;
 using LogicPOS.Core.BackOffice;
 using LogicPOS.Core.Licensing;
+using LogicPOS.Core.Updates;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace LogicPOS.App.Views;
@@ -24,6 +25,7 @@ public partial class LoginWindow : UserControl
     private bool _registrationPrompted;
     private bool _activated;
     private bool _sessionOpening;
+    private string? _offeredUpdate;
     private UiViewport _viewport;
 
     public LoginWindow()
@@ -124,13 +126,57 @@ public partial class LoginWindow : UserControl
             loginShell.Show();
         }
 
+        _sessionOpening = false;
         PinEntryFocus();
+        _ = PromptForUpdateIfNewerAsync();
     }
 
     private async Task PromptStartupDialogsAsync()
     {
         // Company setup is the first mandatory onboarding card in BackOffice.
         await PromptRegistrationIfNeededAsync();
+        await PromptForUpdateIfNewerAsync();
+    }
+
+    /// <summary>
+    /// Offers a newer published release before sign-in, so a till that cannot sign in can still update.
+    /// Each release is offered once per run. The apply step is Windows only.
+    /// </summary>
+    private async Task PromptForUpdateIfNewerAsync()
+    {
+        if (OperatingSystem.IsWindows() == false)
+        {
+            return;
+        }
+
+        var published = await ApplicationUpdater.ReadPublishedVersionAsync();
+        var decision = UpdatePromptDecision.For(published, ApplicationUpdater.ReadInstalledVersion());
+        // The lookup may take seconds: a session opened meanwhile is not interrupted.
+        if (decision.Ask == false || decision.Version == _offeredUpdate || _sessionOpening || IsVisible == false)
+        {
+            return;
+        }
+
+        _offeredUpdate = decision.Version;
+        _viewModel.AskUpdate(decision.Question, () => _ = InstallUpdateAsync());
+    }
+
+    private async Task InstallUpdateAsync()
+    {
+        IsEnabled = false;
+        try
+        {
+            await ApplicationUpdater.DownloadAndScheduleAsync(new Progress<string>(UpdateAuthLoading));
+        }
+        catch (Exception exception)
+        {
+            HideAuthLoading();
+            IsEnabled = true;
+            _viewModel.ShowUpdateError(exception.Message);
+            return;
+        }
+
+        ApplicationUpdater.ExitToApply();
     }
 
     /// <summary>
@@ -774,11 +820,21 @@ public partial class LoginWindow : UserControl
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (IsEnabled == false)
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (_viewModel.AlertVisible)
         {
             if (e.Key == Key.Enter)
             {
-                _viewModel.ConfirmAlert();
+                if (_viewModel.AlertIgnoresEnter == false)
+                {
+                    _viewModel.ConfirmAlert();
+                }
+
                 e.Handled = true;
             }
             else if (e.Key == Key.Escape && _viewModel.AlertShowsCancel)

@@ -2012,30 +2012,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         UpdateProgress.Value = 100;
         _allowClose = true;
         _clock.Stop();
-        // Leave the UI thread before Exit. Shutdown() calls Dispatcher.InvokeShutdown on
-        // this thread; doing that inside the download try/catch brought the confirmation
-        // dialog back whenever shutdown threw, and the apply script never saw the process end.
-        var exit = new Thread(() =>
-        {
-            Thread.Sleep(800);
-            Environment.Exit(0);
-        })
-        {
-            IsBackground = false,
-            Name = "logicpos-update-exit"
-        };
-        exit.Start();
-        try
-        {
-            if (global::Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                desktop.Shutdown();
-            }
-        }
-        catch (Exception exception)
-        {
-            AppLogging.Warning(exception, "Updater shutdown failed after the apply script was scheduled");
-        }
+        ApplicationUpdater.ExitToApply();
     }
 
     private static int? ParseUpdatePercent(string text)
