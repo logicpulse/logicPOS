@@ -881,6 +881,9 @@
         public const string POS_LINES_LABEL_DISCOUNT = "pos_lines_label_discount";
         public const string POS_LINES_LABEL_NEW = "pos_lines_label_new";
         public const string POS_LINES_LABEL_VAT = "pos_lines_label_vat";
+        public const string POS_LINES_SHORTCUT_DRAWER = "pos_lines_shortcut_drawer";
+        public const string POS_LINES_SHORTCUT_DUPLICATE = "pos_lines_shortcut_duplicate";
+        public const string POS_LINES_SHORTCUT_NONE = "pos_lines_shortcut_none";
         public const string POS_TICKETLIST_LABEL_DESIGNATION = "pos_ticketlist_label_designation";
         public const string POS_TICKETLIST_LABEL_DISCOUNT = "pos_ticketlist_label_discount";
         public const string POS_TICKETLIST_LABEL_PRICE = "pos_ticketlist_label_price";

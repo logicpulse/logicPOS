@@ -133,8 +133,8 @@ public partial class PosWindow
             ("Reembolso de depósito", "icon_pos_ticketpad_payments.png", "pos_pad_button_grey", ShowVoltaRefund),
             ("Dividir", "icon_pos_ticketpad_split_payments.png", "pos_pad_button_grey", RequestSplit),
             (TablesPadLabel, "icon_pos_retail_view_orders.png", "pos_pad_button_green", ShowOrders),
-            ("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", "pos_pad_button_green", FinishTicket),
-            ("Pagamentos", "icon_pos_ticketpad_payments.png", "pos_pad_button_green", RequestPayments)
+            ("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", "pos_pad_button_green", () => FinishLinesOnce(FinishTicketAsync)),
+            ("Pagamentos", "icon_pos_ticketpad_payments.png", "pos_pad_button_green", () => FinishLinesOnce(RequestPaymentsAsync))
         ];
 
     private void PlaceLinesPad(
@@ -247,6 +247,10 @@ public partial class PosWindow
                     }
 
                     FocusLinesEntry();
+                }
+                else if (args.Property == IsVisibleProperty && ReferenceEquals(dialog, ListOverlay))
+                {
+                    TakeCursorFromEntry(dialog);
                 }
             };
         }

@@ -55,6 +55,9 @@ public sealed class ScannerInputReader
 
     public event EventHandler<ScannerCapturedEventArgs>? Captured;
 
+    /// <summary>Keys are in the buffer, waiting for the rest of the code.</summary>
+    public bool IsReading => _running;
+
     /// <summary>The keys ended without matching a reader code.</summary>
     public event EventHandler? Discarded;
 

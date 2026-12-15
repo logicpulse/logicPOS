@@ -4095,4 +4095,8 @@ Tem a certeza que deseja continuar e fechar ano fiscal ativo e criar um novo?
   <data name="pos_lines_customer_hint" xml:space="preserve"><value>Nome, NIF ou cartão</value></data>
   <data name="pos_lines_customer_none" xml:space="preserve"><value>Não foi encontrado nenhum cliente.</value></data>
   <data name="pos_lines_customer_error" xml:space="preserve"><value>Não foi possível pesquisar os clientes.</value></data>
+  <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Gaveta</value></data>
+  <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>As ações «{0}» e «{1}» têm a mesma tecla: {2}.</value></data>
+  <data name="pos_lines_shortcut_none" xml:space="preserve"><value>Sem tecla</value></data>
+  <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Ecrã de linhas :: Teclas de atalho</value></data>
 </root>

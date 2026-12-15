@@ -59,6 +59,11 @@
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
+        <Style Selector="TextBlock.pos_lines_customer_key">
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
         <Style Selector="TextBlock.pos_lines_count">
             <Setter Property="Margin" Value="24,0,0,0" />
         </Style>
@@ -128,7 +133,10 @@
             <Border x:Name="Footer" Classes="pos_ticket_total" DockPanel.Dock="Bottom">
                 <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="*,Auto" Margin="16,0">
                     <Button x:Name="CustomerButton" Classes="pos_lines_customer">
-                        <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
+                        <DockPanel>
+                            <TextBlock x:Name="CustomerKey" DockPanel.Dock="Right" Classes="pos_button_key pos_lines_customer_key" IsVisible="False" />
+                            <TextBlock x:Name="CustomerText" Classes="pos_ticket_total_label" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                     </Button>
                     <TextBlock x:Name="CountText" Grid.Column="1" Classes="pos_ticket_total_label pos_lines_count" />
                     <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label pos_lines_count" />
