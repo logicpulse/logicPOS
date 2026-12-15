@@ -193,6 +193,58 @@ public sealed class AtQrReceiptBreakdownTests
             payload);
     }
 
+    [Theory]
+    [InlineData("RED", "INT", "NOR")]
+    [InlineData("RED", "NOR", "INT")]
+    [InlineData("INT", "RED", "NOR")]
+    [InlineData("INT", "NOR", "RED")]
+    [InlineData("NOR", "RED", "INT")]
+    [InlineData("NOR", "INT", "RED")]
+    public void FromSettledDocuments_partial_rounding_does_not_depend_on_line_order(params string[] order)
+    {
+        // INT and NOR tie as largest base (6.41 each after scaling): the missing cent goes to the
+        // first of them in QR field order (I5 before I7), whatever order the lines were loaded in.
+        var lines = new Dictionary<string, AtQrSettledDocumentLine>
+        {
+            ["RED"] = new("PT", "RED", 4.00m, 0.24m),
+            ["INT"] = new("PT", "INT", 10.00m, 1.30m),
+            ["NOR"] = new("PT", "NOR", 10.00m, 2.30m)
+        };
+
+        var payload = PartialPayload(17.84m, 27.84m, order.Select(code => lines[code]).ToList());
+
+        Assert.Contains("*I1:PT*I3:2.56*I4:0.15*I5:6.42*I6:0.83*I7:6.41*I8:1.47*", payload, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FromSettledDocuments_partial_rounding_tie_between_regions_goes_to_the_mainland(bool azoresFirst)
+    {
+        var mainland = new AtQrSettledDocumentLine("PT", "NOR", 10.00m, 2.30m);
+        var azores = new AtQrSettledDocumentLine("PT-AC", "NOR", 10.00m, 1.60m);
+
+        var payload = PartialPayload(10.00m, 23.90m, azoresFirst ? [azores, mainland] : [mainland, azores]);
+
+        // Scaled: nets 4.18 + 4.18, taxes 0.96 + 0.67 = 9.99, one cent short of 10.00.
+        Assert.Contains("*I1:PT*I7:4.19*I8:0.96*J1:PT-AC*J7:4.18*J8:0.67*", payload, StringComparison.Ordinal);
+    }
+
+    private static string PartialPayload(
+        decimal paid,
+        decimal documentTotal,
+        IReadOnlyList<AtQrSettledDocumentLine> lines)
+    {
+        var result = AtQrReceiptBreakdown.FromSettledDocuments(
+            new AtQrReceiptSettlement(
+                ReceiptAmount: paid,
+                ReceiptTaxPayable: 0m,
+                ReceiptWithholdingTaxAmount: 0m,
+                SettledDocuments: [new AtQrSettledDocument(paid, documentTotal, 0m, 0m, lines)]),
+            AtQrPartialPaymentAllocation.Proportional);
+        return DocumentAtQrPayload.Build(ReceiptInput("RC", "RC 2026A1/9", "TESTE160-9", result, "RcTi"));
+    }
+
     [Fact]
     public void FromSettledDocuments_multiple_documents_aggregates_buckets()
     {

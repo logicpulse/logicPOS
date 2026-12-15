@@ -212,19 +212,26 @@ public static class AtQrReceiptBreakdown
         }
 
         // Prefer adjusting the largest taxable base so N/O stay coherent with the receipt gross.
-        var index = 0;
-        var best = scaled[0].Net;
-        for (var i = 1; i < scaled.Count; i++)
-        {
-            if (scaled[i].Net > best)
-            {
-                best = scaled[i].Net;
-                index = i;
-            }
-        }
+        // Lines come from the database in no fixed order, so equal bases are settled by QR field order
+        // (mainland first, then exempt, reduced, intermediate and normal rate).
+        var index = Enumerable.Range(0, scaled.Count)
+            .OrderByDescending(i => scaled[i].Net)
+            .ThenBy(i => string.IsNullOrWhiteSpace(scaled[i].Region) ? "PT" : scaled[i].Region.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(i => TaxCodeRank(scaled[i].Code))
+            .First();
 
         var chosen = scaled[index];
         scaled[index] = (chosen.Region, chosen.Code, (chosen.Net + delta).Round(), chosen.Tax);
         return scaled;
     }
+
+    private static int TaxCodeRank(string? code)
+        => code?.Trim().ToUpperInvariant() switch
+        {
+            "ISE" => 0,
+            "RED" => 1,
+            "INT" => 2,
+            "NOR" => 3,
+            _ => 4
+        };
 }
