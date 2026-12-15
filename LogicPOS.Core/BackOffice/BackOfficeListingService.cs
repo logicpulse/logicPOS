@@ -220,6 +220,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         ["ExchangeRate"] = "Câmbio",
         ["Symbol"] = "Símbolo",
         ["TimerInterval"] = "Intervalo do Leitor (ms)",
+        ["FrontOfficeScreen"] = "Ecrã de venda",
         ["EndPoint"] = "EndPoint",
         ["GoToStandByInSeconds"] = "Entra em Suspensão (Seg.)",
         ["PrintRequestConfirmation"] = "Pergunta se deseja imprimir o documento",

@@ -41,5 +41,16 @@ public sealed class PosCatalog
 
     public IReadOnlyList<PosArticle> Articles { get; }
 
+    /// <summary>The article whose code or barcode is exactly the given text, ignoring case and outer spaces.</summary>
+    public PosArticle? FindByCode(string? code)
+    {
+        var text = code?.Trim();
+        return string.IsNullOrEmpty(text)
+            ? null
+            : Articles.FirstOrDefault(item =>
+                string.Equals(item.Code, text, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(item.Barcode, text, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static PosCatalog Empty { get; } = new(Array.Empty<PosMenuItem>(), Array.Empty<PosMenuItem>(), Array.Empty<PosArticle>());
 }

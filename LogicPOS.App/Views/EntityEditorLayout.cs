@@ -278,7 +278,7 @@ internal static class EntityEditorLayout
             [""] =
             [
                 BasicIdentity,
-                new("Posto", "pin", 3, ["HardwareId", "PlaceId", "TimerInterval", "IsDefault"]),
+                new("Posto", "pin", 3, ["HardwareId", "PlaceId", "TimerInterval", "FrontOfficeScreen", "IsDefault"]),
                 new("Periféricos", "printer", 3, ["PrinterId", "ThermalPrinterId", "WeighingMachineId", "BarcodeReaderId", "CardReaderId", "PoleDisplayId"]),
                 Notes
             ]

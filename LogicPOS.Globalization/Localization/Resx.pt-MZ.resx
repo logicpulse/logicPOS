@@ -4067,4 +4067,10 @@ Por favor, insira outro número e tente novamente.</value>
   <data name="report_export_sales_vat_type" xml:space="preserve"><value>Vendas por taxa IVA e tipo de artigo</value></data>
   <data name="report_export_suppliers" xml:space="preserve"><value>Fornecedores</value></data>
   <data name="report_export_system_audit" xml:space="preserve"><value>Auditoria do sistema</value></data>
+  <data name="pos_lines_label_discount" xml:space="preserve"><value>Desc.</value></data>
+  <data name="pos_lines_label_vat" xml:space="preserve"><value>IVA</value></data>
+  <data name="pos_lines_label_new" xml:space="preserve"><value>Por gravar</value></data>
+  <data name="pos_lines_label_count" xml:space="preserve"><value>Linhas</value></data>
+  <data name="pos_lines_entry_hint" xml:space="preserve"><value>Código ou código de barras</value></data>
+  <data name="pos_lines_empty" xml:space="preserve"><value>A conta não tem linhas. Leia ou escreva um código.</value></data>
 </root>

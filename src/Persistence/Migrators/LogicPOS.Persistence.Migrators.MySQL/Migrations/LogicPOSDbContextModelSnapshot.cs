@@ -3846,6 +3846,9 @@ namespace LogicPOS.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("longtext");
 
+                    b.Property<int>("FrontOfficeScreen")
+                        .HasColumnType("int");
+
                     b.Property<string>("HardwareId")
                         .IsRequired()
                         .HasColumnType("longtext");

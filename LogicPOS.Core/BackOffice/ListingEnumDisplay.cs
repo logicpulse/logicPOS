@@ -59,6 +59,16 @@ public static class ListingEnumDisplay
             };
         }
 
+        if (enumType == typeof(FrontOfficeScreen))
+        {
+            return enumName switch
+            {
+                nameof(FrontOfficeScreen.Tiles) => "Mosaicos",
+                nameof(FrontOfficeScreen.Lines) => "Linhas",
+                _ => enumName
+            };
+        }
+
         return enumName switch
         {
             "None" => "Nenhum",
