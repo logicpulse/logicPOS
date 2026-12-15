@@ -2925,7 +2925,7 @@ To proceed you must change the old password!</value>
     <value>Country</value>
   </data>
   <data name="prefparam_company_country_code2" xml:space="preserve">
-    <value>Country Code2</value>
+    <value>Country code (2 letters)</value>
   </data>
   <data name="prefparam_company_email" xml:space="preserve">
     <value>E-Mail</value>

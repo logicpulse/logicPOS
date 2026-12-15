@@ -69,10 +69,13 @@
                                            Text="Confirme o ano, a designação e o acrónimo usados nas séries de documento."
                                            TextWrapping="Wrap" />
                                 <StackPanel x:Name="CloseRow">
+                                    <TextBlock x:Name="CloseWarning" Classes="bo_fiscal_wizard_step_hint" TextWrapping="Wrap" />
                                     <CheckBox x:Name="CloseCurrent" Classes="bo_entity_input" />
                                 </StackPanel>
                                 <TextBlock Classes="bo_fiscal_wizard_caption" Text="Ano fiscal" />
                                 <TextBox x:Name="YearBox" Classes="bo_entity_input" IsReadOnly="True" />
+                                <TextBlock Classes="bo_fiscal_wizard_caption" Text="Período do exercício" />
+                                <TextBox x:Name="PeriodBox" Classes="bo_entity_input" IsReadOnly="True" />
                                 <TextBlock Classes="bo_fiscal_wizard_caption" Text="Designação" />
                                 <TextBox x:Name="DesignationBox" Classes="bo_entity_input" />
                                 <TextBlock Classes="bo_fiscal_wizard_caption" Text="Acrónimo" />

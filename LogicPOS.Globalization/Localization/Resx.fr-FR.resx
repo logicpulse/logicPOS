@@ -2936,7 +2936,7 @@ Pour continuer, vous devez changer l'ancien mot de passe!</value>
     <value>Pays</value>
   </data>
   <data name="prefparam_company_country_code2" xml:space="preserve">
-    <value>Code2 du Pays</value>
+    <value>Code du pays (2 lettres)</value>
   </data>
   <data name="prefparam_company_email" xml:space="preserve">
     <value>Société E-Mail</value>

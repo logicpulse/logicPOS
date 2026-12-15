@@ -69,11 +69,16 @@ public partial class FiscalYearWizard : UserControl
         }
 
         YearBox.Text = _draft.Year.ToString();
+        PeriodBox.Text = $"{new DateTime(_draft.Year, 1, 1):d} – {new DateTime(_draft.Year, 12, 31):d}";
         DesignationBox.Text = _draft.Designation;
         AcronymBox.Text = _draft.Acronym;
         NotesBox.Text = string.Empty;
         CloseRow.IsVisible = _draft.ActiveYearId is not null;
-        CloseCurrent.IsChecked = _draft.ActiveYearId is not null;
+        // Closing a fiscal year cannot be undone: the user has to tick it after reading the warning.
+        CloseCurrent.IsChecked = false;
+        CloseWarning.Text = string.Format(
+            PreferenceLabels.Text("dialog_message_series_fiscal_year_close_current", "{0}"),
+            _draft.ActiveYearDesignation).Trim();
         CloseCurrent.Content = $"Fechar o ano fiscal ativo ({_draft.ActiveYearDesignation})";
         CreateSeries.IsChecked = true;
         PerTerminal.IsChecked = _draft.Portugal;
