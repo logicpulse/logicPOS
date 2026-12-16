@@ -56,6 +56,15 @@ internal class DocumentDetailCreator : EntityCreator<DocumentDetail>
         }
         _entity.VatExemptionReason = _vatExemptionReason?.Designation;
         _entity.VatExemptionCode = _vatExemptionReason?.Acronym;
+        _entity.PriceType = _dto.PriceType;
+        _entity.Notes = _dto.Notes ?? _article.Notes;
+
+        if (_dto.VatOnlyAmount is { } vatAmount)
+        {
+            AssignVatOnlyTotals(vatAmount);
+            return;
+        }
+
         _entity.Discount = _dto.Discount;
 
         var totals = DocumentLineCalculator.Calculate(_unitPrice,
@@ -67,9 +76,23 @@ internal class DocumentDetailCreator : EntityCreator<DocumentDetail>
         _entity.TotalDiscount = totals.TotalDiscount;
         _entity.TotalTax = totals.TotalTax;
         _entity.TotalFinal = totals.TotalFinal;
-        _entity.PriceType = _dto.PriceType;
-        _entity.Notes = _dto.Notes ?? _article.Notes;
         _entity.SerialNumber = _dto.SerialNumber;
+    }
+
+    private void AssignVatOnlyTotals(decimal vatAmount)
+    {
+        var vat = vatAmount.Round();
+        _entity.Quantity = VatOnlyNote.StoredQuantity;
+        _entity.Price = 0m;
+        _entity.Discount = 0m;
+        // A rate above zero never carries an exemption; the reason for the correction goes in the notes.
+        _entity.VatExemptionReason = null;
+        _entity.VatExemptionCode = null;
+        _entity.TaxBase = _vatRate!.Value > 0 ? VatOnlyNote.TaxBase(vat, _vatRate.Value) : 0m;
+        _entity.TotalNet = 0m;
+        _entity.TotalDiscount = 0m;
+        _entity.TotalTax = vat;
+        _entity.TotalFinal = vat;
     }
 
     private async Task<ArticleDetail> ResolveArticleAsync(CancellationToken ct)
@@ -134,7 +157,9 @@ internal class DocumentDetailCreator : EntityCreator<DocumentDetail>
 
     protected override Task<Result> CheckForConflictsAsync(CancellationToken ct = default)
     {
-        return Task.FromResult(Result.Success());
+        return Task.FromResult(_dto.VatOnlyAmount.HasValue && _vatRate!.Value <= 0
+            ? Result.InvalidOperation("A correção só de IVA exige uma taxa superior a zero.")
+            : Result.Success());
     }
 
     protected override async Task<Result> CheckForExistenceAsync(CancellationToken ct = default)

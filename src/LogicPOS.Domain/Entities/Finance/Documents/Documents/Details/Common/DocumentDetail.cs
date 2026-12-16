@@ -39,6 +39,18 @@ public class DocumentDetail : Entity.WithCode.AndOrder.AndDesignation
 
     [Column(TypeName = "decimal(18,6)")]
     public decimal TotalFinal { get; set; }
+
+    /// <summary>
+    /// Taxable base of a line that corrects only VAT. It does not add to the net total. Null on every other line.
+    /// </summary>
+    [Column(TypeName = "decimal(18,6)")]
+    public decimal? TaxBase { get; set; }
+
+    public bool IsVatOnly => TaxBase.HasValue;
+
+    /// <summary>Base declared for the line's VAT, in the QR code and tax summaries.</summary>
+    public decimal DeclaredTaxableBase => TaxBase ?? TotalNet;
+
     public Enums.PriceType? PriceType { get; set; }
     public string? SerialNumber { get; set; }
 

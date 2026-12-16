@@ -35,6 +35,13 @@ public sealed class InvoiceCancellationGuardTests
     }
 
     [Fact]
+    public void FT_with_debit_note_is_refused()
+    {
+        var error = InvoiceCancellationGuard.Validate("FT", "N", isDraft: false, hasReceipt: false, hasCreditNote: false, reason: "Erro", hasDebitNote: true);
+        Assert.Contains("nota de débito", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void FR_with_invoiced_status_is_refused()
     {
         var error = InvoiceCancellationGuard.Validate("FR", "F", isDraft: false, hasReceipt: false, hasCreditNote: false, reason: "Motivo");

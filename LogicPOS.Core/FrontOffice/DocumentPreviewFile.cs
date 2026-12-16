@@ -32,6 +32,9 @@ public sealed class DocumentPreviewLine
     public decimal TotalFinal { get; init; }
 
     public string? Notes { get; init; }
+
+    /// <summary>VAT to correct on a note that changes only the VAT; null on every other line.</summary>
+    public decimal? VatOnlyAmount { get; init; }
 }
 
 public sealed class DocumentPreview
@@ -101,9 +104,10 @@ public static class DocumentPreviewFile
             Quantity = line.Quantity,
             Price = line.NetUnitPrice,
             Discount = line.Discount,
+            TaxBase = line.VatOnlyAmount is { } vat ? VatOnlyNote.TaxBase(vat, line.VatPercentage) : null,
             TotalNet = totals.TotalNet,
-            TotalTax = totals.TotalTax,
-            TotalFinal = totals.TotalFinal,
+            TotalTax = line.VatOnlyAmount ?? totals.TotalTax,
+            TotalFinal = line.VatOnlyAmount ?? totals.TotalFinal,
             Notes = line.Notes,
             ArticleClassAcronym = string.Empty,
             Tax = new DocumentDetailTax

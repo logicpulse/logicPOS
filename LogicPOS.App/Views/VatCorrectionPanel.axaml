@@ -1,0 +1,38 @@
+﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="LogicPOS.App.Views.VatCorrectionPanel">
+    <DockPanel>
+        <DockPanel x:Name="ReasonRow" DockPanel.Dock="Bottom" IsVisible="False" Margin="0,8,0,0">
+            <TextBlock Classes="bo_new_doc_caption" DockPanel.Dock="Left" Text="Motivo de isenção *" Margin="0,0,10,0" />
+            <ComboBox x:Name="ReasonBox" Classes="bo_new_doc_combo" HorizontalAlignment="Stretch"
+                      PlaceholderText="Escolha o motivo" AutomationProperties.Name="Motivo de isenção" />
+        </DockPanel>
+        <DataGrid x:Name="Grid"
+                  x:CompileBindings="False"
+                  Classes="bo_doc_grid bo_line_grid"
+                  AutoGenerateColumns="False"
+                  CanUserResizeColumns="True"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="Horizontal">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Ref." Binding="{Binding Code}" Width="80" MinWidth="70" IsReadOnly="True" />
+                <DataGridTextColumn Header="Descrição" Binding="{Binding Designation}" Width="*" MinWidth="160" IsReadOnly="True" />
+                <DataGridTextColumn Header="Base" Binding="{Binding BaseText}" Width="110" MinWidth="90" IsReadOnly="True" />
+                <DataGridTextColumn Header="Taxa faturada" Binding="{Binding ChargedRateText}" Width="135" MinWidth="125" IsReadOnly="True" />
+                <DataGridTextColumn Header="IVA faturado" Binding="{Binding ChargedVatText}" Width="130" MinWidth="120" IsReadOnly="True" />
+                <DataGridTemplateColumn Header="Taxa correta" Width="190" MinWidth="150">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <ComboBox ItemsSource="{Binding Rates}"
+                                      SelectedItem="{Binding SelectedRate}"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center"
+                                      AutomationProperties.Name="{Binding RateName}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="IVA a corrigir" Binding="{Binding CorrectionText}" Width="135" MinWidth="125" IsReadOnly="True" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>

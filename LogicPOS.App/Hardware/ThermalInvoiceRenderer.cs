@@ -302,7 +302,7 @@ internal sealed class ThermalInvoiceRenderer
         {
             Line(Cell(group.Key, designation, right: false)
                 + Cell($"{group.First().Tax.ToString("F2", CultureInfo.CurrentCulture)}%", tax)
-                + Cell(group.Sum(line => line.TotalNet).ToString("F2", CultureInfo.CurrentCulture), taxBase)
+                + Cell(group.Sum(line => line.TaxBase ?? line.TotalNet).ToString("F2", CultureInfo.CurrentCulture), taxBase)
                 + Cell(group.Sum(line => line.TotalTax).ToString("F2", CultureInfo.CurrentCulture), total));
         }
 

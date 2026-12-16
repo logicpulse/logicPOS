@@ -128,7 +128,9 @@ public sealed class LocalDocumentStockProcessor : IDocumentStockProcessor
         CancellationToken cancellationToken)
     {
         var defaultLocation = await ResolveDefaultLocationAsync(database, cancellationToken);
-        var lines = details.Where(item => item.IsDeleted == false && item.ArticleId != Guid.Empty).ToList();
+        var lines = details.Where(item => item.IsDeleted == false
+            && item.IsVatOnly == false
+            && item.ArticleId != Guid.Empty).ToList();
         if (lines.Count == 0)
         {
             return;

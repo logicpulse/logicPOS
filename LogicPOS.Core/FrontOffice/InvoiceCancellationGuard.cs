@@ -1,7 +1,7 @@
 namespace LogicPOS.Core.FrontOffice;
 
 /// <summary>
-/// PT faturação: FT/FS/FR só se anulam com motivo e sem recibo, nota de crédito nem estado faturado.
+/// PT faturação: FT/FS/FR só se anulam com motivo e sem recibo, nota de crédito ou de débito nem estado faturado.
 /// Rascunhos apagam-se (sem passar por anulado).
 /// </summary>
 public static class InvoiceCancellationGuard
@@ -19,7 +19,8 @@ public static class InvoiceCancellationGuard
         bool isDraft,
         bool hasReceipt,
         bool hasCreditNote,
-        string? reason)
+        string? reason,
+        bool hasDebitNote = false)
     {
         if (isDraft)
         {
@@ -55,6 +56,11 @@ public static class InvoiceCancellationGuard
         if (hasCreditNote)
         {
             return "Não é possível anular uma fatura com nota de crédito.";
+        }
+
+        if (hasDebitNote)
+        {
+            return "Não é possível anular uma fatura com nota de débito.";
         }
 
         return null;

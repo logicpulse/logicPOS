@@ -1498,6 +1498,9 @@ namespace LogicPOS.Persistence.Migrators.PostgreSQL.Migrations
                     b.Property<string>("SerialNumber")
                         .HasColumnType("text");
 
+                    b.Property<decimal?>("TaxBase")
+                        .HasColumnType("decimal(18,6)");
+
                     b.Property<decimal>("TotalDiscount")
                         .HasColumnType("decimal(18,6)");
 
