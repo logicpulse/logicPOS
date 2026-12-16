@@ -32,7 +32,10 @@
 
         <Border x:Name="StatusBar" Classes="bo_status" DockPanel.Dock="Top" PointerPressed="OnStatusPointerPressed">
             <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                <TextBlock x:Name="TerminalLabel" Classes="bo_status_text bo_status_terminal" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="TerminalLabel" Classes="bo_status_text bo_status_terminal" />
+                    <TextBlock x:Name="StatusClientId" Classes="bo_status_text bo_status_client" IsVisible="False" />
+                </StackPanel>
                 <TextBlock x:Name="PageTitle" Grid.Column="1" Classes="bo_status_text" />
                 <StackPanel x:Name="ClockPanel" Grid.Column="2" Classes="bo_status_clock">
                     <TextBlock x:Name="ClockDateLabel" Classes="bo_status_text" />

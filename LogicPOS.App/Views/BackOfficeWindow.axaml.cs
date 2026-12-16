@@ -240,6 +240,7 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         StatusBar.IsVisible = _portrait == false;
         WindowButtons.IsVisible = _portrait == false && OperatingSystem.IsAndroid() == false;
         SidebarToggle.IsVisible = _portrait == false;
+        UpdateSidebarClientId();
 
         if (_portrait)
         {
@@ -277,6 +278,10 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
             PortraitChrome.FitToContent(SaftConfirmFrame, this, 520, minWidth: 360);
         }
     }
+
+    // Portrait hides the status bar, so the client id stays in the drawer there.
+    private void UpdateSidebarClientId()
+        => SidebarClientId.IsVisible = _portrait && string.IsNullOrWhiteSpace(SidebarClientId.Text) == false;
 
     private void SetDrawerOpen(bool open)
     {
@@ -2127,7 +2132,9 @@ public partial class BackOfficeWindow : UserControl, IOfficeSurface
         AboutClientId.Text = hasClient ? $"Client ID: {info.ClientId}" : string.Empty;
         AboutClientId.IsVisible = hasClient;
         SidebarClientId.Text = hasClient ? info.ClientId! : string.Empty;
-        SidebarClientId.IsVisible = hasClient;
+        StatusClientId.Text = SidebarClientId.Text;
+        StatusClientId.IsVisible = hasClient;
+        UpdateSidebarClientId();
         AboutApiVersion.Text = hasApi ? $"API: v{info.ApiVersion}" : string.Empty;
         AboutApiVersion.IsVisible = hasApi;
         AboutCloudLine.IsVisible = hasClient || hasApi;
