@@ -4082,5 +4082,7 @@ Por favor, ingrese otro número e intente nuevamente.</value>
   <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Cajón</value></data>
   <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>Las acciones «{0}» y «{1}» tienen la misma tecla: {2}.</value></data>
   <data name="pos_lines_shortcut_none" xml:space="preserve"><value>Sin tecla</value></data>
+  <data name="pos_lines_shortcut_reserved" xml:space="preserve"><value>La tecla {0} no se puede asignar a la acción «{1}».</value></data>
+  <data name="pos_lines_shortcut_invalid" xml:space="preserve"><value>Los accesos directos de la pantalla de líneas no son válidos.</value></data>
   <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Pantalla de líneas :: Teclas de acceso directo</value></data>
 </root>

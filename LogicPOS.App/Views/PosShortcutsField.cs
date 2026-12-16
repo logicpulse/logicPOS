@@ -1,5 +1,7 @@
-﻿using Avalonia.Controls;
+﻿using System.Globalization;
+using Avalonia.Controls;
 using Avalonia.Layout;
+using LogicPOS.Core;
 using LogicPOS.Core.FrontOffice;
 using LogicPOS.Globalization;
 
@@ -46,31 +48,17 @@ internal sealed class PosShortcutsField : Control
         pair => pair.Key,
         pair => (pair.Value.SelectedItem as ComboBoxItem)?.Tag as string));
 
-    public IEnumerable<(string Label, ComboBox Box)> Boxes => _boxes.Select(pair => (Label(pair.Key), pair.Value));
+    /// <summary>Each list with the name of its action, the same that the button has.</summary>
+    public IEnumerable<(string Label, ComboBox Box)> LabelledLists => _boxes.Select(pair => (Label(pair.Key), pair.Value));
 
     /// <summary>Why the chosen keys cannot be saved, or null when they can.</summary>
     public string? Problem()
         => PosShortcuts.Validate(Value) is not { } problem
             ? null
-            : problem.Kind == PosShortcutProblemKind.Duplicate
-                ? string.Format(
-                    PreferenceLabels.Text(ResourceNames.POS_LINES_SHORTCUT_DUPLICATE, "As ações «{0}» e «{1}» têm a mesma tecla: {2}."),
-                    Label(problem.Action),
-                    Label(problem.Other),
-                    problem.Key)
-                : problem.Message;
+            : PosShortcutCaptions.Describe(problem, PosWindow.UsesRetailOrderVocabulary(), Culture);
 
-    /// <summary>The same name that the button has.</summary>
-    private static string Label(PosShortcutAction action) => action switch
-    {
-        PosShortcutAction.Quantity => PreferenceLabels.Text(ResourceNames.GLOBAL_QUANTITY, "Quantidade"),
-        PosShortcutAction.Price => PreferenceLabels.Text(ResourceNames.GLOBAL_PRICE, "Preço"),
-        PosShortcutAction.Discount => PreferenceLabels.Text(ResourceNames.GLOBAL_DISCOUNT, "Desconto"),
-        PosShortcutAction.Customer => PreferenceLabels.Text(ResourceNames.GLOBAL_CUSTOMER, "Cliente"),
-        PosShortcutAction.Orders => PosWindow.UsesRetailOrderVocabulary()
-            ? PreferenceLabels.Text(ResourceNames.POS_BUTTON_LABEL_TABLES_APPMODE_RETAIL, "Ordens")
-            : PreferenceLabels.Text(ResourceNames.POS_BUTTON_LABEL_TABLES_APPMODE_DEFAULT, "Mesas"),
-        PosShortcutAction.Drawer => PreferenceLabels.Text(ResourceNames.POS_LINES_SHORTCUT_DRAWER, "Gaveta"),
-        _ => PreferenceLabels.Text(ResourceNames.POS_BUTTON_LABEL_PAYMENTS, "Pagamentos")
-    };
+    private static CultureInfo Culture => CultureInfo.GetCultureInfo(UiCulture.Read(null));
+
+    private static string Label(PosShortcutAction action)
+        => PosShortcutCaptions.Name(action, PosWindow.UsesRetailOrderVocabulary(), Culture);
 }

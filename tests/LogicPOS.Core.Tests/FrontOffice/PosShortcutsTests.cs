@@ -68,9 +68,7 @@ public sealed class PosShortcutsTests
         Assert.Equal("F4", problem.Key);
         Assert.Equal(PosShortcutAction.Quantity, problem.Action);
         Assert.Equal(PosShortcutAction.Price, problem.Other);
-        Assert.Contains("«Quantidade»", problem.Message);
-        Assert.Contains("«Preço»", problem.Message);
-        Assert.Contains("F4", problem.Message);
+        Assert.Equal((PosShortcutAction.Quantity, PosShortcutAction.Price, "F4"), (problem.Action, problem.Other, problem.Key));
     }
 
     [Fact]
@@ -112,7 +110,7 @@ public sealed class PosShortcutsTests
         Assert.NotNull(problem);
         Assert.Equal(PosShortcutProblemKind.Reserved, problem.Kind);
         Assert.Equal(PosShortcutAction.Payments, problem.Action);
-        Assert.Contains(key, problem.Message);
+        Assert.Equal(key, problem.Key);
         Assert.Equal("F9", PosShortcuts.Parse($"Payments={key}").KeyOf(PosShortcutAction.Payments));
     }
 

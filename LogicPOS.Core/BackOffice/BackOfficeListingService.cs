@@ -656,7 +656,10 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 && string.Equals(shortcuts.Token, PosShortcuts.PreferenceToken, StringComparison.OrdinalIgnoreCase)
                 && PosShortcuts.Validate(shortcuts.Value) is { } shortcutProblem)
             {
-                return ListingSaveResult.Fail(shortcutProblem.Message);
+                return ListingSaveResult.Fail(PosShortcutCaptions.Describe(
+                    shortcutProblem,
+                    retail: true,
+                    CultureInfo.GetCultureInfo(UiCulture.Read(null))));
             }
 
             if (entity is PreferenceParameter demoPref

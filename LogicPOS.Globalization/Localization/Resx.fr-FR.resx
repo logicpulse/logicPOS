@@ -4078,5 +4078,7 @@ Veuillez entrer un autre numéro et réessayer.</value>
   <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Tiroir</value></data>
   <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>Les actions « {0} » et « {1} » ont la même touche : {2}.</value></data>
   <data name="pos_lines_shortcut_none" xml:space="preserve"><value>Aucune touche</value></data>
+  <data name="pos_lines_shortcut_reserved" xml:space="preserve"><value>La touche {0} ne peut pas être attribuée à l’action « {1} ».</value></data>
+  <data name="pos_lines_shortcut_invalid" xml:space="preserve"><value>Les raccourcis de l’écran des lignes ne sont pas valides.</value></data>
   <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Écran des lignes :: Touches de raccourci</value></data>
 </root>

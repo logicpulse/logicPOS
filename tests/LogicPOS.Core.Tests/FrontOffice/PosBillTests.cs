@@ -88,8 +88,65 @@ public sealed class PosBillTests
         Assert.Equal(-1, bill.IndexOf(new PosBillLine(new PosTicketLine(Article(CoffeeId, "CAFE", 1.00m)), IsSaved: false)));
     }
 
-    private static PosTicketLine Stored(decimal quantity, decimal price, decimal discount)
-        => PosTicketLine.FromStored(new PosStoredLine(CoffeeId, quantity, price, discount: discount), article: null);
+    [Theory]
+    [InlineData(23, 6)]
+    [InlineData(6, 23)]
+    [InlineData(0, 23)]
+    [InlineData(23, 0)]
+    public void Saved_line_keeps_the_price_with_VAT_when_the_rate_of_the_article_changes(int soldRate, int currentRate)
+    {
+        var vatRateId = Guid.NewGuid();
+        var article = new PosArticle(
+            CoffeeId, Guid.NewGuid(), "Café", "Café", "CAFE", null, false, 1.00m,
+            priceIncludesVat: true, vatPercentage: currentRate, defaultQuantity: 1, discount: 0m, vatRateId: vatRateId);
+        var soldNet = decimal.Round(1.00m / (1 + soldRate / 100m), 6);
+
+        var line = PosTicketLine.FromStored(new PosStoredLine(CoffeeId, 1m, soldNet, vatPercentage: soldRate), article);
+
+        Assert.Equal(1.00m, line.DisplayUnitPrice);
+        Assert.Equal(1.00m, line.Total);
+        // The document takes the price with VAT and the current rate, so the net price shown follows that rate
+        Assert.Equal(vatRateId, line.VatRateId);
+        Assert.Equal((decimal)currentRate, line.VatPercentage);
+        Assert.Equal(1.00m, decimal.Round(line.NetUnitPrice * (1 + currentRate / 100m), 4));
+        // The order is still asked for the price it has
+        Assert.Equal(soldNet, line.OrderNetUnitPrice);
+    }
+
+    [Fact]
+    public void Price_left_in_the_order_is_written_at_the_rate_the_order_has()
+    {
+        var article = new PosArticle(
+            CoffeeId, Guid.NewGuid(), "Café", "Café", "CAFE", null, false, 1.23m,
+            priceIncludesVat: true, vatPercentage: 6m, defaultQuantity: 1, discount: 0m, vatRateId: Guid.NewGuid());
+        var line = PosTicketLine.FromStored(new PosStoredLine(CoffeeId, 1m, 1.00m, vatPercentage: 23m), article);
+
+        Assert.Equal(1.00m, line.ToOrderNetUnitPrice(line.NetUnitPrice));
+        Assert.Equal(0.50m, line.ToOrderNetUnitPrice(line.NetUnitPrice / 2m));
+    }
+
+    [Fact]
+    public void Saved_line_is_found_by_its_own_id_among_equal_ones()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var target = new PosBillLine(Stored(2m, 1.00m, 0m, second), IsSaved: true);
+
+        Assert.Equal(1, new PosBill([Stored(2m, 1.00m, 0m, first), Stored(2m, 1.00m, 0m, second)], new PosTicket()).IndexOf(target));
+        Assert.Equal(1, new PosBill([Stored(2m, 1.00m, 0m, first), Stored(7m, 9.00m, 5m, second)], new PosTicket()).IndexOf(target));
+    }
+
+    [Fact]
+    public void A_replaced_line_is_the_last_of_the_equal_ones()
+    {
+        var replaced = new PosBillLine(Stored(5m, 1.00m, 0m, Guid.NewGuid()), IsSaved: true);
+        var bill = new PosBill([Stored(5m, 1.00m, 0m, Guid.NewGuid()), Stored(5m, 1.00m, 0m, Guid.NewGuid())], new PosTicket());
+
+        Assert.Equal(1, bill.IndexOf(replaced));
+    }
+
+    private static PosTicketLine Stored(decimal quantity, decimal price, decimal discount, Guid? orderLineId = null)
+        => PosTicketLine.FromStored(new PosStoredLine(CoffeeId, quantity, price, discount: discount, orderLineId: orderLineId), article: null);
 
     [Fact]
     public void Bill_lists_saved_lines_first_and_marks_each_line()

@@ -4098,5 +4098,7 @@ Tem a certeza que deseja continuar e fechar ano fiscal ativo e criar um novo?
   <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Gaveta</value></data>
   <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>As ações «{0}» e «{1}» têm a mesma tecla: {2}.</value></data>
   <data name="pos_lines_shortcut_none" xml:space="preserve"><value>Sem tecla</value></data>
+  <data name="pos_lines_shortcut_reserved" xml:space="preserve"><value>A tecla {0} não pode ser atribuída à ação «{1}».</value></data>
+  <data name="pos_lines_shortcut_invalid" xml:space="preserve"><value>Os atalhos do ecrã de linhas não são válidos.</value></data>
   <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Ecrã de linhas :: Teclas de atalho</value></data>
 </root>

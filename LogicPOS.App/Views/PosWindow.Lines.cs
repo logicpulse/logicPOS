@@ -60,9 +60,9 @@ public partial class PosWindow
         if (_linesView is null)
         {
             _linesView = new PosLinesView();
-            _linesView.LineSelected += line => RunAfterCell(() => SelectBillLine(IndexOfBillLine(line)));
-            _linesView.CellPressed += (line, field, touch) => RunAfterCell(() => BeginCellEdit(line, field, touch));
-            _linesView.CustomerPressed += () => RunAfterCell(ShowCustomerChoices);
+            _linesView.LineSelected += line => ConfirmCellThenRun(() => SelectBillLine(IndexOfBillLine(line)));
+            _linesView.CellPressed += (line, field, touch) => ConfirmCellThenRun(() => BeginCellEdit(line, field, touch));
+            _linesView.CustomerPressed += () => ConfirmCellThenRun(ShowCustomerChoices);
             AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
             AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
             WatchDialogsForLinesEntry();
@@ -133,7 +133,7 @@ public partial class PosWindow
             ("Reembolso de depósito", "icon_pos_ticketpad_payments.png", "pos_pad_button_grey", ShowVoltaRefund),
             ("Dividir", "icon_pos_ticketpad_split_payments.png", "pos_pad_button_grey", RequestSplit),
             (TablesPadLabel, "icon_pos_retail_view_orders.png", "pos_pad_button_green", ShowOrders),
-            ("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", "pos_pad_button_green", () => FinishLinesOnce(FinishTicketAsync)),
+            ("Finalizar pedido", "icon_pos_retail_ticketpad_finish_order.png", "pos_pad_button_green", () => FinishLinesOnce(SaveLinesAsync)),
             ("Pagamentos", "icon_pos_ticketpad_payments.png", "pos_pad_button_green", () => FinishLinesOnce(RequestPaymentsAsync))
         ];
 
@@ -148,7 +148,7 @@ public partial class PosWindow
         for (var index = 0; index < buttons.Length; index++)
         {
             var item = buttons[index];
-            var button = CreatePadButton(item.Text, item.Icon, item.Style, () => RunAfterCell(item.Click), iconOnly: false, compact: false);
+            var button = CreatePadButton(item.Text, item.Icon, item.Style, () => ConfirmCellThenRun(item.Click), iconOnly: false, compact: false);
             Place(
                 button,
                 left + (index % columns * width),
@@ -247,6 +247,8 @@ public partial class PosWindow
                     }
 
                     FocusLinesEntry();
+                    // After what the dialog still has to do, which may open another one
+                    Dispatcher.UIThread.Post(AddHeldArticles, DispatcherPriority.Input);
                 }
                 else if (args.Property == IsVisibleProperty && ReferenceEquals(dialog, ListOverlay))
                 {

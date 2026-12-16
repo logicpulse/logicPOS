@@ -59,6 +59,63 @@ public sealed class KeypadTypingTests
         Assert.False(_typing.EndsReading(At(3000)));
     }
 
+    [Theory]
+    [InlineData("AB12")]
+    [InlineData("A1")]
+    [InlineData("12")]
+    [InlineData("123")]
+    [InlineData("5")]
+    [InlineData("7B")]
+    [InlineData("AB")]
+    public void A_short_code_gives_back_what_the_keypad_had_and_does_not_confirm(string code)
+    {
+        for (var key = 0; key < code.Length; key++)
+        {
+            _typing.IsReading(At(1000 + key * 15), key == 0 ? "2,00" : "other", char.IsAsciiDigit(code[key]));
+        }
+
+        Assert.True(_typing.EndsReading(At(1000 + code.Length * 15)));
+        Assert.Equal("2,00", _typing.TextBeforeReading);
+    }
+
+    [Fact]
+    public void A_code_with_letters_from_a_slow_reader_does_not_confirm()
+    {
+        _typing.IsReading(At(0), "2,00", isNumber: false);
+        _typing.IsReading(At(45), "2,00");
+
+        Assert.True(_typing.EndsReading(At(90)));
+    }
+
+    [Fact]
+    public void A_short_code_without_Enter_is_a_reading_from_its_second_key()
+    {
+        Assert.False(_typing.IsReading(At(0), "2,00"));
+        Assert.True(_typing.IsReading(At(15), "1"));
+        Assert.Equal("2,00", _typing.TextBeforeReading);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(5)]
+    public void A_person_typing_fast_confirms(int digits)
+    {
+        for (var key = 0; key < digits; key++)
+        {
+            Assert.False(_typing.IsReading(At(key * 60), "1"));
+        }
+
+        Assert.False(_typing.EndsReading(At(digits * 60)));
+    }
+
+    [Fact]
+    public void Enter_without_typing_confirms()
+    {
+        Assert.False(_typing.EndsReading(At(5)));
+    }
+
     private void Read(int from, string text)
     {
         var last = false;
