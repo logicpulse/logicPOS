@@ -3305,6 +3305,10 @@
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
 
+    <Style Selector="TextBlock.bo_status_client">
+        <Setter Property="Margin" Value="0,0,16,0" />
+    </Style>
+
     <Style Selector="TextBlock.bo_status_text">
         <Setter Property="Foreground" Value="#DADADA" />
         <Setter Property="FontSize" Value="11" />
