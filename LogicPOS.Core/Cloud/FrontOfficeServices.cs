@@ -248,9 +248,14 @@ public interface IPosOrderService
 
     Task<IReadOnlyList<PosStoredLine>> ReadLinesAsync(Guid orderId, CancellationToken cancellationToken = default);
 
-    Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, CancellationToken cancellationToken = default);
+    /// <summary>True when the whole line can leave the order, and surely that one, so another takes its place.</summary>
+    bool CanReplaceLine(PosTicketLine line, IReadOnlyList<PosTicketLine> orderLines) => true;
 
-    Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, CancellationToken cancellationToken = default);
+    /// <summary>With <paramref name="orderLineId"/> only that line of the order changes. Without it, the lines with the same article and price.</summary>
+    Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, Guid? orderLineId = null, CancellationToken cancellationToken = default);
+
+    /// <summary>With <paramref name="orderLineId"/> only that line of the order changes. Without it, the first one with the same values.</summary>
+    Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, Guid? orderLineId = null, CancellationToken cancellationToken = default);
 
     Task<PosDocumentResult> ChangeTableAsync(Guid orderId, Guid newTableId, CancellationToken cancellationToken = default);
 

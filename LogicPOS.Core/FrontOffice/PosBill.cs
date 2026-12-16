@@ -26,7 +26,8 @@ public sealed class PosBill
 
     /// <summary>
     /// Where the line is now, or -1. Saved lines are read again after each change of the order, so without the
-    /// same object the line is the one with the same values, or at least the same article, price and discount.
+    /// same object the line is the one with the same id. A line that was replaced in the order has another id and
+    /// is the last one with the same values, or at least the same article, price and discount.
     /// </summary>
     public int IndexOf(PosBillLine target)
     {
@@ -34,16 +35,19 @@ public sealed class PosBill
         var index = Find(line => ReferenceEquals(line, target.Line));
         if (index < 0 && target.IsSaved)
         {
-            index = Find(line => IsSame(line) && line.Quantity == target.Line.Quantity);
-            index = index < 0 ? Find(IsSame) : index;
+            var id = target.Line.OrderLineId;
+            index = id is null ? -1 : Find(line => line.OrderLineId == id);
+            index = index < 0 ? Find(line => IsSame(line) && line.Quantity == target.Line.Quantity, last: id is not null) : index;
+            index = index < 0 ? Find(IsSame, last: id is not null) : index;
         }
 
         return index;
 
-        int Find(Func<PosTicketLine, bool> matches)
+        int Find(Func<PosTicketLine, bool> matches, bool last = false)
         {
-            for (var position = 0; position < lines.Count; position++)
+            for (var step = 0; step < lines.Count; step++)
             {
+                var position = last ? lines.Count - 1 - step : step;
                 if (lines[position].IsSaved == target.IsSaved && matches(lines[position].Line))
                 {
                     return position;

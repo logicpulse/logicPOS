@@ -1,4 +1,5 @@
-﻿using Avalonia.Automation;
+﻿using System.Diagnostics;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -22,6 +23,8 @@ public partial class PosWindow
     private Key _shortcutKey;
     private TimeSpan _shortcutAt;
     private bool _finishingLines;
+    private bool _savingLines;
+    private readonly List<PosArticle> _heldArticles = [];
     private readonly KeypadTyping _keypadTyping = new();
 
     /// <summary>Read once, like the screen: a change in the settings applies the next time the front office opens.</summary>
@@ -44,16 +47,13 @@ public partial class PosWindow
         }
     }
 
-    private Button? ShortcutButton(PosShortcutAction action) => action switch
+    private Button? ShortcutButton(PosShortcutAction action)
     {
-        PosShortcutAction.Quantity => _padButtons.GetValueOrDefault("Quantidade"),
-        PosShortcutAction.Price => _padButtons.GetValueOrDefault("Preço"),
-        PosShortcutAction.Discount => _padButtons.GetValueOrDefault("Desconto"),
-        PosShortcutAction.Customer => _linesView?.CustomerButton,
-        PosShortcutAction.Orders => _padButtons.GetValueOrDefault(TablesPadLabel),
-        PosShortcutAction.Drawer => _toolbarButtons.GetValueOrDefault("Gaveta"),
-        _ => _padButtons.GetValueOrDefault("Pagamentos")
-    };
+        var caption = PosShortcutCaptions.Of(action, UsesRetailOrderVocabulary()).Button;
+        return action == PosShortcutAction.Customer
+            ? _linesView?.CustomerButton
+            : _padButtons.GetValueOrDefault(caption) ?? _toolbarButtons.GetValueOrDefault(caption);
+    }
 
     private void ShowShortcutKeys()
     {
@@ -120,7 +120,10 @@ public partial class PosWindow
         return true;
     }
 
-    /// <summary>On the lines screen the numbers of the keyboard work the keypad dialogs that the shortcuts open.</summary>
+    /// <summary>
+    /// On the lines screen the numbers of the keyboard work the keypad dialogs that the shortcuts open.
+    /// A reading made there neither changes the value nor confirms it.
+    /// </summary>
     private void HandleKeypadKey(KeyEventArgs e)
     {
         var pricing = PricePad.IsVisible;
@@ -130,10 +133,21 @@ public partial class PosWindow
             return;
         }
 
-        var now = TimeSpan.FromMilliseconds(Environment.TickCount64);
-        if (e.Key is Key.Enter or Key.Return)
+        // The steps of TickCount64 are as long as the time between two keys of a reader
+        var now = Stopwatch.GetElapsedTime(0);
+        if (e.Key is Key.Enter or Key.Return or Key.Tab)
         {
-            e.Handled = _keypadTyping.EndsReading(now);
+            var ends = _keypadTyping.EndsReading(now);
+            if (ends)
+            {
+                ShowKeypadText(pricing, _keypadTyping.TextBeforeReading);
+            }
+
+            if (ends || e.Key != Key.Tab)
+            {
+                e.Handled = ends;
+            }
+
             return;
         }
 
@@ -153,16 +167,25 @@ public partial class PosWindow
             return;
         }
 
-        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift) || KeypadTyping.CaptionOf(e.KeySymbol) is not { } caption)
+        // A space typed by a person presses the button that has the focus
+        if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift)
+            || e.KeySymbol is not { Length: 1 } symbol
+            || char.IsControl(symbol[0])
+            || (e.Key == Key.Space && _keypadTyping.IsTyping(now) == false))
         {
             return;
         }
 
         e.Handled = true;
+        var caption = KeypadTyping.CaptionOf(symbol);
         var shown = (pricing ? PriceEntry.Text : _keypadValue?.Text) ?? string.Empty;
-        if (_keypadTyping.IsReading(now, shown))
+        if (_keypadTyping.IsReading(now, shown, isNumber: caption is not null))
         {
             ShowKeypadText(pricing, _keypadTyping.TextBeforeReading);
+        }
+        else if (caption is null)
+        {
+            return;
         }
         else if (pricing)
         {
@@ -220,6 +243,63 @@ public partial class PosWindow
         {
             _shortcutKey = Key.None;
         }
+    }
+
+    /// <summary>Saves the new lines. An article that arrives meanwhile waits: it would leave with the lines already sent.</summary>
+    private async Task<bool> SaveLinesAsync()
+    {
+        _savingLines = UsesLinesScreen;
+        try
+        {
+            return await FinishTicketAsync();
+        }
+        finally
+        {
+            _savingLines = false;
+            AddHeldArticles();
+        }
+    }
+
+    /// <summary>One that asks for its price waits for the open dialog to close.</summary>
+    private void AddHeldArticles()
+    {
+        while (_savingLines == false
+            && _heldArticles.Count > 0
+            && (_heldArticles[0].RequiresPriceEntry == false || IsLinesDialogOpen() == false))
+        {
+            var article = _heldArticles[0];
+            _heldArticles.RemoveAt(0);
+            AddArticle(article);
+        }
+    }
+
+    /// <summary>
+    /// An article that arrives while the bill is saved on the way to the payment is of this customer, so it is
+    /// saved as well before the payment opens. False when the payment must not open.
+    /// </summary>
+    private async Task<bool> SaveBeforePaymentAsync()
+    {
+        do
+        {
+            if (await SaveLinesAsync() == false)
+            {
+                return false;
+            }
+
+            // A code is still arriving: the rest of its keys would go to the payment
+            while (UsesLinesScreen && _scanner.IsReading && (_readerBurst.IsReader || IsLinesEntryFocused == false))
+            {
+                await Task.Delay(20);
+            }
+
+            if (_heldArticles.Count > 0 || (UsesLinesScreen && _pendingPriceArticle is not null))
+            {
+                return false;
+            }
+        }
+        while (UsesLinesScreen && _ticket.HasLines);
+
+        return true;
     }
 
     /// <summary>A second press while the bill is being saved would save the new lines twice.</summary>

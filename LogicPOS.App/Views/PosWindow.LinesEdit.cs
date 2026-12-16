@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LogicPOS.App.Hardware;
 using LogicPOS.Core.FrontOffice;
+using LogicPOS.Globalization;
 
 namespace LogicPOS.App.Views;
 
@@ -241,7 +242,7 @@ public partial class PosWindow
     }
 
     /// <summary>Runs what the operator pressed after the open cell is confirmed, and not at all if it was refused.</summary>
-    private async void RunAfterCell(Action action)
+    private async void ConfirmCellThenRun(Action action)
     {
         var commit = _pressCommit;
         _pressCommit = null;
@@ -330,6 +331,23 @@ public partial class PosWindow
                 }
             },
             DispatcherPriority.Input);
+    }
+
+    private void RequestDeleteNewLine()
+        => ShowQuestion(
+            TicketPrompt.DeleteNewLine,
+            PreferenceLabels.Text(ResourceNames.WINDOW_TITLE_DIALOG_DELETE_RECORD, "Eliminar Registo"),
+            PreferenceLabels.Text(ResourceNames.DIALOG_MESSAGE_DELETE_RECORD, "Confirma que deseja eliminar o registo selecionado?"),
+            question: true,
+            confirmText: "Sim",
+            showCancel: true);
+
+    /// <summary>Only the selected line leaves the bill. The other new lines stay, with the next one selected.</summary>
+    private void DeleteNewLine()
+    {
+        _ticket.RemoveIndexes([_ticket.SelectedIndex]);
+        _orderListMode = _ticket.HasLines == false;
+        RefreshTicket();
     }
 
     /// <summary>Used by the ticket dialogs and by the cells. Without a saved line it changes the selected new one.</summary>

@@ -4,6 +4,8 @@ namespace LogicPOS.Core.FrontOffice;
 
 public sealed class PosTicketLine
 {
+    private decimal? _orderNetUnitPrice;
+
     public PosTicketLine(PosArticle article)
     {
         ArticleId = article.Id;
@@ -19,6 +21,9 @@ public sealed class PosTicketLine
         NetUnitPrice = DocumentLineCalculator.ToNetUnitPrice(ShelfUnitPrice, VatPercentage, PriceIncludesVat);
         ClassAcronym = article.ClassAcronym;
     }
+
+    /// <summary>The line of the saved order it was read from, or null when it is new or that is not known.</summary>
+    public Guid? OrderLineId { get; private init; }
 
     public Guid ArticleId { get; }
 
@@ -43,6 +48,15 @@ public sealed class PosTicketLine
     public decimal ShelfUnitPrice { get; private set; }
 
     public decimal NetUnitPrice { get; set; }
+
+    /// <summary>The net price the saved order has for this line. The order is asked for it when the line changes there.</summary>
+    public decimal OrderNetUnitPrice => _orderNetUnitPrice ?? NetUnitPrice;
+
+    /// <summary>A net price of this line at the VAT rate the saved order has, which the article may no longer have.</summary>
+    public decimal ToOrderNetUnitPrice(decimal netUnitPrice)
+        => netUnitPrice == NetUnitPrice || NetUnitPrice == 0m
+            ? OrderNetUnitPrice
+            : (netUnitPrice * OrderNetUnitPrice / NetUnitPrice).ToStoredPrecision();
 
     public decimal DisplayUnitPrice => PriceIncludesVat
         ? ShelfUnitPrice
@@ -85,19 +99,26 @@ public sealed class PosTicketLine
 
         var line = new PosTicketLine(article)
         {
+            OrderLineId = stored.OrderLineId,
             Quantity = stored.Quantity,
-            NetUnitPrice = stored.NetUnitPrice
+            NetUnitPrice = stored.NetUnitPrice,
+            _orderNetUnitPrice = stored.NetUnitPrice
         };
         if (stored.Discount is decimal discount)
         {
             line.Discount = discount;
         }
 
-        // The order only keeps the net price. One that is not the catalog's was changed in the sale,
-        // and it is the price with VAT that the screen shows and the document bills.
-        if (line.PriceIncludesVat
+        // The order only keeps the net price, at the rate the article had when it was sold. What the customer was
+        // told is the price with VAT, and the document bills it at the rate the article has now.
+        if (line.PriceIncludesVat && stored.VatPercentage is decimal soldVat && soldVat != line.VatPercentage)
+        {
+            line.SetDisplayPrice(decimal.Round(stored.NetUnitPrice * (1 + soldVat / 100m), 4));
+        }
+        else if (line.PriceIncludesVat
             && decimal.Round(ToNetUnitPrice(line.ShelfUnitPrice, line.VatPercentage, true), 4) != decimal.Round(stored.NetUnitPrice, 4))
         {
+            // Not the catalog's: it was changed in the sale
             line.ShelfUnitPrice = decimal.Round(stored.NetUnitPrice * (1 + line.VatPercentage / 100m), 4);
         }
 

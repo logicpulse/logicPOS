@@ -136,6 +136,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
     {
         None,
         Delete,
+        DeleteNewLine,
         DeleteOrderLine,
         DeleteOpenOrder,
         DeleteOpenOrdersAll,
@@ -918,7 +919,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         };
         if (click is not null)
         {
-            button.Click += (_, _) => RunAfterCell(click);
+            button.Click += (_, _) => ConfirmCellThenRun(click);
         }
 
         return button;
@@ -3114,6 +3115,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void AddArticle(PosArticle article)
     {
+        if (_savingLines)
+        {
+            _heldArticles.Add(article);
+            return;
+        }
+
         if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
         {
             ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
@@ -3223,7 +3230,8 @@ public partial class PosWindow : UserControl, IOfficeSurface
         try
         {
             var orders = services.GetRequiredService<IPosOrderService>();
-            error = await PosOrderLineChange.ApplyAsync(orders, orderId, _currentTable?.Id, line, quantity, netUnitPrice, nextDiscount);
+            var keepOneLine = UsesLinesScreen && orders.CanReplaceLine(line, _orderLines);
+            error = await PosOrderLineChange.ApplyAsync(orders, orderId, _currentTable?.Id, line, quantity, netUnitPrice, nextDiscount, keepOneLine);
         }
         catch (Exception exception)
         {
@@ -3689,7 +3697,14 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 continue;
             }
 
-            var reduced = await orders.SetLineRemainingAsync(orderId, line.ArticleId, line.NetUnitPrice, line.Quantity, next.Quantity, next.NetUnitPrice);
+            var reduced = await orders.SetLineRemainingAsync(
+                orderId,
+                line.ArticleId,
+                line.OrderNetUnitPrice,
+                line.Quantity,
+                next.Quantity,
+                line.ToOrderNetUnitPrice(next.NetUnitPrice),
+                line.OrderLineId);
             if (reduced.Succeeded == false)
             {
                 _splitNotice.Text = reduced.Error ?? "Não foi possível reduzir a ordem.";
@@ -4567,7 +4582,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        var result = await services.GetRequiredService<IPosOrderService>().MoveLineAsync(orderId, table.Id, line.ArticleId, line.NetUnitPrice);
+        var result = await services.GetRequiredService<IPosOrderService>().MoveLineAsync(orderId, table.Id, line.ArticleId, line.OrderNetUnitPrice);
         if (result.Succeeded == false)
         {
             ShowQuestion(TicketPrompt.Notice, "Mover linha", result.Error ?? "Não foi possível mover a linha.", question: false, confirmText: "Ok", showCancel: false);
@@ -4819,6 +4834,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         if (_ticket.HasLines == false)
         {
+            return;
+        }
+
+        if (UsesLinesScreen)
+        {
+            RequestDeleteNewLine();
             return;
         }
 
@@ -5433,7 +5454,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         }
 
         // GTK: an open ticket is finished into the table order before paying the order
-        if (_ticket.HasLines && await FinishTicketAsync() == false)
+        if (_ticket.HasLines && await SaveBeforePaymentAsync() == false)
         {
             return;
         }
@@ -5466,7 +5487,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
                         }
 
                         var line = _orderLines[paidLine.Index];
-                        var reduced = await orders.ReduceLineAsync(partialOrderId, line.ArticleId, line.NetUnitPrice, paidLine.Quantity);
+                        var reduced = await orders.ReduceLineAsync(partialOrderId, line.ArticleId, line.OrderNetUnitPrice, paidLine.Quantity, line.OrderLineId);
                         if (reduced.Succeeded == false)
                         {
                             await ReloadCurrentTableAsync();
@@ -6033,6 +6054,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 _ticket.Clear();
                 _orderListMode = true;
                 RefreshTicket();
+                break;
+            case TicketPrompt.DeleteNewLine:
+                DeleteNewLine();
                 break;
             case TicketPrompt.DeleteOpenOrder:
                 if (TryReadDeleteReason(out var deleteReason) == false)

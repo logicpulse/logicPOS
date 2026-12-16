@@ -29,28 +29,7 @@ public sealed record PosShortcutProblem(
     PosShortcutProblemKind Kind,
     PosShortcutAction Action = default,
     PosShortcutAction Other = default,
-    string Key = "")
-{
-    public string Message => Kind switch
-    {
-        PosShortcutProblemKind.Duplicate =>
-            $"As ações «{Name(Action)}» e «{Name(Other)}» têm a mesma tecla: {Key}.",
-        PosShortcutProblemKind.Reserved =>
-            $"A tecla {Key} não pode ser atribuída à ação «{Name(Action)}».",
-        _ => "Os atalhos do ecrã de linhas não são válidos."
-    };
-
-    private static string Name(PosShortcutAction action) => action switch
-    {
-        PosShortcutAction.Quantity => "Quantidade",
-        PosShortcutAction.Price => "Preço",
-        PosShortcutAction.Discount => "Desconto",
-        PosShortcutAction.Customer => "Cliente",
-        PosShortcutAction.Orders => "Ordens",
-        PosShortcutAction.Drawer => "Gaveta",
-        _ => "Pagamentos"
-    };
-}
+    string Key = "");
 
 /// <summary>
 /// Shortcut keys of the lines screen, kept in one preference such as <c>Quantity=F3;Drawer=</c>.

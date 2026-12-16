@@ -4065,5 +4065,7 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   <data name="pos_lines_shortcut_drawer" xml:space="preserve"><value>Drawer</value></data>
   <data name="pos_lines_shortcut_duplicate" xml:space="preserve"><value>The actions “{0}” and “{1}” have the same key: {2}.</value></data>
   <data name="pos_lines_shortcut_none" xml:space="preserve"><value>No key</value></data>
+  <data name="pos_lines_shortcut_reserved" xml:space="preserve"><value>The key {0} cannot be assigned to the action “{1}”.</value></data>
+  <data name="pos_lines_shortcut_invalid" xml:space="preserve"><value>The shortcuts of the lines screen are not valid.</value></data>
   <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Lines screen :: Shortcut keys</value></data>
 </root>

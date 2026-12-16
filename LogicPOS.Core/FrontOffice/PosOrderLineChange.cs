@@ -7,7 +7,10 @@ public static class PosOrderLineChange
 {
     private const string Failure = "Não foi possível alterar a ordem.";
 
-    /// <summary>Returns the error to show, or null when the order has the new values.</summary>
+    /// <summary>
+    /// Returns the error to show, or null when the order has the new values. A bigger quantity goes to the order as
+    /// another line with the difference, unless <paramref name="keepOneLine"/> asks for the line to be replaced.
+    /// </summary>
     public static async Task<string?> ApplyAsync(
         IPosOrderService orders,
         Guid orderId,
@@ -15,15 +18,18 @@ public static class PosOrderLineChange
         PosTicketLine line,
         decimal quantity,
         decimal netUnitPrice,
-        decimal discount)
+        decimal discount,
+        bool keepOneLine = false)
     {
-        // Stored lines are matched by article and unit price, so a price/discount change replaces the whole line
-        var replaceLine = netUnitPrice != line.NetUnitPrice || discount != line.Discount;
+        // The order cannot change the price, the discount nor add to a line, so those replace the whole line
+        var replaceLine = netUnitPrice != line.NetUnitPrice
+            || discount != line.Discount
+            || (keepOneLine && quantity > line.Quantity);
         var reduce = replaceLine ? line.Quantity : Math.Max(0m, line.Quantity - quantity);
         var add = replaceLine ? quantity : Math.Max(0m, quantity - line.Quantity);
         if (reduce > 0m)
         {
-            var reduced = await orders.ReduceLineAsync(orderId, line.ArticleId, line.NetUnitPrice, reduce);
+            var reduced = await orders.ReduceLineAsync(orderId, line.ArticleId, line.OrderNetUnitPrice, reduce, line.OrderLineId);
             if (reduced.Succeeded == false)
             {
                 return reduced.Error ?? Failure;
@@ -38,10 +44,20 @@ public static class PosOrderLineChange
         var unitPrice = netUnitPrice == line.NetUnitPrice
             ? line.DisplayUnitPrice
             : DocumentReopenedLinePrice.FromStoredNet(netUnitPrice, line.VatPercentage, line.PriceIncludesVat).UnitPrice;
-        var saved = await orders.SaveAsync(orderId, [Stored(line, add, netUnitPrice, unitPrice, discount)], tableId);
-        if (saved.Succeeded)
+        string? error;
+        try
         {
-            return null;
+            var saved = await orders.SaveAsync(orderId, [Stored(line, add, netUnitPrice, unitPrice, discount)], tableId);
+            if (saved.Succeeded)
+            {
+                return null;
+            }
+
+            error = saved.Error;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
         }
 
         // The line already left the order: without this a refused change would lose it
@@ -50,7 +66,7 @@ public static class PosOrderLineChange
             await orders.SaveAsync(orderId, [Stored(line, reduce, line.NetUnitPrice, line.DisplayUnitPrice, line.Discount)], tableId);
         }
 
-        return saved.Error ?? Failure;
+        return error ?? Failure;
     }
 
     private static PosStoredLine Stored(PosTicketLine line, decimal quantity, decimal netUnitPrice, decimal unitPrice, decimal discount)

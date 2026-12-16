@@ -167,7 +167,7 @@ public partial class SettingsPage : UserControl
                 var input = AddField(row);
                 if (input is PosShortcutsField shortcuts)
                 {
-                    blocks.AddRange(shortcuts.Boxes.Select(item => ((Control)CompanySetupWindow.Labelled(
+                    blocks.AddRange(shortcuts.LabelledLists.Select(item => ((Control)CompanySetupWindow.Labelled(
                         new TextBlock { Classes = { "bo_new_doc_caption" }, Text = item.Label }, null, item.Box), false)));
                     continue;
                 }

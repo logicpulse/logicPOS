@@ -23,7 +23,8 @@ public sealed class PosStoredLine
         decimal? discount = null,
         string? designation = null,
         decimal? vatPercentage = null,
-        string? code = null)
+        string? code = null,
+        Guid? orderLineId = null)
     {
         ArticleId = articleId;
         Quantity = quantity;
@@ -35,7 +36,11 @@ public sealed class PosStoredLine
         Designation = designation;
         VatPercentage = vatPercentage;
         Code = code;
+        OrderLineId = orderLineId;
     }
+
+    /// <summary>The line of the saved order this one was read from, or null when that is not known.</summary>
+    public Guid? OrderLineId { get; }
 
     public string? TicketKey { get; }
 
@@ -388,10 +393,11 @@ public sealed class PosOrderService : IPosOrderService
             discount: detail.Discount,
             designation: detail.Designation,
             vatPercentage: detail.Vat,
-            code: detail.Code)).ToList();
+            code: detail.Code,
+            orderLineId: detail.Id)).ToList();
     }
 
-    public async Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, CancellationToken cancellationToken = default)
+    public async Task<PosDocumentResult> ReduceLineAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, Guid? orderLineId = null, CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
@@ -404,10 +410,16 @@ public sealed class PosOrderService : IPosOrderService
             return PosDocumentResult.Fail("Ordem não encontrada.");
         }
 
+        if (orderLineId is Guid lineId
+            && order.Tickets!.SelectMany(ticket => ticket.Details!).Any(item => IsLine(item, articleId, unitPrice, lineId)) == false)
+        {
+            return PosDocumentResult.Fail("Linha da ordem não encontrada.");
+        }
+
         var remaining = quantity;
         foreach (var ticket in order.Tickets!.ToList())
         {
-            foreach (var detail in ticket.Details!.Where(item => item.IsDeleted == false && item.ArticleId == articleId && item.Price == unitPrice).ToList())
+            foreach (var detail in ticket.Details!.Where(item => IsLine(item, articleId, unitPrice, orderLineId)).ToList())
             {
                 if (remaining <= 0)
                 {
@@ -433,7 +445,7 @@ public sealed class PosOrderService : IPosOrderService
         return PosDocumentResult.Ok(string.Empty);
     }
 
-    public async Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, CancellationToken cancellationToken = default)
+    public async Task<PosDocumentResult> SetLineRemainingAsync(Guid orderId, Guid articleId, decimal unitPrice, decimal quantity, decimal remainingQuantity, decimal remainingNetUnitPrice, Guid? orderLineId = null, CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
@@ -451,9 +463,7 @@ public sealed class PosOrderService : IPosOrderService
         foreach (var ticket in order.Tickets ?? [])
         {
             detail = ticket.Details?.FirstOrDefault(item =>
-                item.IsDeleted == false
-                && item.ArticleId == articleId
-                && item.Price == unitPrice
+                IsLine(item, articleId, unitPrice, orderLineId)
                 && item.Quantity == quantity);
             if (detail is not null)
             {
@@ -488,6 +498,12 @@ public sealed class PosOrderService : IPosOrderService
         await database.SaveChangesAsync(cancellationToken);
         return PosDocumentResult.Ok(string.Empty);
     }
+
+    private static bool IsLine(OrderDetail detail, Guid articleId, decimal unitPrice, Guid? orderLineId)
+        => detail.IsDeleted == false
+            && detail.ArticleId == articleId
+            && detail.Price == unitPrice
+            && (orderLineId is null || detail.Id == orderLineId);
 
     public async Task<PosDocumentResult> ChangeTableAsync(Guid orderId, Guid newTableId, CancellationToken cancellationToken = default)
     {
