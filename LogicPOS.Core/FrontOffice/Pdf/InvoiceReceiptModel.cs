@@ -12,7 +12,7 @@ public sealed class InvoiceReceiptModel : DocumentModel
 
     protected override void DesignFinalTable(ColumnDescriptor xcolumn)
     {
-        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).ShowEntire().Table(finalTable =>
+        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).PreventPageBreak().Table(finalTable =>
         {
             finalTable.ColumnsDefinition(columns => { columns.ConstantColumn(18, Unit.Centimetre); });
 
@@ -34,7 +34,7 @@ public sealed class InvoiceReceiptModel : DocumentModel
 
 
                 table.Cell().PaddingRight(6).Border(0.5f).BorderColor(Color.FromRGB(192, 194, 196))
-                    .Height(3, Unit.Centimetre)
+                    .MinHeight(3, Unit.Centimetre)
                     .Padding(6).Table(tb =>
                     {
                         tb.ColumnsDefinition(columns =>

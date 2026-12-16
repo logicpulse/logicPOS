@@ -12,7 +12,7 @@ public class InvoiceModel : DocumentModel
 
     protected override void DesignFinalTable(ColumnDescriptor xcolumn)
     {
-        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).ShowEntire().Table(finalTable =>
+        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).PreventPageBreak().Table(finalTable =>
         {
             finalTable.ColumnsDefinition(columns => { columns.ConstantColumn(18, Unit.Centimetre); });
 
