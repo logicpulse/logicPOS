@@ -1,4 +1,5 @@
-﻿using LogicPOS.Application.Features.System;
+﻿using LogicPOS.Domain.Entities.Finance.Calculations;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Core.Authentication;
 using LogicPOS.Core.Fiscal;
 using LogicPOS.Domain.Entities;
@@ -100,7 +101,8 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
                     Designation = detail.Designation,
                     Tax = detail.Tax.Percentage,
                     TaxDesignation = detail.Tax.Designation,
-                    Quantity = detail.Quantity,
+                    Quantity = detail.TaxBase != null ? VatOnlyNote.DeclaredQuantity : detail.Quantity,
+                    TaxBase = detail.TaxBase,
                     Unit = detail.Unit,
                     UnitPrice = detail.Price,
                     Discount = detail.Discount,
@@ -184,7 +186,8 @@ public sealed class LocalThermalPrintSource : IThermalPrintSource
             CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(storedCustomerFiscal),
             CustomerCountry = document.CustomerCountry,
             IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(Value("COMPANY_FISCALNUMBER")),
-            CountryCode = document.CustomerCountry
+            CountryCode = document.CustomerCountry,
+            TaxBreakdown = await LocalAtQrTaxes.ReadAsync(database, documentId, storedAtQr, cancellationToken)
         };
         FiscalQrOnPrint.ResolveForPrint(
             storedAtQr,

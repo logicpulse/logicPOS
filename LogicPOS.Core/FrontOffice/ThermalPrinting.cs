@@ -66,6 +66,8 @@ public sealed class ThermalDocumentLine
     public decimal Tax { get; init; }
 
     public string? TaxDesignation { get; init; }
+    /// <summary>Taxable base of a line that corrects only VAT; null on every other line.</summary>
+    public decimal? TaxBase { get; set; }
 
     public decimal Quantity { get; set; }
 

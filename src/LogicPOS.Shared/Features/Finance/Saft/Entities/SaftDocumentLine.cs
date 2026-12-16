@@ -20,7 +20,9 @@ public record SaftDocumentLine {
     public string? TaxExemptionReason { get; init; } 
     public string? TaxExemptionCode { get; init; }
     public decimal SettlementAmount { get; init; } 
-    public decimal TaxPayable => Amount * (Tax.Percentage / 100);
+    /// <summary>Unit taxable base of a line that corrects only VAT. Such a line has no price and no amount.</summary>
+    public decimal? TaxBase { get; init; }
+    public decimal TaxPayable => TaxBase.HasValue ? TotalTax : Amount * (Tax.Percentage / 100);
     public decimal Price { get; init; }
     public decimal TotalDiscount { get; init; }
     public decimal TotalNet { get; init; }

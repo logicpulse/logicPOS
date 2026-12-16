@@ -33,6 +33,8 @@
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Left" Classes="bo_new_doc_options">
                         <CheckBox x:Name="DraftBox" Classes="bo_new_doc_draft" Content="Guardar como rascunho" IsCheckedChanged="OnDraftChanged" />
+                        <CheckBox x:Name="VatOnlyBox" Classes="bo_new_doc_draft" Content="Corrigir só o IVA" IsVisible="False" IsCheckedChanged="OnVatOnlyChanged"
+                                  ToolTip.Tip="A nota leva apenas a diferença de IVA. O valor dos artigos e o stock não mudam." />
                         <CheckBox x:Name="TransportBox" Classes="bo_new_doc_draft" Content="Dados de transporte" IsVisible="False" IsCheckedChanged="OnTransportChanged" />
                         <Button x:Name="TransportButton" Classes="bo_line_icon bo_transport_icon" IsVisible="False" Click="OnOpenTransportClick" ToolTip.Tip="Editar dados de transporte">
                             <Image Classes="bo_line_icon_image bo_transport_icon"
@@ -240,7 +242,7 @@
                             <DockPanel Classes="bo_new_doc_search">
                                 <StackPanel Classes="bo_new_doc_article_tools" DockPanel.Dock="Right">
                                     <ContentControl x:Name="SearchFamilyFilter" MaxWidth="220" VerticalAlignment="Center" />
-                                    <Button Classes="bo_new_doc_tool" Click="OnNewArticleClick" ToolTip.Tip="Novo artigo">
+                                    <Button x:Name="NewArticleButton" Classes="bo_new_doc_tool" Click="OnNewArticleClick" ToolTip.Tip="Novo artigo">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <svg:Svg Classes="bo_line_icon_image"
                                                      Path="avares://LogicPOS.App/Assets/Images/Listing/botao_novo_b.svg" />
@@ -254,7 +256,7 @@
                                             <TextBlock Text="Série" VerticalAlignment="Center" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Classes="bo_line_icon" Click="OnOpenArticlePad" ToolTip.Tip="Escolher">
+                                    <Button x:Name="ArticlePadButton" Classes="bo_line_icon" Click="OnOpenArticlePad" ToolTip.Tip="Escolher">
                                         <svg:Svg Classes="bo_line_icon_image" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_ver_b.svg" />
                                     </Button>
                                     <Border Classes="bo_new_doc_total_box">
@@ -283,7 +285,7 @@
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
-                                <Border Classes="bo_new_doc_search_field">
+                                <Border x:Name="ArticleSearchField" Classes="bo_new_doc_search_field">
                                     <DockPanel>
                                         <Button x:Name="ArticleSearchClear"
                                                 Classes="bo_listing_search_clear"
@@ -345,6 +347,7 @@
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
+                            <views:VatCorrectionPanel x:Name="VatCorrections" IsVisible="False" />
                             <StackPanel x:Name="LinesEmpty" Classes="bo_new_doc_empty">
                                 <svg:Svg Classes="bo_new_doc_empty_icon"
                                          Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_artigos_artigos.svg" />

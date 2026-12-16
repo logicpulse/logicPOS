@@ -55,7 +55,11 @@ public static class PortugalAtFiscalMarks
         }
 
         AtQrTaxBreakdown breakdown;
-        if (document.TotalNet == 0m && document.TotalTax == 0m)
+        if (document.TaxBreakdown is not null)
+        {
+            breakdown = document.TaxBreakdown;
+        }
+        else if (document.TotalNet == 0m && document.TotalTax == 0m)
         {
             breakdown = AtQrTaxBreakdown.Empty;
         }

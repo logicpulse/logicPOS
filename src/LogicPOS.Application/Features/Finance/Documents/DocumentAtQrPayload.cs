@@ -1,4 +1,5 @@
-﻿using LogicPOS.Domain.Entities.Finance.Calculations;
+﻿using LogicPOS.Domain.Entities;
+using LogicPOS.Domain.Entities.Finance.Calculations;
 using LogicPOS.Shared.Features.Software;
 
 namespace LogicPOS.Application.Features.Finance.Documents;
@@ -61,6 +62,16 @@ public sealed record AtQrTaxBreakdown(
             .ToArray();
         return new AtQrTaxBreakdown(list, nonSubject);
     }
+
+    /// <summary>The VAT of a document by region and rate, read from its own lines.</summary>
+    public static AtQrTaxBreakdown FromDetails(IEnumerable<DocumentDetail>? details)
+        => FromLines((details ?? [])
+            .Where(detail => detail.Tax is not null)
+            .Select(detail => (
+                detail.Tax.CountryRegion,
+                detail.Tax.Code,
+                detail.DeclaredTaxableBase,
+                detail.TotalTax)));
 
     /// <summary>
     /// Payment / receipt with no per-rate VAT discrimination (spec field L — “recibos gerais

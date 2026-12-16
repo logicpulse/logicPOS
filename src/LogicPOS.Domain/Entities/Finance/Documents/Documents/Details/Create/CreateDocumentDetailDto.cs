@@ -11,4 +11,5 @@ public record CreateDocumentDetailDto(Guid ArticleId,
                                       string Country2Code,
                                       string? SerialNumber,
                                       bool UseAgtRounding = false,
-                                      bool PriceIncludesVat = false);
+                                      bool PriceIncludesVat = false,
+                                      decimal? VatOnlyAmount = null);

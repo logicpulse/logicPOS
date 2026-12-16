@@ -114,7 +114,7 @@ public record Document
                 Code = group.First().Tax.Code,
                 Designation = group.First().Tax.Designation,
                 Rate = group.First().Tax.Percentage,
-                Base = group.Sum(d => d.TotalNet),
+                Base = group.Sum(d => d.TaxBase ?? d.TotalNet),
                 Total = group.Sum(d => d.TotalTax)
             };
             taxResumes.Add(resume);
@@ -142,6 +142,8 @@ public record DocumentDetail
     public string? Notes { get; set; }
     public decimal Discount { get; set; }
     public string? SerialNumber { get; set; }
+    /// <summary>Taxable base of a line that corrects only VAT; null on every other line.</summary>
+    public decimal? TaxBase { get; set; }
 }
 
 public record PaymentMethod

@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using LogicPOS.Application.Features.Finance.Documents;
+using System.Reflection;
 using System.Net;
 using System.Net.Mail;
 using System.Net.Mime;
@@ -40,7 +41,8 @@ public sealed class PosSaleLine
         string? serialNumber = null,
         decimal? unitPrice = null,
         bool priceWithVat = false,
-        Guid? vatExemptionId = null)
+        Guid? vatExemptionId = null,
+        decimal? vatOnlyAmount = null)
     {
         ArticleId = articleId;
         Quantity = quantity;
@@ -52,7 +54,11 @@ public sealed class PosSaleLine
         UnitPrice = unitPrice ?? netUnitPrice;
         PriceWithVat = priceWithVat;
         VatExemptionId = vatExemptionId;
+        VatOnlyAmount = vatOnlyAmount;
     }
+
+    /// <summary>VAT to correct on a credit or debit note that changes only the VAT; null on every other line.</summary>
+    public decimal? VatOnlyAmount { get; }
 
     public Guid ArticleId { get; }
 
@@ -341,7 +347,8 @@ public static class PosDocumentRules
                 "OR", "PF", "PP", "FP"
             ],
             // CreditNote — FT / FS / FR (InvoiceWayBill omitted: no Avalonia acronym)
-            "NC" => ["FT", "FS", "FR"],
+            // Debit note rectifies the same documents
+            "NC" or "ND" => ["FT", "FS", "FR"],
             // MovementOfGoods + WorkingDocuments (conference / consignation)
             "GR" or "GT" or "GA" or "GC" or "GD" or "CM" or "DC" or "FC" =>
             [
@@ -1105,8 +1112,12 @@ public sealed class PosCopiedLine
         bool priceIncludesVat = false,
         string? serialNumber = null,
         string? notes = null,
-        Guid? vatExemptionId = null)
+        Guid? vatExemptionId = null,
+        decimal? taxableBase = null,
+        decimal vatAmount = 0m)
     {
+        TaxableBase = taxableBase;
+        VatAmount = vatAmount;
         ArticleId = articleId;
         Code = code;
         Designation = designation;
@@ -1136,6 +1147,11 @@ public sealed class PosCopiedLine
     public Guid VatRateId { get; }
 
     public decimal VatPercentage { get; }
+
+    /// <summary>Net amount as stored on the source line; null when the source line corrects only VAT.</summary>
+    public decimal? TaxableBase { get; }
+
+    public decimal VatAmount { get; }
 
     public bool PriceIncludesVat { get; }
 
@@ -1567,7 +1583,8 @@ public sealed class PosDocumentService : IPosDocumentService
             Date = document.CreatedAt,
             CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
             CustomerCountry = document.Customer?.Country,
-            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(issuerFiscalNumber)
+            IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(issuerFiscalNumber),
+            TaxBreakdown = AtQrTaxBreakdown.FromDetails(document.Details)
         };
 
     private static async Task ApplyDocumentStockAsync(
@@ -2153,6 +2170,7 @@ public sealed class PosDocumentService : IPosDocumentService
 
         var hasReceipt = false;
         var hasCreditNote = false;
+        var hasDebitNote = false;
         if (InvoiceCancellationGuard.IsSalesInvoiceFamily(document.Type))
         {
             hasReceipt = await database.Payments
@@ -2169,6 +2187,14 @@ public sealed class PosDocumentService : IPosDocumentService
                         && item.Status == "N"
                         && item.ParentId == document.Id,
                     cancellationToken);
+            hasDebitNote = await database.Documents
+                .AnyAsync(
+                    item => item.IsDeleted == false
+                        && item.IsDraft == false
+                        && item.Type == "ND"
+                        && item.Status == "N"
+                        && item.ParentId == document.Id,
+                    cancellationToken);
         }
 
         var refusal = InvoiceCancellationGuard.Validate(
@@ -2177,7 +2203,8 @@ public sealed class PosDocumentService : IPosDocumentService
             document.IsDraft,
             hasReceipt,
             hasCreditNote,
-            reason);
+            reason,
+            hasDebitNote);
         if (refusal is not null)
         {
             return refusal;
@@ -2553,6 +2580,9 @@ public sealed class PosDocumentService : IPosDocumentService
                 item.Discount,
                 VatRateId = item.Tax.TaxId,
                 VatPercentage = item.Tax.Percentage,
+                item.TotalNet,
+                item.TotalTax,
+                item.TaxBase,
                 item.SerialNumber,
                 item.Notes,
                 item.VatExemptionCode,
@@ -2597,7 +2627,9 @@ public sealed class PosDocumentService : IPosDocumentService
                     item.PriceIncludesVat,
                     item.SerialNumber,
                     item.Notes,
-                    PosDocumentRules.MatchVatExemptionId(exemptions, item.VatExemptionCode, item.VatExemptionReason)))
+                    PosDocumentRules.MatchVatExemptionId(exemptions, item.VatExemptionCode, item.VatExemptionReason),
+                    item.TaxBase is null ? item.TotalNet : null,
+                    item.TotalTax))
                 .ToList()
         };
     }
@@ -2783,6 +2815,19 @@ public sealed class PosDocumentService : IPosDocumentService
         var country = SystemCountry;
         var useAgtRounding = UseAgtRoundingForDocuments();
         var details = lines.Select(line => ToCreateDetail(line, country, useAgtRounding)).ToList();
+        var vatOnlyRefusal = await VatOnlyNoteGuard.RefuseAsync(
+            database,
+            documentType,
+            header?.ParentDocumentId,
+            customerId,
+            _systemInformation.IsPortugal(),
+            details,
+            cancellationToken);
+        if (vatOnlyRefusal is not null)
+        {
+            return PosDocumentResult.Fail(vatOnlyRefusal);
+        }
+
         var postalRules = await ListCountryPostalRulesAsync(cancellationToken);
 
         if (_systemInformation.IsPortugal() && typeRules.IsWayBill())
@@ -2989,7 +3034,8 @@ public sealed class PosDocumentService : IPosDocumentService
                     Order = detail.Order,
                     Code = detail.Code,
                     Designation = detail.Designation,
-                    Quantity = detail.Quantity,
+                    Quantity = detail.TaxBase != null ? VatOnlyNote.DeclaredQuantity : detail.Quantity,
+                    TaxBase = detail.TaxBase,
                     Unit = detail.Unit,
                     Price = detail.Price,
                     TotalNet = detail.TotalNet,
@@ -3051,7 +3097,8 @@ public sealed class PosDocumentService : IPosDocumentService
             CustomerFiscalNumber = PosDocumentRules.AtQrCustomerFiscalNumber(document.Customer?.FiscalNumber),
             CustomerCountry = document.Customer?.Country,
             IssuerFiscalNumber = PosDocumentRules.AtQrIssuerFiscalNumber(data.Company.FiscalNumber),
-            CountryCode = data.Company.CountryCode2
+            CountryCode = data.Company.CountryCode2,
+            TaxBreakdown = await LocalAtQrTaxes.ReadAsync(database, documentId, storedAtQr, cancellationToken)
         };
         FiscalQrOnPrint.ResolveForPrint(
             storedAtQr,
@@ -3405,6 +3452,7 @@ public sealed class PosDocumentService : IPosDocumentService
             Country2Code: country.Code2,
             SerialNumber: line.SerialNumber,
             UseAgtRounding: useAgtRounding,
-            PriceIncludesVat: line.PriceWithVat);
+            PriceIncludesVat: line.PriceWithVat,
+            VatOnlyAmount: line.VatOnlyAmount);
     }
 }

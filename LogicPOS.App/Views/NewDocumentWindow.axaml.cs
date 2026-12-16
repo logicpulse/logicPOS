@@ -115,6 +115,7 @@ public partial class NewDocumentWindow : UserControl
         CultureDatePicker.Apply(FromDate);
         EnglishUi.Apply(this);
         InstallLineImageColumn();
+        VatCorrections.Changed += RefreshTotal;
         CustomerSuggest.PlacementTarget = CustomerName;
         if (EditorZip.Parent is Control zipParent && zipParent.Parent is Panel zipHost)
         {
@@ -660,10 +661,12 @@ public partial class NewDocumentWindow : UserControl
             try
             {
                 var access = await stock.GetModuleAccessAsync();
-                SerialButton.IsVisible = access.HasModule;
+                _hasSerialModule = access.HasModule;
+                SerialButton.IsVisible = _hasSerialModule && IsVatOnlyNote == false;
             }
             catch
             {
+                _hasSerialModule = false;
                 SerialButton.IsVisible = false;
             }
         }
@@ -952,6 +955,8 @@ public partial class NewDocumentWindow : UserControl
                     article?.VatExemptionReasonId));
             }
 
+            VatCorrections.Load(VatOnlyNoteDraft.FromSource(source.Lines), _vatRates, _vatExemptions);
+            RefreshVatOnly();
             RefreshLines();
 
             if (customers is not null && source.CustomerId != Guid.Empty)
@@ -1362,7 +1367,10 @@ public partial class NewDocumentWindow : UserControl
     }
 
     private void RefreshOriginClear()
-        => OriginClearButton.IsVisible = ListingFilters.SelectedDocumentId(OriginBox) is not null;
+    {
+        OriginClearButton.IsVisible = ListingFilters.SelectedDocumentId(OriginBox) is not null;
+        RefreshVatOnly();
+    }
 
     private void RefreshCopyClear()
         => CopyClearButton.IsVisible = ListingFilters.SelectedDocumentId(CopyBox) is not null;
@@ -1392,6 +1400,7 @@ public partial class NewDocumentWindow : UserControl
         }
 
         RefreshOriginPickerState();
+        RefreshVatOnly();
         RefreshCustomerPlaceholder();
         UpdateTransport(openPopup: _filling == false && PosDocumentRules.IsWayBill(type.Acronym));
         if (_filling)
@@ -2465,10 +2474,79 @@ public partial class NewDocumentWindow : UserControl
         RefreshTotal();
     }
 
+    private bool _hasSerialModule;
+
+    private bool IsVatOnlyNote => VatOnlyBox.IsVisible && VatOnlyBox.IsChecked == true;
+
+    private void OnVatOnlyChanged(object? sender, RoutedEventArgs e)
+    {
+        RefreshVatOnly();
+        RefreshTotal();
+    }
+
+    private void RefreshVatOnly()
+    {
+        var portugal = AppComposition.Services?.GetService<ISystemInformationService>()?.IsPortugal() == true;
+        VatOnlyBox.IsVisible = portugal
+            && VatOnlyNote.AppliesTo(SelectedType()?.Acronym)
+            && ListingFilters.SelectedDocumentId(OriginBox) is not null;
+        if (VatOnlyBox.IsVisible == false)
+        {
+            VatOnlyBox.IsChecked = false;
+        }
+
+        VatCorrections.IsVisible = IsVatOnlyNote;
+        LinesGrid.IsVisible = IsVatOnlyNote == false;
+        foreach (var control in new Control[] { SearchFamilyFilter, NewArticleButton, ArticlePadButton, ArticleSearchField })
+        {
+            control.IsVisible = IsVatOnlyNote == false;
+        }
+
+        SerialButton.IsVisible = _hasSerialModule && IsVatOnlyNote == false;
+    }
+
+    /// <summary>Lines to issue: the articles, or only the VAT differences when the note corrects nothing else.</summary>
+    private List<PosSaleLine> ReadSaleLines()
+        => IsVatOnlyNote
+            ? VatOnlyNoteDraft.ToSaleLines(VatCorrections.Lines)
+            : _lines.Select(line => new PosSaleLine(
+                line.ArticleId,
+                line.Quantity,
+                line.NetUnitPrice,
+                line.Discount,
+                line.VatRateId,
+                line.Notes,
+                line.SerialNumber,
+                line.Price,
+                line.PriceIncludesVat,
+                line.VatExemptionId)).ToList();
+
+    private string? ReadDocumentNotes()
+        => IsVatOnlyNote ? VatOnlyNoteDraft.Notes(NotesBox.Text, VatCorrections.ExemptionText) : NotesBox.Text;
+
+    private bool RefuseVatOnlyNote(string documentType)
+    {
+        if (IsVatOnlyNote == false)
+        {
+            return false;
+        }
+
+        var refusal = VatOnlyNoteDraft.Refuse(
+            documentType, VatCorrections.Lines, NotesBox.Text, VatCorrections.ExemptionText);
+        if (refusal is null)
+        {
+            return false;
+        }
+
+        ShowDocumentError(refusal);
+        return true;
+    }
+
     private void RefreshTotal()
     {
-        var net = _lines.Sum(line => line.NetTotal);
-        var gross = _lines.Sum(line => line.GrossTotal);
+        var vatOnly = IsVatOnlyNote ? VatCorrections.Lines.Sum(line => Math.Abs(line.Correction)) : (decimal?)null;
+        var net = vatOnly.HasValue ? 0m : _lines.Sum(line => line.NetTotal);
+        var gross = vatOnly ?? _lines.Sum(line => line.GrossTotal);
         TotalNetLabel.Text = Money(net);
         TotalTaxLabel.Text = Money(gross - net);
         TotalLabel.Text = Money(gross);
@@ -2854,6 +2932,11 @@ public partial class NewDocumentWindow : UserControl
             return;
         }
 
+        if (RefuseVatOnlyNote(type.Acronym))
+        {
+            return;
+        }
+
         if (_lines.Count == 0)
         {
             ShowDocumentError("Adicione artigos ao documento.");
@@ -2868,23 +2951,13 @@ public partial class NewDocumentWindow : UserControl
 
         var documents = services.GetRequiredService<IPosDocumentService>();
         var transport = RequiresTransport();
-        var saleLines = _lines.Select(line => new PosSaleLine(
-            line.ArticleId,
-            line.Quantity,
-            line.NetUnitPrice,
-            line.Discount,
-            line.VatRateId,
-            line.Notes,
-            line.SerialNumber,
-            line.Price,
-            line.PriceIncludesVat,
-            line.VatExemptionId)).ToList();
+        var saleLines = ReadSaleLines();
         var header = new PosDocumentHeader
         {
             PaymentConditionId = SelectedId(PaymentBox),
             CurrencyId = SelectedId(CurrencyBox),
             ParentDocumentId = ListingFilters.SelectedDocumentId(OriginBox),
-            Notes = NotesBox.Text,
+            Notes = ReadDocumentNotes(),
             IsDraft = true,
             PreviewOnly = true,
             ShipTo = transport ? ReadDestination() : null,
@@ -3666,6 +3739,17 @@ public partial class NewDocumentWindow : UserControl
             return;
         }
 
+        if (IsVatOnlyNote && draft && close)
+        {
+            ShowDocumentError("Uma nota só de IVA não pode ser guardada como rascunho. Use a pré-visualização.");
+            return;
+        }
+
+        if (RefuseVatOnlyNote(type.Acronym))
+        {
+            return;
+        }
+
         if (_lines.Count == 0)
         {
             ShowDocumentError("Adicione artigos ao documento.");
@@ -3673,6 +3757,7 @@ public partial class NewDocumentWindow : UserControl
         }
 
         if (draft == false
+            && IsVatOnlyNote == false
             && _lines.Any(line => line.VatPercentage == 0m
                 && (line.VatExemptionId is null || line.VatExemptionId == Guid.Empty)))
         {
@@ -3763,7 +3848,7 @@ public partial class NewDocumentWindow : UserControl
 
         if (draft == false
             && PosDocumentRules.IsCreditNote(type.Acronym)
-            && string.IsNullOrWhiteSpace(NotesBox.Text))
+            && string.IsNullOrWhiteSpace(ReadDocumentNotes()))
         {
             ShowDocumentError("Indique o motivo da nota de crédito.");
             NotesBox.Focus();
@@ -3817,24 +3902,14 @@ public partial class NewDocumentWindow : UserControl
             DocumentListingRefresh.NotifyChanged(this);
         }
 
-        var saleLines = _lines.Select(line => new PosSaleLine(
-            line.ArticleId,
-            line.Quantity,
-            line.NetUnitPrice,
-            line.Discount,
-            line.VatRateId,
-            line.Notes,
-            line.SerialNumber,
-            line.Price,
-            line.PriceIncludesVat,
-            line.VatExemptionId)).ToList();
+        var saleLines = ReadSaleLines();
         var header = new PosDocumentHeader
         {
             PaymentConditionId = SelectedId(PaymentBox),
             CurrencyId = SelectedId(CurrencyBox),
             ParentDocumentId = ListingFilters.SelectedDocumentId(OriginBox),
             PaymentMethods = paymentMethods.Count > 0 ? paymentMethods : null,
-            Notes = NotesBox.Text,
+            Notes = ReadDocumentNotes(),
             IsDraft = draft,
             ShipTo = transport ? ReadDestination() : null,
             ShipFrom = transport ? ReadOrigin() : null,
@@ -3846,7 +3921,8 @@ public partial class NewDocumentWindow : UserControl
             if (draft)
             {
                 // Cloud: drafts must live on the API — never fall back to local-drafts.json.
-                if (IsCloudMode())
+                // A local draft keeps articles only, so it cannot hold a VAT-only note either.
+                if (IsCloudMode() || IsVatOnlyNote)
                 {
                     ShowDocumentError(issued.Error ?? "Não foi possível gravar o rascunho na API.");
                     return;
@@ -4074,7 +4150,7 @@ public partial class NewDocumentWindow : UserControl
             City = _customer?.City,
             PostalCode = _customer?.ZipCode,
             Country = _customer?.Country,
-            Notes = NotesBox.Text,
+            Notes = ReadDocumentNotes(),
             PaymentCondition = PaymentBox.SelectedItem?.ToString(),
             Currency = string.IsNullOrWhiteSpace(currency) ? "EUR" : currency,
             Company = company,
@@ -4084,7 +4160,16 @@ public partial class NewDocumentWindow : UserControl
             CompanyCountry = company.CountryCode2,
             ShipTo = transport ? PosDocumentRules.ToAddress(ReadDestination()) : null,
             ShipFrom = transport ? PosDocumentRules.ToAddress(ReadOrigin()) : null,
-            Lines = _lines.Select(line =>
+            Lines = IsVatOnlyNote
+                ? VatCorrections.Lines.Where(line => line.Correction != 0).Select(line => new DocumentPreviewLine
+                {
+                    Code = line.Code,
+                    Designation = line.Designation,
+                    Quantity = VatOnlyNote.DeclaredQuantity,
+                    VatPercentage = line.DeclaredRate,
+                    VatOnlyAmount = Math.Abs(line.Correction)
+                }).ToList()
+                : _lines.Select(line =>
             {
                 var totals = NewDocumentLine.Totals(line.PriceIncludesVat, line.Price, line.Quantity, line.Discount, line.VatPercentage);
                 return new DocumentPreviewLine

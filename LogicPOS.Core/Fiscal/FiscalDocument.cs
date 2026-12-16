@@ -1,3 +1,5 @@
+using LogicPOS.Application.Features.Finance.Documents;
+
 namespace LogicPOS.Core.Fiscal;
 
 /// <summary>Facts the host already has. The plugin decides what they mean for its authority.</summary>
@@ -28,6 +30,9 @@ public sealed class FiscalDocument
     public decimal TotalTax { get; init; }
 
     public decimal TotalFinal { get; init; }
+
+    /// <summary>VAT by region and rate. Without it the AT QR can only guess one rate from the totals.</summary>
+    public AtQrTaxBreakdown? TaxBreakdown { get; init; }
 
     public decimal? WithholdingTaxAmount { get; init; }
     public string? CurrencyAcronym { get; init; }
