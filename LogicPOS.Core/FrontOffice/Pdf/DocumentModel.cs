@@ -377,7 +377,8 @@ public abstract class DocumentModel : IDocument
                         !string.IsNullOrWhiteSpace(Data.Company.LogoPng) && IsBase64String(Data.Company.LogoPng))
                     {
                         var bytes = Convert.FromBase64String(Data.Company.LogoPng);
-                        grid.Cell().Image(bytes);
+                        // Bounded height: a tall logo would push the page header past the page and break the whole PDF.
+                        grid.Cell().MaxHeight(5, Unit.Centimetre).Image(bytes).FitArea();
                     }
 
                     else

@@ -12,7 +12,7 @@ public class GuideModel : DocumentModel
 
     private void DesignGuideInfoTable(ColumnDescriptor xcolumn)
     {
-        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).ShowEntire().Table(finalTable =>
+        xcolumn.Item().ExtendVertical().AlignBottom().PaddingTop(3).PreventPageBreak().Table(finalTable =>
         {
             finalTable.ColumnsDefinition(columns => { columns.ConstantColumn(18, Unit.Centimetre); });
 
@@ -74,7 +74,7 @@ public class GuideModel : DocumentModel
         table.Cell().ColumnSpan(2)
             .Border(0.5f)
             .BorderColor(Color.FromRGB(192, 194, 196))
-            .Height(1.5f, Unit.Centimetre)
+            .MinHeight(1.5f, Unit.Centimetre)
             .Padding(6)
             .Text(txt =>
             {
