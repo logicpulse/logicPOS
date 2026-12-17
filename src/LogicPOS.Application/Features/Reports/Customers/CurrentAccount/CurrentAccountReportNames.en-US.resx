@@ -17,4 +17,5 @@
   <data name="report_current_account_total" xml:space="preserve"><value>Total</value></data>
   <data name="report_current_account_cancelled" xml:space="preserve"><value>Cancelled</value></data>
   <data name="report_current_account_balance" xml:space="preserve"><value>Balance</value></data>
+  <data name="report_current_account_related_documents" xml:space="preserve"><value>Related documents</value></data>
 </root>

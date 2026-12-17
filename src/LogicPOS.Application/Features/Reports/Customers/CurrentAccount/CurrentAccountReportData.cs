@@ -18,6 +18,8 @@ public record CurrentAccountReportData : ReportData
 
     /// <summary>Debit minus credit of movements dated before the period. Cancelled documents never count.</summary>
     public decimal OpeningBalance { get; set; }
+
+    /// <summary>Lifetime balance of the chosen customer, debit minus credit like the statement: positive means the customer owes.</summary>
     public decimal CustomerBalance { get; set; }
     public List<Transaction> Transactions { get; set; } = [];
 
@@ -45,6 +47,12 @@ public record Transaction
     public string DocumentNumber { get; set; } = null!;
     public string Designation { get; set; } = null!;
     public string? References { get; set; }
+
+    /// <summary>
+    /// Numbers of the documents linked to this movement, comma separated: the origin of a credit or debit note,
+    /// the notes and receipts of an invoice, or the document a receipt line pays.
+    /// </summary>
+    public string RelatedDocuments { get; set; } = string.Empty;
     public decimal Credit { get; set; }
     public decimal Debit { get; set; }
 

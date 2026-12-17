@@ -27,6 +27,7 @@ public static class CurrentAccountReportNames
     public const string CreditKey = "report_current_account_credit";
     public const string BalanceKey = "report_current_account_balance";
     public const string TotalKey = "report_current_account_total";
+    public const string RelatedDocumentsKey = "report_current_account_related_documents";
 
     public static string Summary => Get(SummaryKey);
 
@@ -53,6 +54,8 @@ public static class CurrentAccountReportNames
     public static string Balance => Get(BalanceKey);
 
     public static string Total => Get(TotalKey);
+
+    public static string RelatedDocuments => Get(RelatedDocumentsKey);
 
     public static string PdfFileName(bool detailed)
     {

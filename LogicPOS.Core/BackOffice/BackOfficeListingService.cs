@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Text;
 using LogicPOS.Application.Features.Finance.Documents;
+using LogicPOS.Application.Features.Reports.Customers.CurrentAccount;
 using LogicPOS.Application.Features.System;
 using LogicPOS.Application.Features.System.Users;
 using LogicPOS.Core;
@@ -311,7 +312,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
     public bool HasPage(string title) => Find(ResolveTitle(title)) is not null;
 
-    public async Task<ListingSnapshot> QueryAsync(string title, string? search = null, string? mode = null, CancellationToken cancellationToken = default, Guid? customerId = null)
+    public async Task<ListingSnapshot> QueryAsync(string title, string? search = null, string? mode = null, CancellationToken cancellationToken = default, Guid? customerId = null, DateTime? periodStart = null, DateTime? periodEnd = null)
     {
         title = ResolveTitle(title);
         var page = Find(title) ?? throw new InvalidOperationException($"Página desconhecida: {title}");
@@ -320,7 +321,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         var snapshot = page.Kind switch
         {
             PageKind.Reports => await QueryReportsAsync(database, mode, cancellationToken),
-            PageKind.CurrentAccount => await QueryCurrentAccountAsync(database, cancellationToken),
+            PageKind.CurrentAccount => await QueryCurrentAccountAsync(scope.ServiceProvider, periodStart, periodEnd, cancellationToken),
             PageKind.ReceiptEmission => await QueryOpenDocumentsAsync(database, cancellationToken),
             PageKind.Files => QueryFiles(page),
             PageKind.Notice => NoticePage(page),
@@ -1214,30 +1215,30 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         return Grid("Data", "Date", byDay, ("Documentos", "Documents"), ("Total", "TotalFinal"));
     }
 
-    private async Task<ListingSnapshot> QueryCurrentAccountAsync(LogicPOSDbContext database, CancellationToken cancellationToken)
+    /// <summary>
+    /// Same lines as the detailed current-account statement for every customer in the period:
+    /// opening balance, movements with their related documents, total and final balance.
+    /// Cancelled documents are listed and marked, and never change the balance.
+    /// </summary>
+    private static async Task<ListingSnapshot> QueryCurrentAccountAsync(
+        IServiceProvider services,
+        DateTime? periodStart,
+        DateTime? periodEnd,
+        CancellationToken cancellationToken)
     {
-        var documents = await database.Documents.AsNoTracking()
-            .Where(document => document.IsDeleted == false && document.IsDraft == false)
-            .ToListAsync(cancellationToken);
-        var rows = documents
-            .GroupBy(document => document.CustomerId)
-            .Select(group =>
-            {
-                var sample = group.First();
-                return Row(sample.CustomerId, false,
-                    ("Name", sample.Customer.Name),
-                    ("FiscalNumber", sample.Customer.FiscalNumber),
-                    ("Documents", group.Count().ToString(CultureInfo.CurrentCulture)),
-                    ("TotalFinal", group.Sum(item => item.TotalFinal).ToString("0.00", CultureInfo.CurrentCulture)),
-                    ("Debt", group.Where(item => item.Paid == false).Sum(item => item.TotalFinal).ToString("0.00", CultureInfo.CurrentCulture)));
-            })
-            .OrderBy(row => row["Name"])
-            .ToList();
-        return Grid("Cliente", "Name", rows,
-            ("NIF", "FiscalNumber"),
-            ("Documentos", "Documents"),
-            ("Total", "TotalFinal"),
-            ("Em dívida", "Debt"));
+        var year = DefaultPeriods.Year(DateTime.Today);
+        var start = periodStart ?? year.Start;
+        var end = periodEnd ?? year.End;
+        if (end < start)
+        {
+            (start, end) = (end, start);
+        }
+
+        var statement = services.GetRequiredService<ICurrentAccountReportDataBuilder>();
+        var data = await statement.BuildAsync(start, end, customerId: null, cancellationToken, includeInvoiceReceipts: false, includeCancelled: true);
+        var rows = data is null ? [] : CurrentAccountStatementRows.ListingRows(data);
+        var columns = CurrentAccountStatementRows.Columns();
+        return Grid(columns[0].Header, columns[0].Key, rows, columns.Skip(1).ToArray());
     }
 
     private async Task<ListingSnapshot> QueryOpenDocumentsAsync(LogicPOSDbContext database, CancellationToken cancellationToken)

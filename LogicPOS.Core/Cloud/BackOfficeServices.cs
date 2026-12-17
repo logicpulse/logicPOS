@@ -17,7 +17,7 @@ public interface IBackOfficeListingService
 
     bool HasPage(string title);
 
-    Task<ListingSnapshot> QueryAsync(string title, string? search = null, string? mode = null, CancellationToken cancellationToken = default, Guid? customerId = null);
+    Task<ListingSnapshot> QueryAsync(string title, string? search = null, string? mode = null, CancellationToken cancellationToken = default, Guid? customerId = null, DateTime? periodStart = null, DateTime? periodEnd = null);
 
     Task<IReadOnlyList<ListingField>> LoadFieldsAsync(string title, Guid? id, CancellationToken cancellationToken = default);
 
