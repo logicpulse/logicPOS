@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LogicPOS.App;
 using LogicPOS.App.Hardware;
@@ -42,6 +43,12 @@ public partial class DocumentsListing : UserControl
     private bool _syncingSelection;
     private bool _portrait;
     private bool _loadFailed;
+    private Avalonia.Controls.Primitives.ScrollBar? _documentScroll;
+    private bool _documentScrollHold;
+    private bool _documentScrollPointer;
+    private bool _documentScrollEdge;
+    private int _documentScrollRestore;
+    private int _documentScrollEdgeLayouts;
     private UiViewport _viewport;
     private Panel? _filtersHome;
     private ListingLoad _load = null!;
@@ -77,6 +84,7 @@ public partial class DocumentsListing : UserControl
         Period.PeriodChanged += (_, _) => ReloadFromFilter();
         // Tunnel: DataGrid handles Enter itself (moves to the next row) before a bubbling handler runs.
         DocumentGrid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
+        DocumentGrid.TemplateApplied += (_, _) => HookDocumentScroll();
         ApplyCulture();
     }
 
@@ -1567,6 +1575,13 @@ public partial class DocumentsListing : UserControl
 
     private async void OnGridKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Home)
+        {
+            // Home is a real request to go to the top. Do not treat that as a stray snap.
+            _documentScrollEdge = true;
+            Dispatcher.UIThread.Post(() => _documentScrollEdge = false, DispatcherPriority.Background);
+        }
+
         // Enter opens the selected row like a double-tap; buttons and checkboxes keep their own Enter.
         if (OpenRowOnEnter == false
             || e.Key != Key.Enter
@@ -1928,6 +1943,11 @@ public partial class DocumentsListing : UserControl
             .Select(row => new CheckedDocument(this, row, _picked.Contains(row.Id)))
             .ToList();
         // Swapping ItemsSource clears the grid selection; keep the checkbox picks instead of wiping them.
+        // A real reload may go back to the top. Navigation must not.
+        _documentScrollEdge = true;
+        _documentScrollEdgeLayouts = 2;
+        DocumentGrid.LayoutUpdated -= EndScrollReset;
+        DocumentGrid.LayoutUpdated += EndScrollReset;
         _syncingSelection = true;
         try
         {
@@ -2065,9 +2085,98 @@ public partial class DocumentsListing : UserControl
         _updatingPick = false;
     }
 
+    // The DataGrid zeroes its vertical scrollbar when a layout pass hides it or rebuilds rows.
+    // That fires while arrowing or wheeling through the list. Put the thumb back unless the
+    // user asked for the top (Home, dragging the bar) or the list was just reloaded.
+    private void HookDocumentScroll()
+    {
+        if (_documentScroll is not null)
+        {
+            return;
+        }
+
+        _documentScroll = DocumentGrid.GetVisualDescendants()
+            .OfType<Avalonia.Controls.Primitives.ScrollBar>()
+            .FirstOrDefault(bar => bar.Name == "PART_VerticalScrollbar");
+        if (_documentScroll is null)
+        {
+            return;
+        }
+
+        _documentScroll.AddHandler(PointerPressedEvent, (_, _) => _documentScrollPointer = true, RoutingStrategies.Tunnel);
+        _documentScroll.AddHandler(PointerReleasedEvent, (_, _) => _documentScrollPointer = false, RoutingStrategies.Tunnel);
+        _documentScroll.AddHandler(PointerCaptureLostEvent, (_, _) => _documentScrollPointer = false, RoutingStrategies.Tunnel);
+        _documentScroll.ValueChanged += OnDocumentScrollValueChanged;
+    }
+
+    private void OnDocumentScrollValueChanged(object? sender, Avalonia.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+    {
+        if (_documentScrollHold || _documentScroll is null)
+        {
+            return;
+        }
+
+        if (_documentScrollPointer || _documentScrollEdge || e.NewValue > 1 || e.OldValue < 150)
+        {
+            _documentScrollRestore = 0;
+            return;
+        }
+
+        if (_documentScrollRestore > 2)
+        {
+            return;
+        }
+
+        var restore = e.OldValue;
+        _documentScrollRestore++;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_documentScroll is null || _documentScrollPointer || _documentScrollEdge)
+            {
+                return;
+            }
+
+            if (_documentScroll.Value > 1 || _documentScroll.Maximum < 1)
+            {
+                return;
+            }
+
+            var value = Math.Min(restore, _documentScroll.Maximum);
+            if (value <= 1)
+            {
+                return;
+            }
+
+            _documentScrollHold = true;
+            try
+            {
+                _documentScroll.Value = value;
+            }
+            finally
+            {
+                _documentScrollHold = false;
+            }
+        }, DispatcherPriority.Background);
+    }
+
     // -- Portrait layout --
 
-    private void OnDocsLayoutUpdated(object? sender, EventArgs e) => RelayoutForViewport();
+    private void OnDocsLayoutUpdated(object? sender, EventArgs e)
+    {
+        HookDocumentScroll();
+        RelayoutForViewport();
+    }
+
+    private void EndScrollReset(object? sender, EventArgs e)
+    {
+        if (--_documentScrollEdgeLayouts > 0)
+        {
+            return;
+        }
+
+        DocumentGrid.LayoutUpdated -= EndScrollReset;
+        _documentScrollEdge = false;
+    }
 
     private void RelayoutForViewport()
     {
@@ -2088,8 +2197,6 @@ public partial class DocumentsListing : UserControl
             MoreSheet.IsVisible = false;
             RestoreDocFilters();
         }
-
-        ShowPage();
     }
 
     private void OnMobileSearchChanged(object? sender, TextChangedEventArgs e)
