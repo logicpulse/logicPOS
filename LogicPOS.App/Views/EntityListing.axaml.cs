@@ -260,9 +260,9 @@ public partial class EntityListing : UserControl
         ResetDates();
         DateFilters.IsVisible = UsesDateFilter(title) || IsArticlesListingTitle(title);
         Period.IsVisible = UsesDateFilter(title);
-        CustomerFilterField.IsVisible = title == "Recibos";
+        CustomerFilterField.IsVisible = UsesCustomerFilter(title);
         ArticleFamilyFilterField.IsVisible = IsArticlesListingTitle(title);
-        if (title == "Recibos")
+        if (UsesCustomerFilter(title))
         {
             ResetCustomerFilter();
             EnsureCustomerFilter();
@@ -304,6 +304,8 @@ public partial class EntityListing : UserControl
     }
 
     private static bool IsCurrentAccount(string? title) => title == "Conta corrente";
+
+    private static bool UsesCustomerFilter(string? title) => title is "Recibos" or "Conta corrente";
 
     private static bool UsesDateFilter(string title)
         => title is "Recibos" or "Emissão Recibos" or "Gestão de Stocks" or "Conta corrente" or "Registo de alterações" or "Séries";
@@ -357,7 +359,7 @@ public partial class EntityListing : UserControl
     {
         SearchBox.Text = string.Empty;
         ResetDates();
-        if (_title == "Recibos")
+        if (UsesCustomerFilter(_title))
         {
             ResetCustomerFilter();
             await ReloadAsync();
@@ -408,7 +410,7 @@ public partial class EntityListing : UserControl
 
     private void OnCustomerFilterChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_fillingFilters || _title != "Recibos" || CustomerFilterField.IsVisible == false)
+        if (_fillingFilters || UsesCustomerFilter(_title) == false || CustomerFilterField.IsVisible == false)
         {
             return;
         }
@@ -673,7 +675,7 @@ public partial class EntityListing : UserControl
                 title,
                 postal ? SearchBox.Text : null,
                 _mode,
-                customerId: receipts ? ListingFilters.CustomerId(CustomerBox) : null,
+                customerId: UsesCustomerFilter(title) ? ListingFilters.CustomerId(CustomerBox) : null,
                 periodStart: IsCurrentAccount(title) ? Period.StartDate : null,
                 periodEnd: IsCurrentAccount(title) ? Period.EndDate : null);
             if ((postal && generation != _postalQuery) || (receipts && receiptQuery != _receiptQuery))
@@ -877,13 +879,15 @@ public partial class EntityListing : UserControl
                 continue;
             }
 
-            var flexible = starred == false && column.Key is "Designation" or "Name" or "Message" or "Notes" or "Value";
+            var fixedDate = IsCurrentAccount(_title) && column.Key == "Date";
+            var flexible = starred == false && (column.Key is "Designation" or "Name" or "Message" or "Notes" or "Value"
+                || (IsCurrentAccount(_title) && column.Key == "RelatedDocuments"));
             if (flexible)
             {
                 starred = true;
             }
 
-            var titleWidth = Math.Max(120, title.Length * 8 + 64);
+            var titleWidth = fixedDate ? 120 : Math.Max(120, title.Length * 8 + 64);
             var headerBlock = new TextBlock
             {
                 Text = title,
@@ -900,7 +904,9 @@ public partial class EntityListing : UserControl
                 MaxWidth = flexible ? double.PositiveInfinity : Math.Max(280, titleWidth),
                 Width = flexible
                     ? new DataGridLength(1, DataGridLengthUnitType.Star)
-                    : new DataGridLength(1, DataGridLengthUnitType.Auto)
+                    : fixedDate
+                        ? new DataGridLength(120)
+                        : new DataGridLength(1, DataGridLengthUnitType.Auto)
             });
             RememberColumn(source, title, column.Key, column.Visible);
             if (column.Visible && _cardKeys.Count < 3)

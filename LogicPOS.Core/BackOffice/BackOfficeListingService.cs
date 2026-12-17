@@ -321,7 +321,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         var snapshot = page.Kind switch
         {
             PageKind.Reports => await QueryReportsAsync(database, mode, cancellationToken),
-            PageKind.CurrentAccount => await QueryCurrentAccountAsync(scope.ServiceProvider, periodStart, periodEnd, cancellationToken),
+            PageKind.CurrentAccount => await QueryCurrentAccountAsync(scope.ServiceProvider, periodStart, periodEnd, customerId, cancellationToken),
             PageKind.ReceiptEmission => await QueryOpenDocumentsAsync(database, cancellationToken),
             PageKind.Files => QueryFiles(page),
             PageKind.Notice => NoticePage(page),
@@ -1216,14 +1216,16 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
     }
 
     /// <summary>
-    /// Same lines as the detailed current-account statement for every customer in the period:
-    /// opening balance, movements with their related documents, total and final balance.
+    /// Same lines as the detailed current-account statement for the period.
+    /// No customer lists every customer. A chosen customer lists only that account.
+    /// Opening balance, movements with their related documents, total and final balance.
     /// Cancelled documents are listed and marked, and never change the balance.
     /// </summary>
     private static async Task<ListingSnapshot> QueryCurrentAccountAsync(
         IServiceProvider services,
         DateTime? periodStart,
         DateTime? periodEnd,
+        Guid? customerId,
         CancellationToken cancellationToken)
     {
         var year = DefaultPeriods.Year(DateTime.Today);
@@ -1235,7 +1237,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         }
 
         var statement = services.GetRequiredService<ICurrentAccountReportDataBuilder>();
-        var data = await statement.BuildAsync(start, end, customerId: null, cancellationToken, includeInvoiceReceipts: false, includeCancelled: true);
+        var data = await statement.BuildAsync(start, end, customerId, cancellationToken, includeInvoiceReceipts: false, includeCancelled: true);
         var rows = data is null ? [] : CurrentAccountStatementRows.ListingRows(data);
         var columns = CurrentAccountStatementRows.Columns();
         return Grid(columns[0].Header, columns[0].Key, rows, columns.Skip(1).ToArray());
