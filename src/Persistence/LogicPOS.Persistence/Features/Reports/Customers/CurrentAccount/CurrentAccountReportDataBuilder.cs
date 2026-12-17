@@ -74,7 +74,8 @@ public class CurrentAccountReportDataBuilder : ICurrentAccountReportDataBuilder
 
         if (selectedId is Guid balanceId)
         {
-            data.CustomerBalance = (await _balanceService.GetLifetimeBalanceAsync(balanceId, ct)).Balance;
+            // The balance service returns credit minus debit; the statement prints debit minus credit.
+            data.CustomerBalance = -(await _balanceService.GetLifetimeBalanceAsync(balanceId, ct)).Balance;
         }
 
         var documents = _database.Documents!.AsQueryable();
@@ -128,6 +129,7 @@ public class CurrentAccountReportDataBuilder : ICurrentAccountReportDataBuilder
                 DocumentNumber = item.Receipt.RefNo,
                 Designation = "Recibo",
                 References = item.Document!.Number,
+                RelatedDocuments = item.Document!.Number,
                 CustomerId = item.Document.CustomerId,
                 CustomerName = item.Document.Customer.Name,
                 IsCancelled = item.Receipt!.Status == "A",
@@ -317,6 +319,7 @@ public class CurrentAccountReportDataBuilder : ICurrentAccountReportDataBuilder
         {
             if (relationDict.TryGetValue(transaction.DocumentId!.Value, out var relatedDocs) && relatedDocs is { Count: > 0 })
             {
+                transaction.RelatedDocuments = string.Join(", ", relatedDocs.Distinct());
                 transaction.References = $"{transaction.References} {string.Join(", ", relatedDocs)}".Trim();
             }
         }

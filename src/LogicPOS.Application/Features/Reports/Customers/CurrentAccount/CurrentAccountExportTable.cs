@@ -26,6 +26,7 @@ public static class CurrentAccountExportTable
 
         columns.Add(new ReportColumn(CurrentAccountReportNames.Document, ReportValueKind.Text));
         columns.Add(new ReportColumn(CurrentAccountReportNames.Number, ReportValueKind.Text));
+        columns.Add(new ReportColumn(CurrentAccountReportNames.RelatedDocuments, ReportValueKind.Text));
         columns.Add(new ReportColumn(CurrentAccountReportNames.Debit, ReportValueKind.Currency));
         columns.Add(new ReportColumn(CurrentAccountReportNames.Credit, ReportValueKind.Currency));
         columns.Add(new ReportColumn(CurrentAccountReportNames.Balance, ReportValueKind.Currency));
@@ -40,6 +41,7 @@ public static class CurrentAccountExportTable
                 section.CustomerName,
                 CurrentAccountReportNames.OpeningBalance,
                 number: string.Empty,
+                related: string.Empty,
                 debit: null,
                 credit: null,
                 section.OpeningBalance));
@@ -55,6 +57,7 @@ public static class CurrentAccountExportTable
                     transaction.CustomerName,
                     document,
                     transaction.DocumentNumber,
+                    transaction.RelatedDocuments,
                     transaction.Debit,
                     transaction.Credit,
                     transaction.Balance));
@@ -66,6 +69,7 @@ public static class CurrentAccountExportTable
                 section.CustomerName,
                 CurrentAccountReportNames.Total,
                 number: string.Empty,
+                related: string.Empty,
                 section.TotalDebit,
                 section.TotalCredit,
                 balance: null));
@@ -75,6 +79,7 @@ public static class CurrentAccountExportTable
                 section.CustomerName,
                 CurrentAccountReportNames.FinalBalance,
                 number: string.Empty,
+                related: string.Empty,
                 debit: null,
                 credit: null,
                 section.FinalBalance));
@@ -111,6 +116,7 @@ public static class CurrentAccountExportTable
         string? customer,
         string document,
         string? number,
+        string? related,
         decimal? debit,
         decimal? credit,
         decimal? balance)
@@ -126,6 +132,7 @@ public static class CurrentAccountExportTable
 
         cells.Add(ReportCell.Text(document));
         cells.Add(ReportCell.Text(number));
+        cells.Add(ReportCell.Text(related));
         cells.Add(MoneyOrBlank(debit));
         cells.Add(MoneyOrBlank(credit));
         cells.Add(MoneyOrBlank(balance));
@@ -141,6 +148,7 @@ public static class CurrentAccountExportTable
         }
 
         cells.Add(ReportCell.Text(label));
+        cells.Add(ReportCell.Text(string.Empty));
         cells.Add(ReportCell.Text(string.Empty));
         cells.Add(ReportCell.Text(string.Empty));
         cells.Add(ReportCell.Text(string.Empty));

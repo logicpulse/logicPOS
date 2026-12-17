@@ -724,77 +724,18 @@ public sealed class LocalReportService : IReportService
         }
 
         var showCustomer = data.ListsAllCustomers;
-        var rows = new List<Dictionary<string, string>>();
-        foreach (var section in data.Sections)
-        {
-            rows.Add(DetailRow(
+        return CurrentAccountStatementRows.Build(data)
+            .Select(line => DetailRow(
                 showCustomer,
-                string.Empty,
-                section.CustomerName,
-                CurrentAccountReportNames.OpeningBalance,
-                string.Empty,
-                debit: null,
-                credit: null,
-                section.OpeningBalance));
-            foreach (var item in section.Transactions)
-            {
-                var document = item.IsCancelled
-                    ? $"{item.Designation} ({CurrentAccountReportNames.Cancelled})"
-                    : item.Designation;
-                rows.Add(DetailRow(
-                    showCustomer,
-                    DateText(item.Date),
-                    item.CustomerName,
-                    document,
-                    item.DocumentNumber,
-                    item.Debit,
-                    item.Credit,
-                    item.Balance));
-            }
-
-            rows.Add(DetailRow(
-                showCustomer,
-                string.Empty,
-                section.CustomerName,
-                CurrentAccountReportNames.Total,
-                string.Empty,
-                section.TotalDebit,
-                section.TotalCredit,
-                balance: null));
-            rows.Add(DetailRow(
-                showCustomer,
-                string.Empty,
-                section.CustomerName,
-                CurrentAccountReportNames.FinalBalance,
-                string.Empty,
-                debit: null,
-                credit: null,
-                section.FinalBalance));
-        }
-
-        if (showCustomer && data.Sections.Count > 1)
-        {
-            rows.Add(DetailRow(
-                showCustomer,
-                string.Empty,
-                string.Empty,
-                CurrentAccountReportNames.Total,
-                string.Empty,
-                data.PeriodTotalDebit,
-                data.PeriodTotalCredit,
-                balance: null));
-            rows.Add(DetailRow(
-                showCustomer,
-                string.Empty,
-                string.Empty,
-                CurrentAccountReportNames.FinalBalance,
-                string.Empty,
-                debit: null,
-                credit: null,
-                data.PeriodTotalBalance));
-        }
-
-        return rows;
+                line.Date is DateTime date ? DateText(date) : string.Empty,
+                line.Customer,
+                line.Document,
+                line.Number,
+                line.RelatedDocuments,
+                line.Debit,
+                line.Credit,
+                line.Balance))
+            .ToList();
     }
 
     private static Dictionary<string, string> DetailRow(
@@ -803,6 +744,7 @@ public sealed class LocalReportService : IReportService
         string customer,
         string document,
         string number,
+        string related,
         decimal? debit,
         decimal? credit,
         decimal? balance)
@@ -813,6 +755,7 @@ public sealed class LocalReportService : IReportService
                 (CurrentAccountReportNames.Customer, customer),
                 (CurrentAccountReportNames.Document, document),
                 (CurrentAccountReportNames.Number, number),
+                (CurrentAccountReportNames.RelatedDocuments, related),
                 (CurrentAccountReportNames.Debit, debit is decimal debitValue ? Money(debitValue) : string.Empty),
                 (CurrentAccountReportNames.Credit, credit is decimal creditValue ? Money(creditValue) : string.Empty),
                 (CurrentAccountReportNames.Balance, balance is decimal balanceValue ? Money(balanceValue) : string.Empty))
@@ -820,6 +763,7 @@ public sealed class LocalReportService : IReportService
                 (CurrentAccountReportNames.Date, date),
                 (CurrentAccountReportNames.Document, document),
                 (CurrentAccountReportNames.Number, number),
+                (CurrentAccountReportNames.RelatedDocuments, related),
                 (CurrentAccountReportNames.Debit, debit is decimal singleDebit ? Money(singleDebit) : string.Empty),
                 (CurrentAccountReportNames.Credit, credit is decimal singleCredit ? Money(singleCredit) : string.Empty),
                 (CurrentAccountReportNames.Balance, balance is decimal singleBalance ? Money(singleBalance) : string.Empty));

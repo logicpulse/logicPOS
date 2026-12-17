@@ -124,10 +124,19 @@ public partial class EntityListing : UserControl
         DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnListingLayoutUpdated;
         Period.PeriodChanged += (_, _) =>
         {
-            if (DateFilters.IsVisible)
+            if (DateFilters.IsVisible == false)
             {
-                ApplyFilter();
+                return;
             }
+
+            // The statement needs the period on the server: opening and running balances depend on it.
+            if (IsCurrentAccount(_title))
+            {
+                _ = ReloadAsync();
+                return;
+            }
+
+            ApplyFilter();
         };
     }
 
@@ -293,6 +302,8 @@ public partial class EntityListing : UserControl
         FiscalYearOverlay.IsVisible = true;
         await FiscalYearHost.ShowAsync();
     }
+
+    private static bool IsCurrentAccount(string? title) => title == "Conta corrente";
 
     private static bool UsesDateFilter(string title)
         => title is "Recibos" or "Emissão Recibos" or "Gestão de Stocks" or "Conta corrente" or "Registo de alterações" or "Séries";
@@ -662,7 +673,9 @@ public partial class EntityListing : UserControl
                 title,
                 postal ? SearchBox.Text : null,
                 _mode,
-                customerId: receipts ? ListingFilters.CustomerId(CustomerBox) : null);
+                customerId: receipts ? ListingFilters.CustomerId(CustomerBox) : null,
+                periodStart: IsCurrentAccount(title) ? Period.StartDate : null,
+                periodEnd: IsCurrentAccount(title) ? Period.EndDate : null);
             if ((postal && generation != _postalQuery) || (receipts && receiptQuery != _receiptQuery))
             {
                 return;
