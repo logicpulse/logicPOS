@@ -240,6 +240,9 @@ public interface IPosOrderService
 
     Task<IReadOnlyList<PosTableSlot>> ListTablesAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>Sum of finalized open orders on every table.</summary>
+    Task<decimal> SumFinalizedOpenOrdersAsync(CancellationToken cancellationToken = default);
+
     Task<Guid?> GetDefaultTableIdAsync(CancellationToken cancellationToken = default);
 
     Task<PosDocumentResult> ReserveTableAsync(Guid tableId, CancellationToken cancellationToken = default);
