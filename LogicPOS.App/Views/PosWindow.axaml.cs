@@ -95,6 +95,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
     private int _orderTicketCount;
     private TextBlock? _currentTableLabel;
     private List<PosTableSlot> _tableSlots = new();
+    private decimal _tablesOrdersTotal;
     private string _tableFilter = "all";
     private Guid? _tablePlaceId;
     private string? _pickedTableKey;
@@ -3821,7 +3822,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
         IReadOnlyList<PosTableSlot> tables;
         try
         {
-            tables = await services.GetRequiredService<IPosOrderService>().ListTablesAsync();
+            var orderService = services.GetRequiredService<IPosOrderService>();
+            var tablesTask = orderService.ListTablesAsync();
+            var totalTask = orderService.SumFinalizedOpenOrdersAsync();
+            await Task.WhenAll(tablesTask, totalTask);
+            tables = await tablesTask;
+            _tablesOrdersTotal = await totalTask;
         }
         catch (Exception exception)
         {
@@ -3899,6 +3905,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
     {
         TablesBar.IsVisible = false;
         ListActions.IsVisible = true;
+        TablesTotalBar.IsVisible = false;
         ListFrame.Width = 560;
         ListFrame.Height = double.NaN;
         ListFrame.MaxHeight = 360;
@@ -3907,6 +3914,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
     private void RenderTables()
     {
         ListHost.Children.Clear();
+        TablesTotalText.Text = $"Total em mesas: {MoneyFormat.Format(_tablesOrdersTotal)}";
+        TablesTotalBar.IsVisible = true;
+
         var places = _tableSlots
             .GroupBy(table => table.PlaceId)
             .Select(group => (Id: group.Key, Name: group.First().PlaceName))
@@ -3922,10 +3932,20 @@ public partial class PosWindow : UserControl, IOfficeSurface
         body.RowDefinitions.Add(new RowDefinition(GridLength.Star));
         body.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
         var placesPanel = new StackPanel();
-        var tablesPanel = new WrapPanel { Orientation = Orientation.Horizontal };
-        Grid.SetColumn(tablesPanel, 1);
+        var tablesPanel = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        var tablesScroll = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            Content = tablesPanel
+        };
+        Grid.SetColumn(tablesScroll, 1);
         body.Children.Add(placesPanel);
-        body.Children.Add(tablesPanel);
+        body.Children.Add(tablesScroll);
 
         var placePages = Math.Max(1, (places.Count + TablesPlacesPerPage - 1) / TablesPlacesPerPage);
         _tablesPlacesPage = Math.Clamp(_tablesPlacesPage, 0, placePages - 1);
@@ -4025,7 +4045,6 @@ public partial class PosWindow : UserControl, IOfficeSurface
         Grid.SetRow(tableScroll, 1);
         Grid.SetColumn(tableScroll, 1);
         body.Children.Add(tableScroll);
-
         ListHost.Children.Add(body);
         UpdateTablesActions();
     }
@@ -4225,7 +4244,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         try
         {
-            _tableSlots = (await services.GetRequiredService<IPosOrderService>().ListTablesAsync()).ToList();
+            var orderService = services.GetRequiredService<IPosOrderService>();
+            var tablesTask = orderService.ListTablesAsync();
+            var totalTask = orderService.SumFinalizedOpenOrdersAsync();
+            await Task.WhenAll(tablesTask, totalTask);
+            _tableSlots = (await tablesTask).ToList();
+            _tablesOrdersTotal = await totalTask;
             if (TablesBar.IsVisible)
             {
                 RenderTables();
@@ -4495,7 +4519,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 : await orderService.FreeTableAsync(table.Id);
             if (result.Succeeded)
             {
-                _tableSlots = (await orderService.ListTablesAsync()).ToList();
+                var tablesTask = orderService.ListTablesAsync();
+                var totalTask = orderService.SumFinalizedOpenOrdersAsync();
+                await Task.WhenAll(tablesTask, totalTask);
+                _tableSlots = (await tablesTask).ToList();
+                _tablesOrdersTotal = await totalTask;
             }
         }
         catch (Exception exception)

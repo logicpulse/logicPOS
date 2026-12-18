@@ -95,7 +95,13 @@
                             </StackPanel>
                         </Button>
                     </Border>
-                    <ScrollViewer>
+                    <Border x:Name="TablesTotalBar" DockPanel.Dock="Top" IsVisible="False"
+                            Background="#FFFFFF" Padding="8,0,12,8">
+                        <TextBlock x:Name="TablesTotalText" Classes="pos_tables_total"
+                                   HorizontalAlignment="Right" />
+                    </Border>
+                    <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                                  VerticalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="ListHost" />
                     </ScrollViewer>
                 </DockPanel>

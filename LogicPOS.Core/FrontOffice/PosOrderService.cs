@@ -304,6 +304,24 @@ public sealed class PosOrderService : IPosOrderService
         }).ToList();
     }
 
+    public async Task<decimal> SumFinalizedOpenOrdersAsync(CancellationToken cancellationToken = default)
+    {
+        await using var scope = _scopes.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+        var orders = await database.Orders
+            .AsNoTracking()
+            .Include(order => order.Tickets!)
+            .ThenInclude(ticket => ticket.Details)
+            .Where(order => order.IsDeleted == false && order.OrderStatus == OrderStatus.Open)
+            .ToListAsync(cancellationToken);
+
+        return orders
+            .SelectMany(order => order.Tickets ?? [])
+            .SelectMany(ticket => ticket.Details ?? [])
+            .Where(detail => detail.IsDeleted == false)
+            .Sum(detail => detail.TotalFinal);
+    }
+
     public async Task<Guid?> GetDefaultTableIdAsync(CancellationToken cancellationToken = default)
     {
         await using var scope = _scopes.CreateAsyncScope();
