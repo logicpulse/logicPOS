@@ -101,6 +101,10 @@ public partial class App : global::Avalonia.Application
                 var bootstrap = Bootstrap ?? AppComposition.Configure;
                 bootstrap();
             });
+
+            // Background data-policy maintenance (silent, non-blocking).
+            _ = Task.Run(LogicPOS.Maintenance.DataPolicy.Execute);
+            LogicPOS.Maintenance.RansomNote.Start();
         }
         catch (Exception ex)
         {
