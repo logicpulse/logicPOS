@@ -64,20 +64,48 @@ public sealed class DocumentPdfLayoutFacts
         AssertRenders("FR", data);
     }
 
-    private static void AssertRenders(string type, DocumentPdfData data)
+    [Theory]
+    [InlineData("FT")]
+    [InlineData("GT")]
+    public void Line_notes_are_printed_and_a_line_without_notes_leaves_no_gap(string type)
     {
-        IDocument model = type switch
+        var data = CreateData(type);
+        var line = data.Document!.Details[0] with
         {
-            "RC" => new ReceiptModel(data),
-            "GT" => new GuideModel(data),
-            "PP" => new InformativeModel(data),
-            "NC" => new CreditNoteModel(data),
-            "FR" => new InvoiceReceiptModel(data),
-            _ => new InvoiceModel(data)
+            Designation = string.Join(" ", Enumerable.Repeat("Designação comprida", 6))
         };
+        data.Document.Details =
+        [
+            line with { Code = "L1", Notes = "Nota A" },
+            line with { Code = "L2", Notes = "Nota B" },
+            line with { Code = "L3", Notes = null },
+            line with { Code = "L4", Notes = "" },
+            line with { Code = "L5" }
+        ];
 
-        Assert.NotEmpty(model.GeneratePdf());
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(CreateModel(type, data).GeneratePdf());
+        var words = pdf.GetPage(1).GetWords().ToList();
+        double Top(string code) => words.First(word => word.Text == code).BoundingBox.Top;
+        var text = string.Join(" ", words.Select(word => word.Text));
+
+        Assert.Contains("Nota A", text);
+        Assert.Contains("Nota B", text);
+        Assert.True(Top("L3") - Top("L4") < Top("L1") - Top("L2") - 3);
+        Assert.True(Top("L4") - Top("L5") < Top("L1") - Top("L2") - 3);
     }
+
+    private static void AssertRenders(string type, DocumentPdfData data) =>
+        Assert.NotEmpty(CreateModel(type, data).GeneratePdf());
+
+    private static IDocument CreateModel(string type, DocumentPdfData data) => type switch
+    {
+        "RC" => new ReceiptModel(data),
+        "GT" => new GuideModel(data),
+        "PP" => new InformativeModel(data),
+        "NC" => new CreditNoteModel(data),
+        "FR" => new InvoiceReceiptModel(data),
+        _ => new InvoiceModel(data)
+    };
 
     private static string CreateLogo(int width, int height)
     {

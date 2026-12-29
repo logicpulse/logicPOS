@@ -19,7 +19,8 @@ public sealed class PosArticle
         string? imageBase64 = null,
         bool pvpVariable = false,
         Guid? vatExemptionReasonId = null,
-        string classAcronym = ProductsClassAcronym)
+        string classAcronym = ProductsClassAcronym,
+        string? notes = null)
     {
         Id = id;
         SubfamilyId = subfamilyId;
@@ -38,6 +39,7 @@ public sealed class PosArticle
         PvpVariable = pvpVariable;
         VatExemptionReasonId = vatExemptionReasonId;
         ClassAcronym = classAcronym;
+        Notes = notes;
     }
 
     public const string ProductsClassAcronym = "P";
@@ -78,6 +80,9 @@ public sealed class PosArticle
     public Guid? VatExemptionReasonId { get; }
 
     public string ClassAcronym { get; }
+
+    /// <summary>Notes of the article record, printed on document lines without notes of their own.</summary>
+    public string? Notes { get; }
 
     public decimal QuantityStep => DefaultQuantity > 0 ? DefaultQuantity : 1m;
 

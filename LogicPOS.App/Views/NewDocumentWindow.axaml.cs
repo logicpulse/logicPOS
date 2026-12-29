@@ -4167,7 +4167,8 @@ public partial class NewDocumentWindow : UserControl
                     Designation = line.Designation,
                     Quantity = VatOnlyNote.DeclaredQuantity,
                     VatPercentage = line.DeclaredRate,
-                    VatOnlyAmount = Math.Abs(line.Correction)
+                    VatOnlyAmount = Math.Abs(line.Correction),
+                    ArticleNotes = ArticleNotes(line.ArticleId)
                 }).ToList()
                 : _lines.Select(line =>
             {
@@ -4186,11 +4187,15 @@ public partial class NewDocumentWindow : UserControl
                     VatPercentage = line.VatPercentage,
                     TotalNet = totals.Net,
                     TotalFinal = totals.Gross,
-                    Notes = line.Notes
+                    Notes = line.Notes,
+                    ArticleNotes = ArticleNotes(line.ArticleId)
                 };
             }).ToList()
         });
     }
+
+    private string? ArticleNotes(Guid articleId) =>
+        _catalog.FirstOrDefault(item => item.Article.Id == articleId)?.Article.Notes;
 
     private bool RequiresTransport()
     {

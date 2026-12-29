@@ -204,8 +204,11 @@ public abstract class DocumentModel : IDocument
                                     itemTable.Cell().ColumnSpan(9).ExtendHorizontal().MaxWidth(15, Unit.Centimetre)
                                         .TranslateX(2.1f, Unit.Centimetre).AlignTop().Text("SN: "+item.SerialNumber).FontSize(6);
                                 }
-                                itemTable.Cell().ColumnSpan(9).ExtendHorizontal().MaxWidth(15, Unit.Centimetre)
-                                    .TranslateX(2.1f, Unit.Centimetre).AlignTop().Text(item.Notes).FontSize(6);
+                                if (!string.IsNullOrWhiteSpace(item.Notes))
+                                {
+                                    itemTable.Cell().ColumnSpan(9).ExtendHorizontal().MaxWidth(15, Unit.Centimetre)
+                                        .TranslateX(2.1f, Unit.Centimetre).AlignTop().Text(item.Notes).FontSize(6);
+                                }
 
                                 if (item.ArticleClassAcronym == "S" && IsAngola)
                                 {

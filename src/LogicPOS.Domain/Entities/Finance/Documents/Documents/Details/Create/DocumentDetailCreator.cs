@@ -57,7 +57,8 @@ internal class DocumentDetailCreator : EntityCreator<DocumentDetail>
         _entity.VatExemptionReason = _vatExemptionReason?.Designation;
         _entity.VatExemptionCode = _vatExemptionReason?.Acronym;
         _entity.PriceType = _dto.PriceType;
-        _entity.Notes = _dto.Notes ?? _article.Notes;
+        // Clients send an empty string when nothing was typed; that also falls back to the article notes.
+        _entity.Notes = string.IsNullOrWhiteSpace(_dto.Notes) ? _article.Notes : _dto.Notes;
 
         if (_dto.VatOnlyAmount is { } vatAmount)
         {

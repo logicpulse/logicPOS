@@ -401,6 +401,99 @@ public sealed class A4DocumentPrintTests
         }
     }
 
+    [Fact]
+    public async Task Line_notes_are_printed_and_blank_notes_fall_back_to_the_article_notes()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-line-notes-");
+        string? pdf = null;
+        try
+        {
+            var services = await ConfigureReadyToIssueFtAsync(root);
+            var customerId = await TestNamedCustomer.CreateAsync(services);
+            var catalog = await services.GetRequiredService<IPosCatalogService>().LoadAsync(CancellationToken.None);
+            var article = catalog.Articles.First();
+            await using var scope = services.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+            await database.Articles
+                .Where(item => item.Id == article.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Notes, "NotaDaFicha"));
+            var documents = services.GetRequiredService<IPosDocumentService>();
+            PosSaleLine Line(string? notes) =>
+                new(article.Id, 1, article.CatalogPrice, 0, article.VatRateId, notes);
+
+            var issued = await documents.IssueDocumentAsync(
+                "FT",
+                customerId,
+                [Line("PrimeiraNota"), Line("SegundaNota"), Line("")],
+                new PosDocumentHeader { PaymentToken = "MONEY" },
+                cancellationToken: CancellationToken.None);
+            Assert.Null(issued.Error);
+
+            pdf = await documents.CreateA4FileAsync(issued.DocumentId, CancellationToken.None);
+            Assert.NotNull(pdf);
+            var text = ReadPdfText(pdf);
+            Assert.Contains("PrimeiraNota", text, StringComparison.Ordinal);
+            Assert.Contains("SegundaNota", text, StringComparison.Ordinal);
+            Assert.Contains("NotaDaFicha", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Cleanup(root, pdf, null);
+        }
+    }
+
+    [Fact]
+    public async Task Catalog_articles_carry_the_notes_of_the_article_record()
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-article-notes-");
+        try
+        {
+            var services = await ConfigureReadyToIssueFtAsync(root);
+            var catalog = services.GetRequiredService<IPosCatalogService>();
+            var article = (await catalog.LoadAsync(CancellationToken.None)).Articles.First();
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>().Articles
+                .Where(item => item.Id == article.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.Notes, "NotaDaFicha"));
+
+            var reloaded = await catalog.LoadAsync(CancellationToken.None);
+
+            Assert.Equal("NotaDaFicha", reloaded.Articles.Single(item => item.Id == article.Id).Notes);
+        }
+        finally
+        {
+            Cleanup(root, null, null);
+        }
+    }
+
+    [Fact]
+    public void Preview_prints_typed_notes_and_falls_back_to_the_article_notes()
+    {
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        DocumentPreviewLine Line(string? notes, string? articleNotes) => new()
+        {
+            Code = "A", Designation = "Artigo", Quantity = 1, NetUnitPrice = 10m, VatPercentage = 23m,
+            Notes = notes, ArticleNotes = articleNotes
+        };
+        var path = DocumentPreviewFile.Write(new DocumentPreview
+        {
+            Acronym = "FT",
+            TypeName = "Fatura",
+            Lines = [Line("NotaEscrita", "FichaTapada"), Line(" ", "NotaDaFicha"), Line(null, null)]
+        });
+        try
+        {
+            var text = ReadPdfText(path);
+            Assert.Contains("NotaEscrita", text, StringComparison.Ordinal);
+            Assert.Contains("NotaDaFicha", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("FichaTapada", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static async Task<IServiceProvider> ConfigureReadyToIssueFtAsync(DirectoryInfo root)
     {
         var databasePath = Path.Combine(root.FullName, "logicpos.db");

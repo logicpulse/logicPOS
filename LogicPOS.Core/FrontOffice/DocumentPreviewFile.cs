@@ -33,6 +33,9 @@ public sealed class DocumentPreviewLine
 
     public string? Notes { get; init; }
 
+    /// <summary>Notes of the article record, printed when the line has none, as on the issued document.</summary>
+    public string? ArticleNotes { get; init; }
+
     /// <summary>VAT to correct on a note that changes only the VAT; null on every other line.</summary>
     public decimal? VatOnlyAmount { get; init; }
 }
@@ -108,7 +111,7 @@ public static class DocumentPreviewFile
             TotalNet = totals.TotalNet,
             TotalTax = line.VatOnlyAmount ?? totals.TotalTax,
             TotalFinal = line.VatOnlyAmount ?? totals.TotalFinal,
-            Notes = line.Notes,
+            Notes = string.IsNullOrWhiteSpace(line.Notes) ? line.ArticleNotes : line.Notes,
             ArticleClassAcronym = string.Empty,
             Tax = new DocumentDetailTax
             {
