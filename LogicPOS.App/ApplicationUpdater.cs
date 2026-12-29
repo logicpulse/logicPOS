@@ -14,9 +14,9 @@ namespace LogicPOS.App;
 /// </summary>
 internal static class ApplicationUpdater
 {
-    public const string PackageUrl = "https://box.logicpulse.com/files/logicPOS/Installation.Windows/Avalonia/logicpos.zip";
+    public const string PackageUrl = "https://box.logicpulse.com/files/latest/logicpos_windows.zip";
 
-    public const string VersionUrl = "https://box.logicpulse.com/files/logicPOS/Installation.Windows/Avalonia/version.txt";
+    public const string VersionUrl = "https://box.logicpulse.com/files/latest/logicpos_windows.version.txt";
 
     private const string TempFolderPrefix = "logicpos-update-";
 

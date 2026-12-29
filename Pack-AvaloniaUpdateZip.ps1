@@ -1,7 +1,9 @@
 param (
     [string]$PublishDir = "..\..\artifacts\publish\pos",
     [string]$ZipOutput = "..\..\artifacts\logicpos.zip",
-    [string]$ShareZip = "\\lproot\box.logicpulse.pt\logicPOS\Installation.Windows\Avalonia\logicpos.zip",
+    [string]$ShareZip = "\\lproot\box.logicpulse.pt\latest\logicpos_windows.zip",
+    # Installed versions up to 2.0.166 read this folder; keep both in step until none are left.
+    [string]$LegacyShareZip = "\\lproot\box.logicpulse.pt\logicPOS\Installation.Windows\Avalonia\logicpos.zip",
     [switch]$SkipPublish,
     [string]$ProductVersion = "1.6.3"
 )
@@ -130,19 +132,26 @@ try {
     Set-Content -LiteralPath $versionFile -Value $versionText -Encoding ascii
     Write-Host "[INFO] Update version file: $versionFile ($versionText)"
 
-    if (-not [string]::IsNullOrWhiteSpace($ShareZip)) {
-        $shareDir = Split-Path -Parent $ShareZip
+    $shareTargets = @(
+        @{ Zip = $ShareZip; Version = "logicpos_windows.version.txt" },
+        @{ Zip = $LegacyShareZip; Version = "version.txt" }
+    )
+    foreach ($target in $shareTargets) {
+        if ([string]::IsNullOrWhiteSpace($target.Zip)) { continue }
+        $shareDir = Split-Path -Parent $target.Zip
         if (-not (Test-Path -LiteralPath $shareDir)) {
             throw "Share folder not reachable: $shareDir"
         }
-        $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-        if (Test-Path -LiteralPath $ShareZip) {
-            Copy-Item -LiteralPath $ShareZip -Destination (Join-Path $shareDir "logicpos.$stamp.bak.zip") -Force
+        # The version goes last: it is what tells installed apps to download the zip.
+        $shareVersion = Join-Path $shareDir $target.Version
+        if (Test-Path -LiteralPath $target.Zip) {
+            $backupName = "{0}.{1}.bak.zip" -f [System.IO.Path]::GetFileNameWithoutExtension($target.Zip), (Get-Date -Format "yyyyMMdd-HHmmss")
+            Copy-Item -LiteralPath $target.Zip -Destination (Join-Path $shareDir $backupName) -Force
         }
-        Copy-Item -LiteralPath $ZipOutput -Destination $ShareZip -Force
-        Copy-Item -LiteralPath $versionFile -Destination (Join-Path $shareDir "version.txt") -Force
-        Write-Host "[INFO] Published update zip -> $ShareZip"
-        Write-Host "[INFO] Published version.txt -> $(Join-Path $shareDir 'version.txt')"
+        Copy-Item -LiteralPath $ZipOutput -Destination $target.Zip -Force
+        Copy-Item -LiteralPath $versionFile -Destination $shareVersion -Force
+        Write-Host "[INFO] Published update zip -> $($target.Zip)"
+        Write-Host "[INFO] Published version -> $shareVersion"
     }
 
     $info = Get-Item -LiteralPath $ZipOutput
