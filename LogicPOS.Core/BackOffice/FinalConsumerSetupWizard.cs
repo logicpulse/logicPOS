@@ -1,3 +1,4 @@
+using LogicPOS.Application.Features.System;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +84,10 @@ public sealed class LocalFinalConsumerSetupWizard : IFinalConsumerSetupWizard
             return FinalConsumerSetupResult.Fail(blocked);
         }
 
-        var preferredCountry = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+        var preferredCountry = await CompanyCountryResolver.ResolveAsync(
+            database,
+            cancellationToken,
+            scope.ServiceProvider.GetService<ISystemInformationService>()?.GetCountryCode2());
         var existing = await FindExistingAsync(database, name, fiscal, cancellationToken);
         if (existing is not null)
         {

@@ -1,4 +1,5 @@
 using LogicPOS.Core;
+using LogicPOS.Application.Features.System;
 using LogicPOS.Domain.Entities;
 using LogicPOS.Persistence.Database;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,10 @@ public sealed class PosCustomerService : IPosCustomerService
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
 
-        var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+        var preferred = await CompanyCountryResolver.ResolveAsync(
+            database,
+            cancellationToken,
+            scope.ServiceProvider.GetService<ISystemInformationService>()?.GetCountryCode2());
         var tracked = await database.Customers
             .FirstOrDefaultAsync(item => item.IsDeleted == false && item.Name == FinalConsumerName, cancellationToken);
         if (tracked is null)

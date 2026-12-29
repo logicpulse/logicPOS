@@ -395,7 +395,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         // Novo cliente: país da empresa (COMPANY_COUNTRY_OID / origem fiscal da BD), não o 1.º da lista.
         if (id is null && entity is Customer newCustomer && newCustomer.CountryId == Guid.Empty)
         {
-            var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+            var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken, _system.GetCountryCode2());
             if (preferred is { } companyCountrySeed)
             {
                 newCustomer.CountryId = companyCountrySeed.Id;
@@ -2323,7 +2323,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
 
             if (property.Name == "CountryId" && target == typeof(Country))
             {
-                var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken);
+                var preferred = await CompanyCountryResolver.ResolveAsync(database, cancellationToken, _system.GetCountryCode2());
                 if (preferred is { } country)
                 {
                     property.SetValue(entity, country.Id);

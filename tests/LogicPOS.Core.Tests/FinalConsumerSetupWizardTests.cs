@@ -139,6 +139,43 @@ public sealed class FinalConsumerSetupWizardTests
         }
     }
 
+    [Theory]
+    [InlineData("AO", null, "AO")]
+    [InlineData(null, "ao", "AO")]
+    [InlineData("AO", "pt", "AO")]
+    [InlineData(null, null, "PT")]
+    public async Task Company_country_without_id_uses_the_stored_code_then_the_fiscal_country(
+        string? storedCode, string? fiscalCode, string expected)
+    {
+        var root = Directory.CreateTempSubdirectory("logicpos-cf-country-");
+        try
+        {
+            await ConfigureWithoutSeedAsync(root);
+            await using var scope = AppComposition.Services!.CreateAsyncScope();
+            var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
+            foreach (var row in await database.PreferenceParameters
+                .Where(item => item.Token == "COMPANY_COUNTRY_OID" || item.Token == "COMPANY_COUNTRY_CODE2")
+                .ToListAsync())
+            {
+                row.Value = row.Token == "COMPANY_COUNTRY_CODE2" ? storedCode : null;
+            }
+
+            await database.SaveChangesAsync();
+
+            var resolved = await CompanyCountryResolver.ResolveAsync(database, default, fiscalCode);
+
+            Assert.NotNull(resolved);
+            Assert.Equal(expected, await database.Countries
+                .Where(item => item.Id == resolved.Value.Id)
+                .Select(item => item.Code2)
+                .SingleAsync());
+        }
+        finally
+        {
+            Cleanup(root);
+        }
+    }
+
     private static async Task<IFinalConsumerSetupWizard> ConfigureWithoutSeedAsync(DirectoryInfo root)
     {
         var databasePath = Path.Combine(root.FullName, "logicpos.db");
