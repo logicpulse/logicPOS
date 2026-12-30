@@ -1,4 +1,5 @@
-﻿using LogicPOS.Domain.Entities.Finance.Calculations;
+﻿using LogicPOS.Domain.Entities;
+using LogicPOS.Domain.Entities.Finance.Calculations;
 
 namespace LogicPOS.Core.BackOffice;
 
@@ -10,4 +11,10 @@ public static class ReceiptCredit
         var due = (totalFinal - alreadyPaid).Round();
         return due > 0 ? due : 0m;
     }
+
+    /// <summary>Keeps only payments that still count: those of receipts neither cancelled nor deleted.</summary>
+    public static IQueryable<Payment> WhereReceiptIsActive(this IQueryable<Payment> payments)
+        => payments.Where(item => item.IsDeleted == false
+            && item.Receipt!.IsDeleted == false
+            && item.Receipt.Status == "N");
 }

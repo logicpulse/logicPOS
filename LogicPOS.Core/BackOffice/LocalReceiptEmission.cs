@@ -164,7 +164,8 @@ public sealed class LocalReceiptEmission : IReceiptEmission
         }
 
         var paidRows = await database.Payments.AsNoTracking()
-            .Where(item => item.IsDeleted == false && request.DocumentIds.Contains(item.DocumentId))
+            .Where(item => request.DocumentIds.Contains(item.DocumentId))
+            .WhereReceiptIsActive()
             .GroupBy(item => item.DocumentId)
             .Select(group => new { group.Key, Amount = group.Sum(item => item.CreditAmount) })
             .ToListAsync(cancellationToken);

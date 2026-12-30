@@ -827,6 +827,7 @@ public partial class DocumentsListing : UserControl
         PromptTitle.Text = title;
         PromptLabel.Text = label;
         PromptValue.Text = string.Empty;
+        PromptValue.MaxLength = kind == "cancel" ? DocumentStatusReason.MaxLength : 0;
         var reprint = kind == "reprint";
         var printer = kind == "print";
         var origin = kind == "origin";

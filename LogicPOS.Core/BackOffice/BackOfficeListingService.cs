@@ -889,7 +889,7 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
                 "export-customers" => await ExportCustomersAsync(cancellationToken),
                 "import-articles" => await ImportArticlesAsync(extra, cancellationToken),
                 "import-customers" => await ImportCustomersAsync(extra, cancellationToken),
-                "undo-receipt" => await UndoReceiptAsync(id ?? Guid.Empty, cancellationToken),
+                "undo-receipt" => await CancelReceiptAsync(id ?? Guid.Empty, extra, cancellationToken),
                 "view-receipt" => await ViewReceiptAsync(id ?? Guid.Empty, cancellationToken),
                 "agt-consult" => ListingSaveResult.Fail("A consulta de documentos AGT online está disponível no modo cloud."),
                 _ => ListingSaveResult.Fail("Ação desconhecida.")
@@ -3491,7 +3491,8 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
         }
 
         var alreadyPaid = await database.Payments.AsNoTracking()
-            .Where(item => item.IsDeleted == false && item.DocumentId == document.Id)
+            .Where(item => item.DocumentId == document.Id)
+            .WhereReceiptIsActive()
             .SumAsync(item => (decimal?)item.CreditAmount, cancellationToken) ?? 0m;
         var due = ReceiptCredit.Outstanding(document.TotalFinal, alreadyPaid);
         if (due <= 0)
@@ -3696,14 +3697,28 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<ListingSaveResult> UndoReceiptAsync(Guid receiptId, CancellationToken cancellationToken = default)
+    public Task<ListingSaveResult> UndoReceiptAsync(Guid receiptId, CancellationToken cancellationToken = default)
+        => CancelReceiptAsync(receiptId, "Anulação", cancellationToken);
+
+    /// <summary>Receipts are cancelled, never deleted: number, amount and reason stay on record.</summary>
+    private async Task<ListingSaveResult> CancelReceiptAsync(Guid receiptId, string? reason, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            return ListingSaveResult.Fail("Indique o motivo da anulação.");
+        }
+
         await using var scope = _scopes.CreateAsyncScope();
         var database = scope.ServiceProvider.GetRequiredService<LogicPOSDbContext>();
-        var receipt = await database.Receipts.FirstOrDefaultAsync(item => item.Id == receiptId, cancellationToken);
+        var receipt = await database.Receipts.FirstOrDefaultAsync(item => item.Id == receiptId && item.IsDeleted == false, cancellationToken);
         if (receipt is null)
         {
             return ListingSaveResult.Fail("Recibo não encontrado.");
+        }
+
+        if (receipt.Status == "A")
+        {
+            return ListingSaveResult.Fail("O recibo já está anulado.");
         }
 
         var linkedIds = await database.Payments.AsNoTracking()
@@ -3716,18 +3731,27 @@ public sealed class BackOfficeListingService : IBackOfficeListingService
             linkedIds.Add(legacyDocumentId);
         }
 
-        foreach (var documentId in linkedIds)
+        receipt.Status = "A";
+        receipt.StatusDate = DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        receipt.StatusReason = reason.Trim();
+
+        // Other receipts may still settle part of the same document.
+        var stillPaid = await database.Payments.AsNoTracking()
+            .Where(item => linkedIds.Contains(item.DocumentId) && item.ReceiptId != receipt.Id)
+            .WhereReceiptIsActive()
+            .Select(item => new { item.DocumentId, item.CreditAmount })
+            .ToListAsync(cancellationToken);
+        var documents = await database.Documents.Where(item => linkedIds.Contains(item.Id)).ToListAsync(cancellationToken);
+        foreach (var document in documents)
         {
-            var document = await database.Documents.FirstOrDefaultAsync(item => item.Id == documentId, cancellationToken);
-            if (document is not null)
+            var paid = stillPaid.Where(item => item.DocumentId == document.Id).Sum(item => item.CreditAmount);
+            if (ReceiptCredit.Outstanding(document.TotalFinal, paid) > 0)
             {
                 document.Paid = false;
                 document.PaymentDate = null;
             }
         }
 
-        receipt.IsDeleted = true;
-        receipt.DeletedAt = DateTime.Now;
         await database.SaveChangesAsync(cancellationToken);
         return ListingSaveResult.Ok(receiptId, "Recibo anulado.");
     }

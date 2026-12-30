@@ -3538,6 +3538,7 @@ public partial class EntityListing : UserControl
         _pendingAction = action;
         PromptTitle.Text = title;
         PromptLabel.Text = label;
+        PromptValue.MaxLength = action == "undo-receipt" ? DocumentStatusReason.MaxLength : 0;
         PromptValue.Text = value;
         PromptOverlay.IsVisible = true;
     }
