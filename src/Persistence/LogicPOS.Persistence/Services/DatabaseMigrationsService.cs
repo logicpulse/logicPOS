@@ -21,6 +21,15 @@ public class DatabaseMigrationsService : IDatabaseMigrationsService
 
     public int ApplyPendingMigrations()
     {
+        var renamed = RenamedAgtSyncFieldsMigration.Apply(_database);
+        if (renamed is not null)
+        {
+            _logger.LogWarning(
+                "Migration {PreviousId} is now {MigrationId}. Corrected the migrations history.",
+                renamed,
+                RenamedAgtSyncFieldsMigration.MigrationId);
+        }
+
         var pendingMigrations = _database.Database.GetPendingMigrations().ToArray();
 
         if (pendingMigrations.Any() == false)
