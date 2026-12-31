@@ -57,18 +57,8 @@ public partial class PosWindow
 
     private void PlaceLinesScreen(PosLayout layout)
     {
-        if (_linesView is null)
-        {
-            _linesView = new PosLinesView();
-            _linesView.LineSelected += line => ConfirmCellThenRun(() => SelectBillLine(IndexOfBillLine(line)));
-            _linesView.CellPressed += (line, field, touch) => ConfirmCellThenRun(() => BeginCellEdit(line, field, touch));
-            _linesView.CustomerPressed += () => ConfirmCellThenRun(ShowCustomerChoices);
-            AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
-            AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
-            WatchDialogsForLinesEntry();
-        }
-
-        _linesView.SetFontSize(layout.TicketFontSize);
+        EnsureLinesView(desk: false);
+        _linesView!.SetFontSize(layout.TicketFontSize);
         if (layout.ScreenHeight > layout.ScreenWidth)
         {
             PlaceLinesAbovePad(_linesView, layout);
@@ -79,6 +69,20 @@ public partial class PosWindow
         }
 
         RefreshTicket();
+    }
+
+    private void EnsureLinesView(bool desk)
+    {
+        if (_linesView is null)
+        {
+            _linesView = new PosLinesView(desk);
+            _linesView.LineSelected += line => ConfirmCellThenRun(() => SelectBillLine(IndexOfBillLine(line)));
+            _linesView.CellPressed += (line, field, touch) => ConfirmCellThenRun(() => BeginCellEdit(line, field, touch));
+            _linesView.CustomerPressed += () => ConfirmCellThenRun(ShowCustomerChoices);
+            AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
+            AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
+            WatchDialogsForLinesEntry();
+        }
     }
 
     private void PlaceLinesBesidePad(PosLinesView view, PosLayout layout)
@@ -174,6 +178,7 @@ public partial class PosWindow
         ApplyFrontOfficeRules();
         _linesView?.Show(bill, selected, CurrentTableCaption(), _saleCustomer?.Name, CanEditCell, _cellEdit);
         _linesView?.SetCanChooseCustomer(_terminalOpen);
+        RefreshLinesDesk();
         var shown = selected >= 0 && selected < bill.Lines.Count ? bill.Lines[selected].Line : null;
         CustomerDisplay.Show(shown, bill.Total, shown is null);
         FocusLinesEntry();
@@ -285,6 +290,11 @@ public partial class PosWindow
         if (_scanner.TryHandleKey(e.Key, e.KeyModifiers, out var handled) && handled)
         {
             _readerBurst.Press(TimeSpan.FromMilliseconds(Environment.TickCount64));
+        }
+        else if (e.Key == Key.Delete && UsesLinesWindow && string.IsNullOrEmpty(_linesView?.Entry.Text))
+        {
+            e.Handled = true;
+            PressButton(_padButtons["Eliminar"]);
         }
         else if (e.Key is Key.Back or Key.Delete)
         {

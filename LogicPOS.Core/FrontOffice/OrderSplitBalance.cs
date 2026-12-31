@@ -17,7 +17,7 @@ public static class OrderSplitBalance
             return [];
         }
 
-        var bill = lines.Sum(line => line.Total).Round();
+        var bill = PosBillTotal.Of(lines);
         var target = remainingTotal.Round();
         if (target <= 0)
         {
@@ -55,11 +55,12 @@ public static class OrderSplitBalance
     {
         for (var pass = 0; pass < 8; pass++)
         {
-            var gap = (target - lines.Sum(line => line.Total)).Round();
-            if (gap == 0)
+            if (PosBillTotal.Of(lines) == target)
             {
                 return;
             }
+
+            var gap = target - lines.Sum(line => line.Totals().TotalFinal);
 
             var index = 0;
             for (var i = 1; i < lines.Count; i++)
@@ -76,14 +77,9 @@ public static class OrderSplitBalance
                 return;
             }
 
-            var desired = (line.Total + gap).Round();
-            if (desired <= 0)
-            {
-                return;
-            }
-
-            var raw = DocumentLineCalculator.Calculate(line.NetUnitPrice, line.Quantity, line.Discount, line.VatPercentage, useAgtRounding: false).TotalFinal;
-            if (raw == 0)
+            var raw = line.Totals().TotalFinal;
+            var desired = raw + gap;
+            if (raw == 0 || desired <= 0)
             {
                 return;
             }

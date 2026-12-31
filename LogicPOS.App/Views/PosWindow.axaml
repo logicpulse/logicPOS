@@ -350,7 +350,7 @@
             </Border>
         </Panel>
 
-        <Panel x:Name="QuitOverlay" Classes="login_alert_overlay" IsVisible="False">
+        <Panel x:Name="QuitOverlay" ZIndex="10" Classes="login_alert_overlay" IsVisible="False">
             <Border x:Name="QuitFrame" Classes="login_alert_frame login_alert_message_box">
                 <DockPanel Classes="login_alert_inner">
                     <Border Classes="login_alert_titlebar" DockPanel.Dock="Top">

@@ -4070,5 +4070,11 @@ Note: You can only open documents issued on A4 printer or Export to PDF</value>
   <data name="pos_lines_shortcut_none" xml:space="preserve"><value>No key</value></data>
   <data name="pos_lines_shortcut_reserved" xml:space="preserve"><value>The key {0} cannot be assigned to the action “{1}”.</value></data>
   <data name="pos_lines_shortcut_invalid" xml:space="preserve"><value>The shortcuts of the lines screen are not valid.</value></data>
+  <data name="pos_lines_label_tax_base" xml:space="preserve"><value>Net</value></data>
+  <data name="pos_lines_label_total_with_vat" xml:space="preserve"><value>Total with VAT</value></data>
+  <data name="pos_lines_menu_cash" xml:space="preserve"><value>Till</value></data>
+  <data name="pos_lines_menu_line" xml:space="preserve"><value>Line</value></data>
+  <data name="pos_lines_menu_sale" xml:space="preserve"><value>Sale</value></data>
+  <data name="pos_lines_menu_view" xml:space="preserve"><value>View</value></data>
   <data name="prefparam_pos_lines_shortcuts" xml:space="preserve"><value>Lines screen :: Shortcut keys</value></data>
 </root>

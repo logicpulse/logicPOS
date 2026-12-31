@@ -269,7 +269,7 @@ public sealed class LocalIssueAtQrCodePersistenceTests
             cancellationToken: CancellationToken.None);
     }
 
-    private static async Task<IServiceProvider> ConfigureReadyToIssueAsync(DirectoryInfo root)
+    internal static async Task<IServiceProvider> ConfigureReadyToIssueAsync(DirectoryInfo root)
     {
         var plugins = Directory.CreateDirectory(Path.Combine(root.FullName, "plugins"));
         var built = Path.Combine(AppContext.BaseDirectory, "SampleFiscalPlugin.dll");
@@ -321,7 +321,7 @@ public sealed class LocalIssueAtQrCodePersistenceTests
         return services;
     }
 
-    private static void Cleanup(DirectoryInfo root)
+    internal static void Cleanup(DirectoryInfo root)
     {
         AppLogging.CloseAndFlush();
         SqliteConnection.ClearAllPools();

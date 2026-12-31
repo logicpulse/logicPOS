@@ -24,7 +24,7 @@ public static class SplitBillShare
 {
     public static IReadOnlyList<SplitShareLine> ForAmount(IReadOnlyList<PosTicketLine> lines, decimal amount, bool takeAll = false)
     {
-        var bill = lines.Sum(line => line.Total);
+        var bill = PosBillTotal.Of(lines);
         if (bill <= 0 || amount <= 0)
         {
             return [];
@@ -41,8 +41,8 @@ public static class SplitBillShare
             return Priced(lines.Where(line => line.Quantity > 0).Select(line => line.WithQuantity(line.Quantity)).ToList(), requested, adjustQuantity: false);
         }
 
-        var target = Math.Min(requested, bill.Round());
-        if (target >= bill.Round())
+        var target = Math.Min(requested, bill);
+        if (target >= bill)
         {
             return lines
                 .Where(line => line.Quantity > 0)
@@ -76,7 +76,6 @@ public static class SplitBillShare
             share.Add(copy);
             caps.Add(line.Quantity);
             orderPrices.Add(line.NetUnitPrice);
-            AlignDisplay(copy);
         }
 
         return Priced(share, target, adjustQuantity: true, caps, orderPrices);
@@ -96,13 +95,13 @@ public static class SplitBillShare
 
         caps ??= share.Select(line => line.Quantity).ToList();
         orderPrices ??= share.Select(line => line.NetUnitPrice).ToList();
-        for (var i = 0; i < share.Count; i++)
-        {
-            AlignDisplay(share[i]);
-        }
-
         CloseShownGap(share, caps, target, adjustQuantity);
         AbsorbDocumentResidue(share, target);
+        if (PosBillTotal.Of(share) != target)
+        {
+            ShiftRaw(share[IndexOfLargest(share)], target - DocumentRaw(share));
+        }
+
         return share.Select((line, index) => new SplitShareLine(line, orderPrices[index])).ToList();
     }
 
@@ -268,17 +267,6 @@ public static class SplitBillShare
         }
     }
 
-    private static void AlignDisplay(PosTicketLine line)
-    {
-        var target = RawNet(line);
-        if (line.Quantity <= 0 || RawDisplay(line) == target)
-        {
-            return;
-        }
-
-        SetRawTotal(line, target);
-    }
-
     private static int IndexOfLargest(List<PosTicketLine> share)
     {
         var index = 0;
@@ -296,16 +284,5 @@ public static class SplitBillShare
     private static decimal DocumentRaw(IEnumerable<PosTicketLine> lines)
         => lines.Sum(RawDisplay).ToStoredPrecision();
 
-    private static decimal RawNet(PosTicketLine line)
-        => DocumentLineCalculator.Calculate(line.NetUnitPrice, line.Quantity, line.Discount, line.VatPercentage, useAgtRounding: false).TotalFinal;
-
-    private static decimal RawDisplay(PosTicketLine line)
-        => DocumentLineCalculator.CalculateLine(
-            line.DisplayUnitPrice,
-            line.PriceIncludesVat,
-            line.Quantity,
-            line.Discount,
-            globalDiscount: 0,
-            line.VatPercentage,
-            useAgtRounding: false).TotalFinal;
+    private static decimal RawDisplay(PosTicketLine line) => line.Totals().TotalFinal;
 }

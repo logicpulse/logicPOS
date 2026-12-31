@@ -76,7 +76,7 @@ public partial class PaymentWindow : Window
         _lines = lines;
         _preferredCustomer = customer;
         _shareLabel = shareLabel;
-        _orderTotal = lines.Sum(line => line.Total);
+        _orderTotal = PosBillTotal.Of(lines);
         InitializeComponent();
         EnglishUi.Apply(this);
         CustomerSuggest.PlacementTarget = CustomerName;
@@ -551,8 +551,7 @@ public partial class PaymentWindow : Window
     private void ApplySaleDocumentType(IReadOnlyList<PosTicketLine>? lines = null)
     {
         var basis = lines ?? _lines;
-        var total = basis.Sum(line => line.Total);
-        var payable = total - (total * DiscountPercent() / 100m);
+        var payable = SettlementTotal(basis);
         var context = BuildSettledSaleContext(basis, payable);
         _saleDocumentType = _parkingInvoiceRequested
             ? PosDocumentRules.ResolveSettledSaleDocumentType(context)
@@ -562,10 +561,10 @@ public partial class PaymentWindow : Window
         DocumentTypeValue.Text = _saleDocumentType;
     }
 
-    private static string? CurrentModule()
+    internal static string? CurrentModule()
         => AppComposition.Services?.GetService<IConfiguration>()?["DatabaseSettings:Module"];
 
-    private static bool IsAngolaSystem()
+    internal static bool IsAngolaSystem()
         => AppComposition.Services?.GetService<ISystemInformationService>()?.IsAngola() == true;
 
     private void HideCustomerSuggest()
@@ -785,8 +784,7 @@ public partial class PaymentWindow : Window
 
         if (settledSale)
         {
-            var total = lines.Sum(line => line.Total);
-            var payable = total - (total * DiscountPercent() / 100m);
+            var payable = SettlementTotal(lines);
             var context = BuildSettledSaleContext(lines, payable);
             var buyerError = PosDocumentRules.ValidateCompanyBuyerForSettledSale(
                 context,
@@ -814,8 +812,7 @@ public partial class PaymentWindow : Window
             return;
         }
 
-        var total = lines.Sum(line => line.Total);
-        var payable = total - (total * DiscountPercent() / 100m);
+        var payable = SettlementTotal(lines);
         var printError = await FrontOfficePrinting.PrintParkingPaymentTicketAsync(payable, _methodToken!);
         PartialPayment = partial is not null;
         PaidLines = partial ?? [];
@@ -1262,10 +1259,7 @@ public partial class PaymentWindow : Window
     private decimal Payable => SettlementTotal(_lines);
 
     private decimal SettlementTotal(IReadOnlyList<PosTicketLine> lines)
-    {
-        var total = lines.Sum(line => line.Total);
-        return total - (total * DiscountPercent() / 100m);
-    }
+        => PosBillTotal.Of(lines, DiscountPercent());
 
     private void OnMixedPaymentClick(object? sender, RoutedEventArgs e)
     {

@@ -276,6 +276,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _screen = await Task.Run(() => services.GetRequiredService<ILoginService>().GetFrontOfficeScreenAsync())
                 .ConfigureAwait(true);
             await LoadShortcutsAsync(services);
+            await PrepareLinesWindowAsync(services);
 
             await YieldUiAsync();
 
@@ -601,6 +602,12 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void BuildChrome()
     {
+        if (UsesLinesWindow)
+        {
+            PlaceLinesDesk();
+            return;
+        }
+
         ClearSurface();
         _menuControls.Clear();
         _toolbarButtons.Clear();
@@ -846,18 +853,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
     private void PlaceToolbar(PosLayout layout)
     {
-        var buttons = new (string Text, string Icon, string Style, Action? Click)[]
-        {
-            ("Fechar", "icon_pos_toolbar_application_close.png", "pos_toolbar_button_close", ShowQuit),
-            ("BackOffice", "icon_pos_toolbar_back_office.png", "pos_toolbar_button", ShowBackOffice),
-            ("Sair da Sessão", "icon_pos_toolbar_logout_user.png", "pos_toolbar_button", Logout),
-            ("Utilizador", "icon_pos_toolbar_show_change_user_dialog.png", "pos_toolbar_button", ShowChangeUser),
-            ("Sessão", "icon_pos_toolbar_start_stop_worksession_period_day.png", "pos_toolbar_button", ShowSession),
-            ("Gaveta", "icon_pos_toolbar_cashdrawer.png", "pos_toolbar_button", OpenCashDrawer),
-            ("Relatórios", "icon_pos_toolbar_reports.png", "pos_toolbar_button", ShowReports),
-            ("Documentos", "icon_pos_toolbar_finance_document.png", "pos_toolbar_button", ShowDocuments),
-            ("Novo Doc.", "icon_pos_toolbar_finance_new_document.png", "pos_toolbar_button", () => _ = ShowNewDocumentAsync())
-        };
+        var buttons = ToolbarItems();
 
         // Portrait uses the floating pill; landscape keeps the classic bottom toolbar.
         var useFloating = layout.IsPortrait;
@@ -887,6 +883,20 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         ApplyFrontOfficeRules();
     }
+
+    private (string Text, string Icon, string Style, Action? Click)[] ToolbarItems()
+        =>
+        [
+            ("Fechar", "icon_pos_toolbar_application_close.png", "pos_toolbar_button_close", ShowQuit),
+            ("BackOffice", "icon_pos_toolbar_back_office.png", "pos_toolbar_button", ShowBackOffice),
+            ("Sair da Sessão", "icon_pos_toolbar_logout_user.png", "pos_toolbar_button", Logout),
+            ("Utilizador", "icon_pos_toolbar_show_change_user_dialog.png", "pos_toolbar_button", ShowChangeUser),
+            ("Sessão", "icon_pos_toolbar_start_stop_worksession_period_day.png", "pos_toolbar_button", ShowSession),
+            ("Gaveta", "icon_pos_toolbar_cashdrawer.png", "pos_toolbar_button", OpenCashDrawer),
+            ("Relatórios", "icon_pos_toolbar_reports.png", "pos_toolbar_button", ShowReports),
+            ("Documentos", "icon_pos_toolbar_finance_document.png", "pos_toolbar_button", ShowDocuments),
+            ("Novo Doc.", "icon_pos_toolbar_finance_new_document.png", "pos_toolbar_button", () => _ = ShowNewDocumentAsync())
+        ];
 
     private void PlaceFloatingToolbar(
         PosLayout layout,
@@ -2383,13 +2393,17 @@ public partial class PosWindow : UserControl, IOfficeSurface
     }
     private void UpdateClock()
     {
-        if (_clockDateLabel is null || _clockTimeLabel is null)
+        if (_clockTimeLabel is null)
         {
             return;
         }
 
         var now = DateTime.Now;
-        _clockDateLabel.Text = UiDateTimeFormat.FormatLongDate(now);
+        if (_clockDateLabel is not null)
+        {
+            _clockDateLabel.Text = UiDateTimeFormat.FormatLongDate(now);
+        }
+
         _clockTimeLabel.Text = UiDateTimeFormat.FormatClockTime(now);
     }
 
@@ -2789,10 +2803,14 @@ public partial class PosWindow : UserControl, IOfficeSurface
                 desktop.MainWindow = posShell;
             }
 
-            // POS returns as the full-screen surface (BO may have been Normal/restored).
-            posShell.WindowDecorations = WindowDecorations.None;
-            posShell.CanResize = false;
-            posShell.WindowState = WindowState.FullScreen;
+            // POS returns as the full-screen surface (BO may have been Normal/restored); the lines window as it was.
+            if (UsesLinesWindow == false)
+            {
+                posShell.WindowDecorations = WindowDecorations.None;
+                posShell.CanResize = false;
+            }
+
+            RestoreFrontOfficeState(posShell);
             posShell.Show();
             posShell.Activate();
 
@@ -2840,7 +2858,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
             if (posShell.WindowState == WindowState.Minimized)
             {
-                posShell.WindowState = WindowState.FullScreen;
+                RestoreFrontOfficeState(posShell);
             }
 
             if (posShell.IsVisible)
@@ -2975,6 +2993,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
             }
 
             HandleKeypadKey(e);
+            return;
+        }
+
+        if (_linesMenu is { IsOpen: true })
+        {
             return;
         }
 
@@ -3666,7 +3689,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         }
 
         var share = SplitBillShare.ForAmount(removed, amount, takeAll: true);
-        var billed = share.Sum(item => item.Line.Total).Round();
+        var billed = PosBillTotal.Of(share.Select(item => item.Line));
         if (share.Count == 0 || billed != amount.Round())
         {
             _splitNotice.Text = "O valor não chega para igualar o pagamento à divisão.";
@@ -3747,7 +3770,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         _splitList?.Children.Clear();
     }
 
-    private decimal OrderBill() => _orderLines.Sum(line => line.Total);
+    private decimal OrderBill() => PosBillTotal.Of(_orderLines);
 
     private static decimal MoneyRound(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
 
@@ -6415,7 +6438,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             _ticketRows.Children.Add(row);
         }
 
-        var orderTotal = _orderLines.Sum(line => line.Total);
+        var orderTotal = OrderBill();
         if (_ticketTotal is not null)
         {
             _ticketTotal.Text = MoneyFormat.Format(_orderListMode ? orderTotal : _ticket.Total);
@@ -6424,7 +6447,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         if (_amountDue is not null)
         {
             var ticketCount = _orderTicketCount + (_ticket.HasLines ? 1 : 0);
-            var due = MoneyFormat.Format(orderTotal + _ticket.Total);
+            var due = MoneyFormat.Format(new PosBill(_orderLines, _ticket).Total);
             var pedidos = ticketCount == 1 ? "1 pedido" : $"{ticketCount} pedidos";
             _amountDue.Text = $"{due} ({pedidos})";
         }

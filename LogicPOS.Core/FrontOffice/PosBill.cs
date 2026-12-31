@@ -1,7 +1,12 @@
-﻿namespace LogicPOS.Core.FrontOffice;
+﻿using LogicPOS.Domain.Entities.Finance.Calculations;
+
+namespace LogicPOS.Core.FrontOffice;
 
 /// <summary>A line of the bill and whether it is already saved in the open order.</summary>
 public sealed record PosBillLine(PosTicketLine Line, bool IsSaved);
+
+/// <summary>Net value and VAT of the lines of one rate.</summary>
+public sealed record PosBillVat(decimal Percentage, decimal Net, decimal Vat);
 
 /// <summary>The whole bill: the lines saved in the open order followed by the ticket lines not saved yet.</summary>
 public sealed class PosBill
@@ -20,7 +25,15 @@ public sealed class PosBill
             .Concat(_ticket.Lines.Select(line => new PosBillLine(line, IsSaved: false)))
             .ToList();
 
-    public decimal Total => _savedLines.Sum(line => line.Total) + _ticket.Total;
+    public decimal Total => PosBillTotal.Of(_savedLines.Concat(_ticket.Lines));
+
+    /// <summary>One entry for each rate, from the lowest.</summary>
+    public IReadOnlyList<PosBillVat> VatSummary =>
+        _savedLines.Concat(_ticket.Lines)
+            .GroupBy(line => line.VatPercentage, line => line.Totals())
+            .OrderBy(rate => rate.Key)
+            .Select(rate => new PosBillVat(rate.Key, rate.Sum(line => line.TotalNet).Round(), rate.Sum(line => line.TotalTax).Round()))
+            .ToList();
 
     public decimal Quantity => _savedLines.Sum(line => line.Quantity) + _ticket.Lines.Sum(line => line.Quantity);
 

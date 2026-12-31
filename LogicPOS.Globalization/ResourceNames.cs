@@ -880,7 +880,13 @@
         public const string POS_LINES_LABEL_COUNT = "pos_lines_label_count";
         public const string POS_LINES_LABEL_DISCOUNT = "pos_lines_label_discount";
         public const string POS_LINES_LABEL_NEW = "pos_lines_label_new";
+        public const string POS_LINES_LABEL_TAX_BASE = "pos_lines_label_tax_base";
+        public const string POS_LINES_LABEL_TOTAL_WITH_VAT = "pos_lines_label_total_with_vat";
         public const string POS_LINES_LABEL_VAT = "pos_lines_label_vat";
+        public const string POS_LINES_MENU_CASH = "pos_lines_menu_cash";
+        public const string POS_LINES_MENU_LINE = "pos_lines_menu_line";
+        public const string POS_LINES_MENU_SALE = "pos_lines_menu_sale";
+        public const string POS_LINES_MENU_VIEW = "pos_lines_menu_view";
         public const string POS_LINES_SHORTCUT_DRAWER = "pos_lines_shortcut_drawer";
         public const string POS_LINES_SHORTCUT_DUPLICATE = "pos_lines_shortcut_duplicate";
         public const string POS_LINES_SHORTCUT_INVALID = "pos_lines_shortcut_invalid";

@@ -1520,7 +1520,7 @@ public partial class NewDocumentWindow : UserControl
     }
 
     private decimal DocumentGrossTotal()
-        => _lines.Sum(line => line.GrossTotal).Round();
+        => _lines.Sum(line => line.DocumentTotals.TotalFinal).Round();
 
     private void SyncSinglePaymentEntryAmountWithTotal()
     {
@@ -2545,8 +2545,8 @@ public partial class NewDocumentWindow : UserControl
     private void RefreshTotal()
     {
         var vatOnly = IsVatOnlyNote ? VatCorrections.Lines.Sum(line => Math.Abs(line.Correction)) : (decimal?)null;
-        var net = vatOnly.HasValue ? 0m : _lines.Sum(line => line.NetTotal);
-        var gross = vatOnly ?? _lines.Sum(line => line.GrossTotal);
+        var net = vatOnly.HasValue ? 0m : _lines.Sum(line => line.DocumentTotals.TotalNet).Round();
+        var gross = vatOnly ?? DocumentGrossTotal();
         TotalNetLabel.Text = Money(net);
         TotalTaxLabel.Text = Money(gross - net);
         TotalLabel.Text = Money(gross);
@@ -3861,7 +3861,7 @@ public partial class NewDocumentWindow : UserControl
             var configuration = services.GetService<Microsoft.Extensions.Configuration.IConfiguration>();
             var module = configuration?["DatabaseSettings:Module"];
             var angola = services.GetService<ISystemInformationService>()?.IsAngola() == true;
-            var total = _lines.Sum(line => line.GrossTotal);
+            var total = DocumentGrossTotal();
             var context = new PosDocumentRules.SettledSaleContext(
                 module,
                 total,
@@ -3928,7 +3928,7 @@ public partial class NewDocumentWindow : UserControl
                     return;
                 }
 
-                var draftId = SaveLocalDraft(type, customerId, _lines.Sum(line => line.GrossTotal));
+                var draftId = SaveLocalDraft(type, customerId, DocumentGrossTotal());
                 _previewDraftId = draftId;
                 DocumentListingRefresh.NotifyChanged(this);
                 if (close == false)
@@ -4488,6 +4488,9 @@ public partial class NewDocumentWindow : UserControl
             ? Designation
             : Designation + Environment.NewLine + SerialNumber;
 
+        /// <summary>As the document adds them, before rounding the total.</summary>
+        public DocumentLineTotals DocumentTotals => Calculate(PriceIncludesVat, Price, Quantity, Discount, VatPercentage);
+
         public decimal GrossTotal => Totals(PriceIncludesVat, Price, Quantity, Discount, VatPercentage).Gross;
 
         public decimal NetTotal => Totals(PriceIncludesVat, Price, Quantity, Discount, VatPercentage).Net;
@@ -4539,7 +4542,12 @@ public partial class NewDocumentWindow : UserControl
 
         public static (decimal Net, decimal Gross) Totals(bool priceIncludesVat, decimal price, decimal quantity, decimal discount, decimal vatPercentage)
         {
-            var totals = DocumentLineCalculator.CalculateLine(
+            var totals = Calculate(priceIncludesVat, price, quantity, discount, vatPercentage);
+            return (totals.TotalNet, totals.TotalFinal.Round());
+        }
+
+        private static DocumentLineTotals Calculate(bool priceIncludesVat, decimal price, decimal quantity, decimal discount, decimal vatPercentage)
+            => DocumentLineCalculator.CalculateLine(
                 price,
                 priceIncludesVat,
                 quantity,
@@ -4547,8 +4555,6 @@ public partial class NewDocumentWindow : UserControl
                 0,
                 vatPercentage,
                 useAgtRounding: false);
-            return (totals.TotalNet, totals.TotalFinal.Round());
-        }
 
         private void RecalculateNet()
         {

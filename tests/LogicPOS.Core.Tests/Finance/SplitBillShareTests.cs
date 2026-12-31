@@ -112,6 +112,50 @@ public class SplitBillShareTests
         Assert.Equal(8.33m, DocumentTotal(share));
     }
 
+    /// <summary>Weighed goods, discounts and prices with and without VAT, each share cut from what is left of the order.</summary>
+    [Fact]
+    public void Every_share_of_any_bill_is_invoiced_at_its_amount()
+    {
+        var random = new Random(7);
+        decimal[] rates = [0m, 6m, 13m, 23m];
+        for (var bill = 0; bill < 1500; bill++)
+        {
+            var lines = Enumerable.Range(0, random.Next(1, 7))
+                .Select(_ => Line(
+                    random.Next(20, 5000) / 100m,
+                    random.Next(2) == 0 ? random.Next(1, 5) : random.Next(50, 3000) / 1000m,
+                    rates[random.Next(rates.Length)],
+                    random.Next(2) == 0,
+                    random.Next(3) == 0 ? 10m : 0m))
+                .ToList();
+            var people = random.Next(2, 5);
+            var total = PosBillTotal.Of(lines);
+            var each = Math.Floor(total / people * 100m) / 100m;
+            if (each < 0.10m)
+            {
+                continue;
+            }
+
+            for (var person = 1; person <= people; person++)
+            {
+                var left = PosBillTotal.Of(lines);
+                var amount = person == people ? left : each;
+                var remaining = OrderSplitBalance.Remaining(lines, left - amount);
+                var removed = lines
+                    .Zip(remaining, (line, rest) => line.WithQuantity(line.Quantity - rest.Quantity))
+                    .Where(line => line.Quantity > 0)
+                    .ToList();
+
+                var share = SplitBillShare.ForAmount(removed, amount, takeAll: true);
+
+                Assert.Equal(amount, PosBillTotal.Of(share.Select(item => item.Line)));
+                Assert.Equal(amount, DocumentTotal(share));
+                lines = lines.Zip(remaining, Apply).ToList();
+                Assert.Equal(left - amount, PosBillTotal.Of(lines));
+            }
+        }
+    }
+
     private static decimal DocumentTotal(IReadOnlyList<SplitShareLine> share)
         => share.Sum(item => DocumentLineCalculator.CalculateLine(
             item.Line.DisplayUnitPrice,

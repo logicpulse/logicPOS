@@ -22,9 +22,17 @@ public partial class PosLinesView : UserControl
     private int _fontSize = 16;
     private IReadOnlyList<PosLineColumn> _columns = PosLinesColumns.All;
     private bool _editingDiscount;
+    private readonly bool _desk;
 
     public PosLinesView()
+        : this(desk: false)
     {
+    }
+
+    /// <param name="desk">For a window worked with keyboard and mouse, instead of a touch screen.</param>
+    public PosLinesView(bool desk)
+    {
+        _desk = desk;
         InitializeComponent();
         var hint = PreferenceLabels.Text(ResourceNames.POS_LINES_ENTRY_HINT, "Código ou código de barras");
         EntryBox.Watermark = hint;
@@ -38,6 +46,10 @@ public partial class PosLinesView : UserControl
             FitColumns();
             Footer.Classes.Set("narrow", HeaderGrid.Bounds.Width < NarrowFooterWidth);
         };
+        if (desk)
+        {
+            UseDeskLayout();
+        }
     }
 
     /// <summary>Raised when the operator presses the customer in the footer.</summary>
@@ -67,8 +79,8 @@ public partial class PosLinesView : UserControl
         AddHeader(1, ResourceNames.POS_TICKETLIST_LABEL_DESIGNATION, "Designação");
         AddHeader(2, ResourceNames.POS_TICKETLIST_LABEL_QUANTITY, "Qtd.");
         AddHeader(3, ResourceNames.POS_TICKETLIST_LABEL_PRICE, "Preço");
-        AddHeader(4, ResourceNames.POS_LINES_LABEL_DISCOUNT, "Desc.");
-        AddHeader(5, ResourceNames.POS_LINES_LABEL_VAT, "IVA");
+        AddHeader(4, ResourceNames.POS_LINES_LABEL_DISCOUNT, "Desc.", _desk ? " %" : string.Empty);
+        AddHeader(5, ResourceNames.POS_LINES_LABEL_VAT, "IVA", _desk ? " %" : string.Empty);
         AddHeader(6, ResourceNames.POS_TICKETLIST_LABEL_TOTAL, "Total");
         SetColumns(HeaderGrid);
     }
@@ -96,7 +108,7 @@ public partial class PosLinesView : UserControl
         for (var index = 0; index < lines.Count; index++)
         {
             var selected = index == selectedIndex;
-            var row = CreateRow(lines[index], selected, canEdit, selected ? editing : null);
+            var row = CreateRow(lines[index], index + 1, selected, canEdit, selected ? editing : null);
             Rows.Children.Add(row);
             if (index == selectedIndex)
             {
@@ -111,7 +123,7 @@ public partial class PosLinesView : UserControl
             editing.Box.SelectionEnd = selectionEnd;
         }
 
-        EmptyText.IsVisible = lines.Count == 0;
+        EmptyText.IsVisible = lines.Count == 0 && _desk == false;
         TableText.Text = table;
         TotalText.Text = MoneyFormat.Format(bill.Total);
         CustomerText.Text = Caption(
@@ -120,18 +132,95 @@ public partial class PosLinesView : UserControl
             customer ?? PreferenceLabels.Text(ResourceNames.GLOBAL_FINAL_CONSUMER, "Consumidor Final"));
         CountText.Text = Caption(ResourceNames.POS_LINES_LABEL_COUNT, "Linhas", lines.Count.ToString(CultureInfo.CurrentCulture));
         QuantityText.Text = Caption(ResourceNames.GLOBAL_QUANTITY, "Quantidade", PosWindow.FormatQuantity(bill.Quantity));
+        if (_desk)
+        {
+            ShowDeskSummary(bill);
+        }
 
+        // With the last line selected the operator goes on writing in the entry line below it
+        var target = _desk && (selectedRow is null || selectedIndex == lines.Count - 1) ? DeskEntry : selectedRow;
         // The new row only has a position after the next layout pass
-        Dispatcher.UIThread.Post(() => selectedRow?.BringIntoView(), DispatcherPriority.Background);
+        Dispatcher.UIThread.Post(() => target?.BringIntoView(), DispatcherPriority.Background);
+    }
+
+    public void ShowHeader(string fiscalNumber, string documentType, string tableLabel)
+    {
+        DeskFiscalNumberText.Text = fiscalNumber;
+        DeskDocumentText.Text = documentType;
+        DeskTableLabel.Text = tableLabel;
+        DeskDateText.Text = UiDateTimeFormat.FormatShortDate(DateTime.Now);
+    }
+
+    /// <summary>The entry line goes inside the grid, below the last line, and the total to the bottom.</summary>
+    private void UseDeskLayout()
+    {
+        TotalBar.IsVisible = EntryBar.IsVisible = Footer.IsVisible = false;
+        DeskHeader.IsVisible = DeskFooter.IsVisible = DeskEntry.IsVisible = true;
+        EntryBar.Child = null;
+        EntryHost.Margin = new Avalonia.Thickness(32, 0, 0, 0);
+        DeskEntry.Child = EntryHost;
+        HeaderGrid.Margin = new Avalonia.Thickness(36, 0, 0, 0);
+        DeskCustomerLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_CUSTOMER, "Cliente");
+        DeskFiscalNumberLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_FISCAL_NUMBER, "NIF");
+        DeskDocumentLabel.Text = PreferenceLabels.Text(ResourceNames.WINDOW_TITLE_DIALOG_DOCUMENT_FINANCE_PAGE1, "Documento");
+        DeskDateLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_DATE, "Data");
+        DeskTotalLabel.Text = PreferenceLabels.Text(ResourceNames.POS_LINES_LABEL_TOTAL_WITH_VAT, "Total com IVA");
+        DeskCustomerField.PointerReleased += (_, _) =>
+        {
+            if (CustomerButton.IsEnabled)
+            {
+                CustomerPressed?.Invoke();
+            }
+        };
+    }
+
+    private void ShowDeskSummary(PosBill bill)
+    {
+        DeskTableText.Text = TableText.Text;
+        DeskCustomerText.Text = CustomerText.Text?[(CustomerText.Text.IndexOf(':') + 2)..];
+        DeskCountText.Text = CountText.Text;
+        DeskQuantityText.Text = QuantityText.Text;
+        DeskTotalText.Text = TotalText.Text;
+
+        DeskVat.Children.Clear();
+        DeskVat.RowDefinitions.Clear();
+        AddVatRow(
+            "head",
+            PreferenceLabels.Text(ResourceNames.GLOBAL_VAT_RATE, "Taxa"),
+            PreferenceLabels.Text(ResourceNames.POS_LINES_LABEL_TAX_BASE, "Base"),
+            PreferenceLabels.Text(ResourceNames.POS_LINES_LABEL_VAT, "IVA"));
+        foreach (var rate in bill.VatSummary)
+        {
+            AddVatRow(string.Empty, Percentage(rate.Percentage), MoneyFormat.Format(rate.Net), MoneyFormat.Format(rate.Vat));
+        }
+    }
+
+    private void AddVatRow(string style, params string[] texts)
+    {
+        DeskVat.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+        for (var column = 0; column < texts.Length; column++)
+        {
+            var block = new TextBlock
+            {
+                Text = texts[column],
+                Margin = new Avalonia.Thickness(0, 0, 0, 3),
+                HorizontalAlignment = column == 0 ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Right
+            };
+            block.Classes.Set("head", style.Length > 0);
+            Grid.SetRow(block, DeskVat.RowDefinitions.Count - 1);
+            Grid.SetColumn(block, column);
+            DeskVat.Children.Add(block);
+        }
     }
 
     private static string Caption(string key, string fallback, string value)
         => $"{PreferenceLabels.Text(key, fallback)}: {value}";
 
-    private Border CreateRow(PosBillLine item, bool selected, Func<PosLineField, bool> canEdit, PosLinesCell? editing)
+    private Border CreateRow(PosBillLine item, int number, bool selected, Func<PosLineField, bool> canEdit, PosLinesCell? editing)
     {
         var line = item.Line;
         var row = new Border { Classes = { "pos_ticket_row" } };
+        row.Classes.Set("desk", _desk);
         row.Classes.Set("saved", item.IsSaved);
         row.Classes.Set("selected", selected);
 
@@ -140,11 +229,13 @@ public partial class PosLinesView : UserControl
         AddDesignation(columns, line.Designation, item.IsSaved);
         AddEditableCell(columns, 2, item, PosLineField.Quantity, string.Empty, selected && canEdit(PosLineField.Quantity), editing);
         AddEditableCell(columns, 3, item, PosLineField.Price, string.Empty, selected && canEdit(PosLineField.Price), editing);
-        AddEditableCell(columns, 4, item, PosLineField.Discount, "%", selected && canEdit(PosLineField.Discount), editing);
-        AddCell(columns, 5, Percentage(line.VatPercentage));
+        AddEditableCell(columns, 4, item, PosLineField.Discount, _desk ? string.Empty : "%", selected && canEdit(PosLineField.Discount), editing);
+        AddCell(columns, 5, _desk ? line.VatPercentage.ToString("0.##", CultureInfo.CurrentCulture) : Percentage(line.VatPercentage));
         AddCell(columns, 6, line.Total.ToString("0.00", CultureInfo.CurrentCulture));
         SetColumns(columns);
-        row.Child = columns;
+        row.Child = _desk
+            ? new DockPanel { Children = { new TextBlock { Classes = { "pos_desk_row_number" }, Text = number.ToString(CultureInfo.CurrentCulture) }, columns } }
+            : columns;
         row.PointerPressed += (_, args) =>
         {
             args.Handled = true;
@@ -174,7 +265,7 @@ public partial class PosLinesView : UserControl
         SetColumns(HeaderGrid);
         foreach (var row in Rows.Children.OfType<Border>())
         {
-            SetColumns((Grid)row.Child!);
+            SetColumns(row.Child as Grid ?? ((DockPanel)row.Child!).Children.OfType<Grid>().Single());
         }
     }
 
@@ -193,12 +284,12 @@ public partial class PosLinesView : UserControl
         }
     }
 
-    private void AddHeader(int column, string key, string fallback)
+    private void AddHeader(int column, string key, string fallback, string suffix = "")
     {
         var block = new TextBlock
         {
             Classes = { column > 1 ? "pos_ticket_header_right" : "pos_ticket_header" },
-            Text = PreferenceLabels.Text(key, fallback),
+            Text = PreferenceLabels.Text(key, fallback) + suffix,
             FontSize = _fontSize
         };
         Grid.SetColumn(block, column);

@@ -388,6 +388,7 @@ public static class UiCaption
         ("Dados de transporte", "Shipping details"),
         ("Dados do utilizador", "User details"),
         ("Pagar", "Pay"),
+        ("Talão", "Ticket"),
         ("Pago", "Paid"),
         ("Teclado virtual", "On-screen keyboard"),
         ("Selecionar tudo", "Select all"),

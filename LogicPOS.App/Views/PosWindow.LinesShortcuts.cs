@@ -50,7 +50,7 @@ public partial class PosWindow
     private Button? ShortcutButton(PosShortcutAction action)
     {
         var caption = PosShortcutCaptions.Of(action, UsesRetailOrderVocabulary()).Button;
-        return action == PosShortcutAction.Customer
+        return action == PosShortcutAction.Customer && UsesLinesWindow == false
             ? _linesView?.CustomerButton
             : _padButtons.GetValueOrDefault(caption) ?? _toolbarButtons.GetValueOrDefault(caption);
     }

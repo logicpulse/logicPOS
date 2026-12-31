@@ -20,6 +20,12 @@ public sealed class PosMixedPaymentValidationTests
     }
 
     [Fact]
+    public void One_cent_missing_fails()
+    {
+        Assert.NotNull(PosMixedPaymentValidation.ValidatePortions(10m, [3.33m, 6.66m]));
+    }
+
+    [Fact]
     public void Zero_portion_fails()
     {
         var error = PosMixedPaymentValidation.ValidatePortions(50m, [50m, 0m]);

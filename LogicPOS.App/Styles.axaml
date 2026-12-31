@@ -2215,6 +2215,56 @@
         <Setter Property="FontWeight" Value="Bold" />
     </Style>
 
+    <!-- Lines window: menus, key bar and status, for keyboard and mouse -->
+    <Style Selector="DockPanel.pos_desk">
+        <Setter Property="Background" Value="#F0F0F0" />
+    </Style>
+
+    <Style Selector="Border.pos_desk_menu">
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#C8C8C8" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+    </Style>
+
+    <Style Selector="TextBlock.pos_desk_status">
+        <Setter Property="Foreground" Value="#4A4A4A" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Margin" Value="0,0,16,0" />
+    </Style>
+
+    <Style Selector="Border.pos_desk_keys">
+        <Setter Property="Background" Value="#E4E4E4" />
+        <Setter Property="BorderBrush" Value="#C8C8C8" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+        <Setter Property="Padding" Value="8" />
+    </Style>
+
+    <Style Selector="Button.pos_desk_key">
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="Foreground" Value="#000000" />
+        <Setter Property="BorderBrush" Value="#B0B0B0" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Margin" Value="3,0" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style Selector="Button.pos_desk_key.primary">
+        <Setter Property="Background" Value="#9BBE1D" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+
+    <Style Selector="TextBlock.pos_desk_key_name">
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+
     <Style Selector="Window.pos_pay_window">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="SizeToContent" Value="Manual" />

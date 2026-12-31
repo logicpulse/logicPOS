@@ -4,7 +4,11 @@ namespace LogicPOS.Core.FrontOffice;
 
 public sealed class PosTicketLine
 {
+    /// <summary>The order keeps six decimals and each database may cut the last one its own way.</summary>
+    private const decimal StoredPriceTolerance = 0.000001m;
+
     private decimal? _orderNetUnitPrice;
+    private decimal _netUnitPrice;
 
     public PosTicketLine(PosArticle article)
     {
@@ -18,7 +22,7 @@ public sealed class PosTicketLine
         VatRateId = article.VatRateId;
         Quantity = article.QuantityStep;
         ShelfUnitPrice = article.PriceIncludesVat ? article.CatalogPrice : ToNetUnitPrice(article.CatalogPrice, article.VatPercentage, false);
-        NetUnitPrice = DocumentLineCalculator.ToNetUnitPrice(ShelfUnitPrice, VatPercentage, PriceIncludesVat);
+        _netUnitPrice = DocumentLineCalculator.ToNetUnitPrice(ShelfUnitPrice, VatPercentage, PriceIncludesVat);
         ClassAcronym = article.ClassAcronym;
     }
 
@@ -47,7 +51,19 @@ public sealed class PosTicketLine
 
     public decimal ShelfUnitPrice { get; private set; }
 
-    public decimal NetUnitPrice { get; set; }
+    /// <summary>The price with VAT follows it, because that is the price the document bills.</summary>
+    public decimal NetUnitPrice
+    {
+        get => _netUnitPrice;
+        set
+        {
+            _netUnitPrice = value;
+            if (PriceIncludesVat == false || IsNetOf(ShelfUnitPrice, value, VatPercentage) == false)
+            {
+                ShelfUnitPrice = PriceIncludesVat ? ToShelfUnitPrice(value, VatPercentage) : value;
+            }
+        }
+    }
 
     /// <summary>The net price the saved order has for this line. The order is asked for it when the line changes there.</summary>
     public decimal OrderNetUnitPrice => _orderNetUnitPrice ?? NetUnitPrice;
@@ -62,14 +78,20 @@ public sealed class PosTicketLine
         ? ShelfUnitPrice
         : NetUnitPrice;
 
-    public decimal TotalNet => LineTotals().TotalNet;
+    public decimal TotalNet => Totals().TotalNet;
 
-    public decimal Total => LineTotals().TotalFinal.Round();
+    /// <summary>What the line shows. Adding these can be cents away from the document: use <see cref="PosBillTotal"/>.</summary>
+    public decimal Total => Totals().TotalFinal.Round();
+
+    /// <summary>The totals of this line in the document, which adds them before rounding.</summary>
+    public DocumentLineTotals Totals(decimal documentDiscount = 0m)
+        => DocumentLineCalculator.CalculateLine(
+            DisplayUnitPrice, PriceIncludesVat, Quantity, Discount, documentDiscount, VatPercentage, useAgtRounding: false);
 
     public void SetDisplayPrice(decimal price)
     {
         ShelfUnitPrice = price;
-        NetUnitPrice = DocumentLineCalculator.ToNetUnitPrice(price, VatPercentage, PriceIncludesVat);
+        _netUnitPrice = DocumentLineCalculator.ToNetUnitPrice(price, VatPercentage, PriceIncludesVat);
     }
 
     public PosTicketLine WithQuantity(decimal quantity)
@@ -113,13 +135,7 @@ public sealed class PosTicketLine
         // told is the price with VAT, and the document bills it at the rate the article has now.
         if (line.PriceIncludesVat && stored.VatPercentage is decimal soldVat && soldVat != line.VatPercentage)
         {
-            line.SetDisplayPrice(decimal.Round(stored.NetUnitPrice * (1 + soldVat / 100m), 4));
-        }
-        else if (line.PriceIncludesVat
-            && decimal.Round(ToNetUnitPrice(line.ShelfUnitPrice, line.VatPercentage, true), 4) != decimal.Round(stored.NetUnitPrice, 4))
-        {
-            // Not the catalog's: it was changed in the sale
-            line.ShelfUnitPrice = decimal.Round(stored.NetUnitPrice * (1 + line.VatPercentage / 100m), 4);
+            line.SetDisplayPrice(ToShelfUnitPrice(stored.NetUnitPrice, soldVat));
         }
 
         return line;
@@ -128,8 +144,24 @@ public sealed class PosTicketLine
     public static decimal ToNetUnitPrice(decimal price, decimal vatPercentage, bool priceIncludesVat)
         => DocumentLineCalculator.ToNetUnitPrice(price, vatPercentage, priceIncludesVat);
 
-    private DocumentLineTotals LineTotals()
-        => DocumentLineCalculator.Calculate(NetUnitPrice, Quantity, Discount, VatPercentage, useAgtRounding: false);
+    /// <summary>The price with VAT, with the fewest decimals that still give the net price.</summary>
+    private static decimal ToShelfUnitPrice(decimal netUnitPrice, decimal vatPercentage)
+    {
+        var price = netUnitPrice * (1 + vatPercentage / 100m);
+        for (var decimals = 2; decimals < RoundingExtension.StoredDecimals; decimals++)
+        {
+            var rounded = decimal.Round(price, decimals, MidpointRounding.AwayFromZero);
+            if (IsNetOf(rounded, netUnitPrice, vatPercentage))
+            {
+                return rounded;
+            }
+        }
+
+        return price.ToStoredPrecision();
+    }
+
+    private static bool IsNetOf(decimal shelfUnitPrice, decimal netUnitPrice, decimal vatPercentage)
+        => Math.Abs(ToNetUnitPrice(shelfUnitPrice, vatPercentage, true).ToStoredPrecision() - netUnitPrice) <= StoredPriceTolerance;
 }
 
 public sealed class PosTicket
@@ -142,7 +174,7 @@ public sealed class PosTicket
 
     public PosTicketLine? Selected => SelectedIndex >= 0 && SelectedIndex < _lines.Count ? _lines[SelectedIndex] : null;
 
-    public decimal Total => _lines.Sum(line => line.Total);
+    public decimal Total => PosBillTotal.Of(_lines);
 
     public bool HasLines => _lines.Count > 0;
 
