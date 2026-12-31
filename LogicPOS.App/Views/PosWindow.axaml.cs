@@ -2349,6 +2349,9 @@ public partial class PosWindow : UserControl, IOfficeSurface
         SetNamedButton(_toolbarButtons, "Relatórios", toolbarEnabled && _access.AllowsReports);
         SetNamedButton(_toolbarButtons, "Documentos", toolbarEnabled && _access.AllowsDocuments);
         SetNamedButton(_toolbarButtons, "Novo Doc.", toolbarEnabled && _access.AllowsNewDocument);
+        SetNamedButton(_toolbarButtons, CreditNoteCaption, toolbarEnabled && _access.AllowsNewDocument);
+        SetNamedButton(_toolbarButtons, IssueReceiptCaption, toolbarEnabled && _access.AllowsDocuments);
+        SetNamedButton(_toolbarButtons, ReceiptsCaption, toolbarEnabled && _access.AllowsDocuments);
 
         DaySessionCaption.Text = _dayOpen ? "Fecho do dia" : "Abertura do dia";
         var dayAllowed = _dayOpen ? _access.AllowsDayClose : _access.AllowsDayOpen;

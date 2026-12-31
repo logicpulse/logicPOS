@@ -421,7 +421,7 @@ public static class ListingFilters
         box.InnerRightContent = button;
     }
 
-    private static void FocusAutoComplete(AutoCompleteBox box)
+    internal static void FocusAutoComplete(AutoCompleteBox box)
     {
         if (box.IsKeyboardFocusWithin)
         {

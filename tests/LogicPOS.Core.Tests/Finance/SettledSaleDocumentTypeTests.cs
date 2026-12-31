@@ -196,6 +196,24 @@ public sealed class SettledSaleDocumentTypeTests
         Assert.Equal(expected == "FS", PosDocumentRules.CanIssueSimplifiedInvoice(context));
     }
 
+    [Theory]
+    [InlineData(80, false, null, "FS")]
+    [InlineData(80, false, "FS", "FS")]
+    [InlineData(80, false, "FR", "FR")]
+    [InlineData(80, false, "FT", "FT")]
+    [InlineData(150, false, null, "FR")]
+    [InlineData(150, false, "FS", "FR")]
+    [InlineData(150, false, "FT", "FT")]
+    [InlineData(80, true, null, "FR")]
+    [InlineData(80, true, "FS", "FR")]
+    [InlineData(80, true, "FT", "FT")]
+    public void Payment_choice_never_puts_an_fs_over_the_cap(decimal total, bool angola, string? chosen, string expected)
+    {
+        var context = Ctx("restaurant", total) with { IsAngola = angola };
+        Assert.Equal(expected, PosDocumentRules.ResolveChosenDocumentType(context, chosen));
+        Assert.Equal(angola == false && total <= 100, PosDocumentRules.CanChooseSimplifiedInvoice(context));
+    }
+
     [Fact]
     public void Unmarked_exemption_restores_the_cap()
     {

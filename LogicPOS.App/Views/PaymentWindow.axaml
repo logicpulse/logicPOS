@@ -94,11 +94,23 @@
                                   ColumnDefinitions="112,112,112"
                                   RowDefinitions="76,76,76" />
                             <Border Grid.Column="1" Classes="pos_pay_totals">
-                                <StackPanel Spacing="10">
+                                <StackPanel Spacing="8">
                                     <TextBlock Classes="pos_pay_totals_title" Text="Resumo do Pagamento" />
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBlock Classes="pos_pay_caption" Text="Documento" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="DocumentTypeValue" Grid.Column="1" Classes="pos_pay_amount" Text="FS" />
+                                        <TextBlock x:Name="DocumentTypeValue" Grid.Column="1" Classes="pos_pay_amount" Text="FS" IsVisible="False" />
+                                        <StackPanel x:Name="DocumentTypeChoices" Grid.Column="1" Classes="pos_pay_choices">
+                                            <Button x:Name="ChooseFsButton" Classes="pos_pay_choice" Tag="FS" Content="FS" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura simplificada" ToolTip.ShowOnDisabled="True" />
+                                            <Button x:Name="ChooseFrButton" Classes="pos_pay_choice" Tag="FR" Content="FR" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura-recibo" />
+                                            <Button x:Name="ChooseFtButton" Classes="pos_pay_choice" Tag="FT" Content="FT" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura que fica por pagar" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <Grid x:Name="PaperRow" ColumnDefinitions="*,Auto">
+                                        <TextBlock Classes="pos_pay_caption" Text="Impressão" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Classes="pos_pay_choices">
+                                            <Button x:Name="ChooseTicketButton" Classes="pos_pay_choice" Content="Talão" Click="OnTicketPaperClick" />
+                                            <Button x:Name="ChooseA4Button" Classes="pos_pay_choice" Content="A4" Click="OnA4PaperClick" />
+                                        </StackPanel>
                                     </Grid>
                                     <Border Classes="pos_pay_due_row">
                                         <Grid ColumnDefinitions="*,Auto">

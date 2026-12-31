@@ -628,6 +628,18 @@ public static class PosDocumentRules
         return cap is null || context.InvoiceTotal <= cap.Value;
     }
 
+    /// <summary>FS can be picked in the payment only where the automatic rule could issue it.</summary>
+    public static bool CanChooseSimplifiedInvoice(SettledSaleContext context)
+        => context.IsAngola == false && CanIssueSimplifiedInvoice(context);
+
+    /// <summary>Type picked in the payment. No pick, or an FS over the cap, keeps the automatic type.</summary>
+    public static string ResolveChosenDocumentType(SettledSaleContext context, string? chosen)
+        => chosen switch
+        {
+            "FT" or "FR" => chosen,
+            _ => ResolveSettledSaleDocumentType(context)
+        };
+
     public static string? ValidateCompanyBuyerForSettledSale(
         SettledSaleContext context,
         string? customerName,

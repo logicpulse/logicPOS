@@ -23,6 +23,7 @@ public partial class PosLinesView : UserControl
     private IReadOnlyList<PosLineColumn> _columns = PosLinesColumns.All;
     private bool _editingDiscount;
     private readonly bool _desk;
+    private readonly ArticleThumbs _thumbs = new();
 
     public PosLinesView()
         : this(desk: false)
@@ -97,22 +98,32 @@ public partial class PosLinesView : UserControl
         }
     }
 
+    /// <summary>Same row as in the new document: image, code over designation, and here the price too.</summary>
     private Button CreateSuggestion(PosArticle article)
     {
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("120,*,Auto"), ColumnSpacing = 12 };
-        string[] texts = [article.Code, article.Designation, article.RequiresPriceEntry ? "-" : article.CatalogPrice.ToString("0.00", CultureInfo.CurrentCulture)];
-        for (var column = 0; column < texts.Length; column++)
+        var text = new StackPanel
         {
-            var block = new TextBlock
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            Children =
             {
-                Classes = { "bo_suggest_code" },
-                Text = texts[column],
-                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
-            Grid.SetColumn(block, column);
-            row.Children.Add(block);
-        }
+                new TextBlock { Classes = { "bo_suggest_code" }, Text = article.Code },
+                new TextBlock { Classes = { "bo_suggest_meta" }, Text = article.Designation, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis }
+            }
+        };
+        Grid.SetColumn(text, 1);
+        var price = new TextBlock
+        {
+            Classes = { "bo_suggest_code" },
+            Text = article.RequiresPriceEntry ? "-" : article.CatalogPrice.ToString("0.00", CultureInfo.CurrentCulture),
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+        };
+        Grid.SetColumn(price, 2);
+        var row = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnSpacing = 10,
+            Children = { _thumbs.Create(article.Id), text, price }
+        };
 
         var button = new Button { Classes = { "bo_suggest_row" }, Content = row, Focusable = false };
         AutomationProperties.SetName(button, $"{article.Code}, {article.Designation}");
@@ -211,12 +222,14 @@ public partial class PosLinesView : UserControl
     /// <summary>The entry line goes inside the grid, below the last line, and the total to the bottom.</summary>
     private void UseDeskLayout()
     {
+        Frame.Classes.Add("desk");
+        GridCard.Classes.Add("pos_desk_grid");
         TotalBar.IsVisible = EntryBar.IsVisible = Footer.IsVisible = false;
         DeskHeader.IsVisible = DeskFooter.IsVisible = DeskEntry.IsVisible = true;
         EntryBar.Child = null;
         EntryStack.Margin = new Avalonia.Thickness(32, 0, 0, 0);
         DeskEntry.Child = EntryStack;
-        HeaderGrid.Margin = new Avalonia.Thickness(36, 0, 0, 0);
+        HeaderGrid.Margin = new Avalonia.Thickness(36, 0, 8, 0);
         DeskCustomerLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_CUSTOMER, "Cliente");
         DeskFiscalNumberLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_FISCAL_NUMBER, "NIF");
         DeskDocumentLabel.Text = PreferenceLabels.Text(ResourceNames.WINDOW_TITLE_DIALOG_DOCUMENT_FINANCE_PAGE1, "Documento");
@@ -283,7 +296,7 @@ public partial class PosLinesView : UserControl
 
         var columns = new Grid();
         AddCell(columns, 0, line.Code);
-        AddDesignation(columns, line.Designation, item.IsSaved);
+        AddDesignation(columns, line, item.IsSaved);
         AddEditableCell(columns, 2, item, PosLineField.Quantity, string.Empty, selected && canEdit(PosLineField.Quantity), editing);
         AddEditableCell(columns, 3, item, PosLineField.Price, string.Empty, selected && canEdit(PosLineField.Price), editing);
         AddEditableCell(columns, 4, item, PosLineField.Discount, _desk ? string.Empty : "%", selected && canEdit(PosLineField.Discount), editing);
@@ -291,7 +304,7 @@ public partial class PosLinesView : UserControl
         AddCell(columns, 6, line.Total.ToString("0.00", CultureInfo.CurrentCulture));
         SetColumns(columns);
         row.Child = _desk
-            ? new DockPanel { Children = { new TextBlock { Classes = { "pos_desk_row_number" }, Text = number.ToString(CultureInfo.CurrentCulture) }, columns } }
+            ? new DockPanel { Margin = new Avalonia.Thickness(0, 0, 8, 0), Children = { new TextBlock { Classes = { "pos_desk_row_number" }, Text = number.ToString(CultureInfo.CurrentCulture) }, columns } }
             : columns;
         row.PointerPressed += (_, args) =>
         {
@@ -417,23 +430,34 @@ public partial class PosLinesView : UserControl
     }
 
     /// <summary>Lines not saved yet carry a label, so the difference does not depend on colour.</summary>
-    private void AddDesignation(Grid grid, string designation, bool isSaved)
+    private void AddDesignation(Grid grid, PosTicketLine line, bool isSaved)
     {
-        if (isSaved)
+        if (isSaved && _desk == false)
         {
-            AddCell(grid, 1, designation);
+            AddCell(grid, 1, line.Designation);
             return;
         }
 
-        var cell = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        AddCell(cell, 0, designation);
-        var label = new Border
+        var cell = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        if (_desk)
         {
-            Classes = { "pos_lines_new" },
-            Child = new TextBlock { Text = _newLabel }
-        };
-        Grid.SetColumn(label, 1);
-        cell.Children.Add(label);
+            var thumb = _thumbs.Create(line.ArticleId);
+            thumb.Classes.Add("pos_lines_thumb");
+            cell.Children.Add(thumb);
+        }
+
+        AddCell(cell, 1, line.Designation);
+        if (isSaved == false)
+        {
+            var label = new Border
+            {
+                Classes = { "pos_lines_new" },
+                Child = new TextBlock { Text = _newLabel }
+            };
+            Grid.SetColumn(label, 2);
+            cell.Children.Add(label);
+        }
+
         Grid.SetColumn(cell, 1);
         grid.Children.Add(cell);
     }

@@ -22,6 +22,10 @@ public partial class PosWindow
     private const int LinesDeskFontSize = 14;
     private const string DeleteCaption = "Eliminar";
     private const string PaymentsCaption = "Pagamentos";
+    private const string IssueCaption = "Emitir";
+    private const string CreditNoteCaption = "Nota de crédito";
+    private const string IssueReceiptCaption = "Emitir recibo";
+    private const string ReceiptsCaption = "Recibos";
 
     private DockPanel? _linesDesk;
     private Menu? _linesMenu;
@@ -100,6 +104,11 @@ public partial class PosWindow
             _toolbarButtons[item.Text] = CreateDeskButton(item.Click!);
         }
 
+        // Only in the menu: the large buttons reach them through Documentos
+        _toolbarButtons[CreditNoteCaption] = CreateDeskButton(() => _ = ShowNewDocumentAsync(originTargetType: "NC"));
+        _toolbarButtons[IssueReceiptCaption] = CreateDeskButton(() => _ = ShowReceiptEmissionAsync());
+        _toolbarButtons[ReceiptsCaption] = CreateDeskButton(() => _ = ShowEntityListingAsync(ReceiptsCaption));
+
         _terminalLabel = new TextBlock { Classes = { "pos_desk_status" }, Text = SessionCaption.Format(_terminalName, _userName) };
         _sessionStateLabel = new TextBlock { Classes = { "pos_desk_status" } };
         _clockDateLabel = null;
@@ -147,7 +156,7 @@ public partial class PosWindow
                     "Código de barras/Artigo", DeleteCaption),
                 LinesMenu(
                     PreferenceLabels.Text(ResourceNames.WINDOW_TITLE_DIALOG_DOCUMENT_FINANCE, "Documentos"),
-                    "Novo Doc.", "Documentos", "Relatórios"),
+                    "Novo Doc.", CreditNoteCaption, null, IssueReceiptCaption, ReceiptsCaption, null, "Documentos", "Relatórios"),
                 LinesMenu(
                     PreferenceLabels.Text(ResourceNames.POS_LINES_MENU_CASH, "Caixa"),
                     "Sessão", "Gaveta", null, "Utilizador", "Sair da Sessão"),
@@ -171,7 +180,7 @@ public partial class PosWindow
     private MenuItem CreateLinesMenuItem(string caption)
     {
         var button = _padButtons.GetValueOrDefault(caption) ?? _toolbarButtons[caption];
-        var item = new MenuItem { Header = caption };
+        var item = new MenuItem { Header = caption == PaymentsCaption ? IssueCaption : caption };
         if (LinesKeyOf(caption) is { } key)
         {
             item.InputGesture = new KeyGesture(Enum.Parse<Key>(key));
@@ -219,8 +228,18 @@ public partial class PosWindow
             var button = _padButtons.GetValueOrDefault(caption) ?? _toolbarButtons[caption];
             button.Classes.Add("pos_desk_key");
             button.Classes.Set("primary", caption == PaymentsCaption);
-            var text = caption == PaymentsCaption ? "Pagar" : caption;
+            var text = caption == PaymentsCaption ? IssueCaption : caption;
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            if (caption == PaymentsCaption)
+            {
+                content.Children.Add(new Image
+                {
+                    Source = LoadBitmap("avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png"),
+                    Width = 20,
+                    Height = 20
+                });
+            }
+
             if (LinesKeyOf(caption) is { } key)
             {
                 content.Children.Add(new TextBlock { Classes = { "pos_desk_key_name" }, Text = key == nameof(Key.Delete) ? "Del" : key });

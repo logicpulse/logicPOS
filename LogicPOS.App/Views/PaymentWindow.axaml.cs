@@ -43,6 +43,8 @@ public partial class PaymentWindow : Window
     private string _defaultCountry = string.Empty;
     private readonly string? _shareLabel;
     private string _saleDocumentType = "FS";
+    private string? _chosenDocumentType;
+    private bool? _chosenA4;
     private int _customerSearch;
     private readonly List<PosCustomer> _customerMatches = new();
     private string? _pendingSeriesDocumentType;
@@ -145,6 +147,9 @@ public partial class PaymentWindow : Window
         {
             _companyMarks = CompanyFiscalMarkState.None;
         }
+
+        // The exemption lifts the cap, so the proposed type can change.
+        RefreshTotals();
     }
 
     private void ApplyPaymentPostal(PostalLocalityMatch match)
@@ -382,21 +387,67 @@ public partial class PaymentWindow : Window
                 return;
             }
 
-            if (_finalConsumer || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(FiscalNumber.Text))
-            {
-                ShowNotice(
-                    "Aviso",
-                    "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.",
-                    error: true);
-                return;
-            }
-
-            await IssueAsync("FT", _lines, partial: null, settledSale: false);
+            await IssueInvoiceAsync(_lines, partial: null);
         }
         finally
         {
             ReleaseIssuingIfIdle();
         }
+    }
+
+    /// <summary>FT without settlement: it stays to be paid with a receipt.</summary>
+    private async Task IssueInvoiceAsync(IReadOnlyList<PosTicketLine> lines, IReadOnlyList<PartialPaidLine>? partial)
+    {
+        if (_finalConsumer || string.IsNullOrWhiteSpace(CustomerName.Text) || string.IsNullOrWhiteSpace(FiscalNumber.Text))
+        {
+            ShowNotice(
+                "Aviso",
+                "Não pode criar faturas com o cliente consumidor final ou com um cliente sem nome/NIF!\nUse um cliente válido e tente novamente.",
+                error: true);
+            return;
+        }
+
+        await IssueAsync("FT", lines, partial, settledSale: false);
+    }
+
+    private Task IssueChosenAsync(IReadOnlyList<PosTicketLine> lines, IReadOnlyList<PartialPaidLine>? partial)
+        => _saleDocumentType == "FT"
+            ? IssueInvoiceAsync(lines, partial)
+            : IssueAsync(_saleDocumentType, lines, partial);
+
+    private void OnDocumentTypeChoiceClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string type })
+        {
+            _chosenDocumentType = type;
+            RefreshTotals();
+        }
+    }
+
+    private void OnTicketPaperClick(object? sender, RoutedEventArgs e) => ChoosePaper(a4: false);
+
+    private void OnA4PaperClick(object? sender, RoutedEventArgs e) => ChoosePaper(a4: true);
+
+    private void ChoosePaper(bool a4)
+    {
+        _chosenA4 = a4;
+        RefreshChoices();
+    }
+
+    private void RefreshChoices()
+    {
+        var ticketOnly = PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()) && _parkingInvoiceRequested == false;
+        DocumentTypeValue.IsVisible = ticketOnly;
+        DocumentTypeChoices.IsVisible = ticketOnly == false;
+        PaperRow.IsVisible = ticketOnly == false;
+        foreach (var button in new[] { ChooseFsButton, ChooseFrButton, ChooseFtButton })
+        {
+            button.Classes.Set("selected", (string?)button.Tag == _saleDocumentType);
+        }
+
+        var a4 = _chosenA4 ?? PosDocumentRules.IssuedDocumentUsesA4(_saleDocumentType, ticketPaper: false);
+        ChooseA4Button.Classes.Set("selected", a4);
+        ChooseTicketButton.Classes.Set("selected", a4 == false);
     }
 
     private void OnPartialPaymentClick(object? sender, RoutedEventArgs e)
@@ -517,7 +568,7 @@ public partial class PaymentWindow : Window
                 return;
             }
 
-            await IssueAsync(_saleDocumentType, lines, selected);
+            await IssueChosenAsync(lines, selected);
         }
         finally
         {
@@ -553,12 +604,12 @@ public partial class PaymentWindow : Window
         var basis = lines ?? _lines;
         var payable = SettlementTotal(basis);
         var context = BuildSettledSaleContext(basis, payable);
-        _saleDocumentType = _parkingInvoiceRequested
-            ? PosDocumentRules.ResolveSettledSaleDocumentType(context)
-            : PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule())
-                ? "Talão"
-                : PosDocumentRules.ResolveSettledSaleDocumentType(context);
+        _saleDocumentType = _parkingInvoiceRequested == false && PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule())
+            ? "Talão"
+            : PosDocumentRules.ResolveChosenDocumentType(context, _chosenDocumentType);
         DocumentTypeValue.Text = _saleDocumentType;
+        ChooseFsButton.IsEnabled = PosDocumentRules.CanChooseSimplifiedInvoice(context);
+        RefreshChoices();
     }
 
     internal static string? CurrentModule()
@@ -731,7 +782,7 @@ public partial class PaymentWindow : Window
                 return;
             }
 
-            await IssueAsync(_saleDocumentType, _lines, partial: null);
+            await IssueChosenAsync(_lines, partial: null);
         }
         finally
         {
@@ -1131,7 +1182,9 @@ public partial class PaymentWindow : Window
             }
 
             DocumentListingRefresh.NotifyChanged(this);
-            var printError = await FrontOfficePrinting.PrintInvoiceAsync(result.DocumentId);
+            var printError = _chosenA4 is bool a4
+                ? await FrontOfficePrinting.PrintInvoiceAsync(result.DocumentId, a4)
+                : await FrontOfficePrinting.PrintInvoiceAsync(result.DocumentId);
             if (printError is not null)
             {
                 message += $"{Environment.NewLine}{Environment.NewLine}Não foi possível imprimir: {printError}";
@@ -1402,9 +1455,11 @@ public partial class PaymentWindow : Window
 
         var change = _cash && _mixedPayment == false ? _delivered - Payable : 0;
         TotalValue.Text = MoneyFormat.Format(Payable);
-        DeliveryValue.Text = MoneyFormat.Format(_delivered);
-        ChangeValue.Text = MoneyFormat.Format(change);
         ApplySaleDocumentType();
+        // An FT is not settled here, so nothing is handed over.
+        var settled = _saleDocumentType != "FT";
+        DeliveryValue.Text = MoneyFormat.Format(settled ? _delivered : 0);
+        ChangeValue.Text = MoneyFormat.Format(settled ? change : 0);
     }
 
     private bool HasCard()

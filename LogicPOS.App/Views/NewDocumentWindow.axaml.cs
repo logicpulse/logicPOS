@@ -79,8 +79,7 @@ public partial class NewDocumentWindow : UserControl
     private NewDocumentLine? _editing;
     private LineSnapshot? _editSnapshot;
     private CancellationTokenSource? _editImageLoad;
-    private readonly Dictionary<Guid, Bitmap?> _articleBitmaps = new();
-    private readonly Dictionary<Guid, Task<Bitmap?>> _articleBitmapLoads = new();
+    private readonly ArticleThumbs _thumbs = new();
 
     public string? CreatedPdfPath { get; private set; }
 
@@ -117,6 +116,13 @@ public partial class NewDocumentWindow : UserControl
         InstallLineImageColumn();
         VatCorrections.Changed += RefreshTotal;
         CustomerSuggest.PlacementTarget = CustomerName;
+        ArticleSuggest.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty)
+            {
+                RefreshLinesEmpty();
+            }
+        };
         if (EditorZip.Parent is Control zipParent && zipParent.Parent is Panel zipHost)
         {
             PostalZipSuggest.Attach(EditorZip, zipHost, SearchEditorPostalAsync, ApplyEditorPostal);
@@ -559,9 +565,19 @@ public partial class NewDocumentWindow : UserControl
         finally
         {
             Busy.Hide();
-            FocusArticleSearch();
+            if (PicksOrigin)
+            {
+                Dispatcher.UIThread.Post(() => ListingFilters.FocusAutoComplete(OriginBox), DispatcherPriority.Input);
+            }
+            else
+            {
+                FocusArticleSearch();
+            }
         }
     }
+
+    /// <summary>Opened for a type, such as a credit note, whose source document is still to be picked.</summary>
+    private bool PicksOrigin => _originTargetType is not null && _originFromDocumentId is null;
 
     private async Task LoadContentAsync(IServiceProvider services)
     {
@@ -678,7 +694,7 @@ public partial class NewDocumentWindow : UserControl
             _types.Clear();
             _types.AddRange(types);
             TypeBox.ItemsSource = _types.Select(type => type.Designation).ToList();
-            var preferred = DocumentDefaultStore.Read();
+            var preferred = PicksOrigin ? _originTargetType : DocumentDefaultStore.Read();
             if (SelectDocumentType(preferred) == false)
             {
                 SelectDocumentType("FS");
@@ -2180,7 +2196,7 @@ public partial class NewDocumentWindow : UserControl
             {
                 try
                 {
-                    var bitmap = await ArticleBitmapAsync(service, choice.Article.Id, tokenSource.Token);
+                    var bitmap = await _thumbs.LoadAsync(service, choice.Article.Id, tokenSource.Token);
                     if (bitmap is null || tokenSource.IsCancellationRequested)
                     {
                         return;
@@ -2470,13 +2486,17 @@ public partial class NewDocumentWindow : UserControl
         LinesGrid.ItemsSource = null;
         LinesGrid.ItemsSource = _lines.ToList();
         LinesGrid.SelectedItem = null;
-        LinesEmpty.IsVisible = _lines.Count == 0;
+        RefreshLinesEmpty();
         RefreshTotal();
     }
 
     private bool _hasSerialModule;
 
     private bool IsVatOnlyNote => VatOnlyBox.IsVisible && VatOnlyBox.IsChecked == true;
+
+    /// <summary>The open suggestions leave little room to the grid, and the text would cover the search field.</summary>
+    private void RefreshLinesEmpty()
+        => LinesEmpty.IsVisible = _lines.Count == 0 && ArticleSuggest.IsVisible == false;
 
     private void OnVatOnlyChanged(object? sender, RoutedEventArgs e)
     {
@@ -2687,7 +2707,7 @@ public partial class NewDocumentWindow : UserControl
             Text = title
         });
         text.Children.Add(new TextBlock { Classes = { "bo_suggest_meta" }, Text = detail });
-        var thumb = CreateArticleThumb(articleId);
+        var thumb = _thumbs.Create(articleId);
         var body = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -2731,115 +2751,8 @@ public partial class NewDocumentWindow : UserControl
             CanUserResize = false,
             CanUserSort = false,
             CanUserReorder = false,
-            CellTemplate = new FuncDataTemplate<NewDocumentLine>((line, _) => CreateArticleThumb(line.ArticleId), supportsRecycling: false)
+            CellTemplate = new FuncDataTemplate<NewDocumentLine>((line, _) => _thumbs.Create(line.ArticleId), supportsRecycling: false)
         });
-    }
-
-    private Border CreateArticleThumb(Guid articleId)
-    {
-        var image = new Image
-        {
-            Classes = { "bo_listing_thumb" },
-            Width = 30,
-            Height = 30,
-            Stretch = Stretch.Uniform
-        };
-        var frame = new Border
-        {
-            Classes = { "bo_listing_thumb_frame" },
-            Child = image,
-            ClipToBounds = true,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        BindArticleThumb(frame, articleId);
-        return frame;
-    }
-
-    private void BindArticleThumb(Border frame, Guid articleId)
-    {
-        if (frame.Child is not Image image)
-        {
-            return;
-        }
-
-        image.Source = null;
-        if (articleId == Guid.Empty)
-        {
-            return;
-        }
-
-        var service = AppComposition.Services?.GetService<IPosCatalogService>();
-        if (service is null)
-        {
-            return;
-        }
-
-        var tokenSource = new CancellationTokenSource();
-        frame.DetachedFromVisualTree += (_, _) => tokenSource.Cancel();
-        _ = LoadAsync();
-
-        async Task LoadAsync()
-        {
-            try
-            {
-                var bitmap = await ArticleBitmapAsync(service, articleId, tokenSource.Token);
-                if (bitmap is null || tokenSource.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (tokenSource.IsCancellationRequested)
-                    {
-                        return;
-                    }
-
-                    image.Source = bitmap;
-                });
-            }
-            catch (Exception)
-            {
-                // Keep the empty thumb when the article has no image.
-            }
-        }
-    }
-
-    private Task<Bitmap?> ArticleBitmapAsync(IPosCatalogService service, Guid articleId, CancellationToken token)
-    {
-        if (_articleBitmaps.TryGetValue(articleId, out var cached))
-        {
-            return Task.FromResult(cached);
-        }
-
-        if (_articleBitmapLoads.TryGetValue(articleId, out var pending))
-        {
-            return pending.WaitAsync(token);
-        }
-
-        var load = LoadArticleBitmapAsync(service, articleId);
-        _articleBitmapLoads[articleId] = load;
-        return load.WaitAsync(token);
-    }
-
-    private async Task<Bitmap?> LoadArticleBitmapAsync(IPosCatalogService service, Guid articleId)
-    {
-        try
-        {
-            var data = await service.GetButtonImageAsync(ButtonImageKind.Article, articleId, CancellationToken.None);
-            Bitmap? bitmap = null;
-            if (string.IsNullOrWhiteSpace(data) == false)
-            {
-                bitmap = await Task.Run(() => PosWindow.DecodeBitmapOffUi(data));
-            }
-
-            _articleBitmaps[articleId] = bitmap;
-            return bitmap;
-        }
-        finally
-        {
-            _articleBitmapLoads.Remove(articleId);
-        }
     }
 
     private void LoadEditArticleImage(Guid articleId)
@@ -2866,7 +2779,7 @@ public partial class NewDocumentWindow : UserControl
         {
             try
             {
-                var bitmap = await ArticleBitmapAsync(service, articleId, token);
+                var bitmap = await _thumbs.LoadAsync(service, articleId, token);
                 if (bitmap is null || token.IsCancellationRequested)
                 {
                     return;

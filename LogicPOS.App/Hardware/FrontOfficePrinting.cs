@@ -121,6 +121,41 @@ internal static class FrontOfficePrinting
         return attempt.Error;
     }
 
+    /// <summary>First print on the paper picked in the payment. The paper of the type is not applied.</summary>
+    public static async Task<string?> PrintInvoiceAsync(Guid documentId, bool a4)
+    {
+        if (a4 == false)
+        {
+            return (await TryPrintInvoiceAsync(documentId, forceTicket: true)).Error;
+        }
+
+        await TryOpenSaleDrawerAsync(documentId);
+        return await PrintA4OriginalAsync(documentId);
+    }
+
+    /// <summary>The ticket print opens the drawer. An FS or FR on A4 has to open it here.</summary>
+    private static async Task TryOpenSaleDrawerAsync(Guid documentId)
+    {
+        if (PrintBlockedMessage() is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var source = AppComposition.Services?.GetService<IThermalPrintSource>();
+            var job = source is null ? null : await source.GetInvoiceJobAsync(documentId);
+            if (job is { OpenDrawer: true } && PosDocumentRules.UsesThermalPrinter(job.Document.Type))
+            {
+                await OpenDrawerAsync(job.Printer);
+            }
+        }
+        catch
+        {
+            // The document is issued; a failed drawer pulse must not report a print error.
+        }
+    }
+
     /// <summary>First copy on the Windows A4 printer. Records the print as not thermal.</summary>
     public static async Task<string?> PrintA4OriginalAsync(Guid documentId)
     {
@@ -265,7 +300,7 @@ internal static class FrontOfficePrinting
     /// <summary>
     /// Same as <see cref="PrintInvoiceAsync"/>, but also tells whether a thermal printer handled the document.
     /// </summary>
-    public static async Task<ThermalPrintAttempt> TryPrintInvoiceAsync(Guid documentId)
+    public static async Task<ThermalPrintAttempt> TryPrintInvoiceAsync(Guid documentId, bool forceTicket = false)
     {
         var blocked = PrintBlockedMessage();
         if (blocked is not null)
@@ -302,7 +337,8 @@ internal static class FrontOfficePrinting
                     true);
             }
 
-            if (PosDocumentRules.IssuedDocumentUsesA4(job.Document.Type, ticketPaper: false)
+            if (forceTicket == false
+                && PosDocumentRules.IssuedDocumentUsesA4(job.Document.Type, ticketPaper: false)
                 && await ShouldUseA4PrintAsync(documentId))
             {
                 return new ThermalPrintAttempt(false, null, false);

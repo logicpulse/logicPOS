@@ -1,4 +1,5 @@
 ﻿<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="LogicPOS.App.Views.PosLinesView">
     <UserControl.Styles>
@@ -107,30 +108,33 @@
         </Style>
         <!-- Lines window: keyboard and mouse, so rows and text are smaller -->
         <Style Selector="Border.pos_ticket_row.desk">
-            <Setter Property="Height" Value="28" />
+            <Setter Property="Height" Value="38" />
         </Style>
         <Style Selector="Border.pos_ticket_row.desk Border.pos_lines_cell">
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="Margin" Value="6,2,0,2" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Margin" Value="6,4,0,4" />
         </Style>
         <Style Selector="Border.pos_ticket_row.desk TextBox.pos_lines_cell_box">
-            <Setter Property="MinHeight" Value="26" />
-            <Setter Property="Margin" Value="2,0,0,0" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Margin" Value="6,4,0,4" />
         </Style>
         <Style Selector="TextBlock.pos_desk_row_number">
             <Setter Property="Width" Value="36" />
+            <Setter Property="Padding" Value="8,0,0,0" />
             <Setter Property="Foreground" Value="#5A5A5A" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style Selector="Border.pos_desk_entry">
-            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="Padding" Value="4,6" />
             <Setter Property="BorderBrush" Value="#E4E4E4" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
         <Style Selector="Border.pos_desk_entry TextBox">
             <Setter Property="FontSize" Value="14" />
-            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderBrush" Value="#C5CED6" />
             <Setter Property="Padding" Value="8,4" />
         </Style>
         <Style Selector="Border.pos_lines_suggest">
@@ -144,27 +148,72 @@
             <Setter Property="BorderBrush" Value="#9BBE1D" />
         </Style>
         <Style Selector="Border.pos_desk_entry Border.pos_lines_suggest">
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="Margin" Value="0,2,0,2" />
-            <Setter Property="Padding" Value="2" />
+            <Setter Property="MaxHeight" Value="290" />
         </Style>
-        <Style Selector="Border.pos_desk_entry Button.bo_suggest_row">
-            <Setter Property="CornerRadius" Value="2" />
+        <!-- Same look as the new document -->
+        <Style Selector="Border.pos_ticket_list.desk">
+            <Setter Property="BorderThickness" Value="0" />
+        </Style>
+        <Style Selector="Border.pos_desk_header">
+            <Setter Property="Margin" Value="12,10,12,10" />
+        </Style>
+        <Style Selector="StackPanel.pos_desk_label">
             <Setter Property="Margin" Value="0" />
-            <Setter Property="MinHeight" Value="28" />
-            <Setter Property="Padding" Value="6,2" />
         </Style>
-        <Style Selector="TextBlock.pos_desk_field_label">
-            <Setter Property="Foreground" Value="#4A4A4A" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Margin" Value="2,0,0,2" />
+        <Style Selector="StackPanel.pos_desk_label TextBlock.bo_new_doc_caption">
+            <Setter Property="Margin" Value="0,0,0,3" />
         </Style>
+        <Style Selector="Border.pos_desk_grid">
+            <Setter Property="BorderBrush" Value="#D7E0EA" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="ClipToBounds" Value="True" />
+            <Setter Property="Margin" Value="12,0,12,10" />
+        </Style>
+        <!-- Square content would cover the rounded corners -->
+        <Style Selector="Border.pos_desk_grid ScrollViewer.pos_ticket_lines">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_lines_cell TextBlock">
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid TextBox.pos_lines_cell_box">
+            <Setter Property="Padding" Value="1,0,5,0" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_ticket_header_row">
+            <Setter Property="Background" Value="#F2F7E4" />
+            <Setter Property="BorderBrush" Value="#E2EDC4" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid TextBlock.pos_ticket_header, Border.pos_desk_grid TextBlock.pos_ticket_header_right">
+            <Setter Property="Foreground" Value="#15202B" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_ticket_row.selected">
+            <Setter Property="Background" Value="#E4EDF7" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_lines_cell.available">
+            <Setter Property="BorderBrush" Value="#C5CED6" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_lines_new">
+            <Setter Property="Background" Value="#F3F4F6" />
+            <Setter Property="BorderBrush" Value="#C5CED6" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Border.pos_desk_grid Border.pos_lines_thumb">
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style Selector="Border.pos_desk_total_box">
+            <Setter Property="Padding" Value="16,6" />
+            <Setter Property="MinWidth" Value="220" />
+        </Style>
+
         <Style Selector="Border.pos_desk_field">
             <Setter Property="Background" Value="#FFFFFF" />
-            <Setter Property="BorderBrush" Value="#B0B0B0" />
+            <Setter Property="BorderBrush" Value="#C5CED6" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="2" />
-            <Setter Property="Height" Value="30" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="Height" Value="32" />
             <Setter Property="Padding" Value="8,0" />
         </Style>
         <Style Selector="Border.pos_desk_field TextBlock">
@@ -181,6 +230,7 @@
             <Setter Property="Foreground" Value="#4A4A4A" />
         </Style>
         <Style Selector="Border.pos_desk_footer TextBlock.total">
+            <Setter Property="Foreground" Value="#5A7A12" />
             <Setter Property="FontSize" Value="34" />
             <Setter Property="FontWeight" Value="Bold" />
         </Style>
@@ -192,28 +242,43 @@
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
     </UserControl.Styles>
-    <Border Classes="pos_ticket_list">
+    <Border x:Name="Frame" Classes="pos_ticket_list">
         <DockPanel>
-            <Border x:Name="DeskHeader" DockPanel.Dock="Top" IsVisible="False" Background="#F0F0F0" Padding="12,8,12,12">
+            <Border x:Name="DeskHeader" Classes="bo_new_doc_customer_card pos_desk_header" DockPanel.Dock="Top" IsVisible="False">
                 <Grid ColumnDefinitions="*,140,100,170,120" ColumnSpacing="12">
                     <StackPanel>
-                        <TextBlock x:Name="DeskCustomerLabel" Classes="pos_desk_field_label" />
+                        <StackPanel Classes="bo_new_doc_label pos_desk_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_clientes_b.svg" />
+                            <TextBlock x:Name="DeskCustomerLabel" Classes="bo_new_doc_caption" />
+                        </StackPanel>
                         <Border x:Name="DeskCustomerField" Classes="pos_desk_field" Cursor="Hand"><TextBlock x:Name="DeskCustomerText" /></Border>
                     </StackPanel>
                     <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="DeskFiscalNumberLabel" Classes="pos_desk_field_label" />
+                        <StackPanel Classes="bo_new_doc_label pos_desk_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_b.svg" />
+                            <TextBlock x:Name="DeskFiscalNumberLabel" Classes="bo_new_doc_caption" />
+                        </StackPanel>
                         <Border Classes="pos_desk_field"><TextBlock x:Name="DeskFiscalNumberText" /></Border>
                     </StackPanel>
                     <StackPanel Grid.Column="2">
-                        <TextBlock x:Name="DeskDocumentLabel" Classes="pos_desk_field_label" />
+                        <StackPanel Classes="bo_new_doc_label pos_desk_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_tipos_documentos_b.svg" />
+                            <TextBlock x:Name="DeskDocumentLabel" Classes="bo_new_doc_caption" />
+                        </StackPanel>
                         <Border Classes="pos_desk_field"><TextBlock x:Name="DeskDocumentText" /></Border>
                     </StackPanel>
                     <StackPanel Grid.Column="3">
-                        <TextBlock x:Name="DeskTableLabel" Classes="pos_desk_field_label" />
+                        <StackPanel Classes="bo_new_doc_label pos_desk_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_outras_tabelas_mesas_b.svg" />
+                            <TextBlock x:Name="DeskTableLabel" Classes="bo_new_doc_caption" />
+                        </StackPanel>
                         <Border Classes="pos_desk_field"><TextBlock x:Name="DeskTableText" /></Border>
                     </StackPanel>
                     <StackPanel Grid.Column="4">
-                        <TextBlock x:Name="DeskDateLabel" Classes="pos_desk_field_label" />
+                        <StackPanel Classes="bo_new_doc_label pos_desk_label">
+                            <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/Documents/botao_calendario_b.svg" />
+                            <TextBlock x:Name="DeskDateLabel" Classes="bo_new_doc_caption" />
+                        </StackPanel>
                         <Border Classes="pos_desk_field"><TextBlock x:Name="DeskDateText" /></Border>
                     </StackPanel>
                 </Grid>
@@ -237,21 +302,20 @@
                     </Border>
                 </StackPanel>
             </Border>
-            <Border Classes="pos_ticket_header_row" DockPanel.Dock="Top">
-                <Grid x:Name="HeaderGrid" />
-            </Border>
             <Border x:Name="DeskFooter" Classes="pos_desk_footer" DockPanel.Dock="Bottom" IsVisible="False"
-                    Background="#F0F0F0" BorderBrush="#C8C8C8" BorderThickness="0,1,0,0" Padding="16,10" MinHeight="92">
+                    Padding="28,0,12,10" MinHeight="88">
                 <Grid ColumnDefinitions="Auto,*,Auto">
                     <Grid x:Name="DeskVat" ColumnDefinitions="70,100,100" VerticalAlignment="Top" />
                     <StackPanel Grid.Column="1" Margin="40,0,0,0" Spacing="4">
                         <TextBlock x:Name="DeskCountText" />
                         <TextBlock x:Name="DeskQuantityText" />
                     </StackPanel>
-                    <StackPanel Grid.Column="2">
+                    <Border Grid.Column="2" Classes="bo_new_doc_total_box pos_desk_total_box">
+                    <StackPanel>
                         <TextBlock x:Name="DeskTotalLabel" Classes="head" HorizontalAlignment="Right" />
                         <TextBlock x:Name="DeskTotalText" Classes="total" HorizontalAlignment="Right" />
                     </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
             <Border x:Name="Footer" Classes="pos_ticket_total" DockPanel.Dock="Bottom">
@@ -266,15 +330,22 @@
                     <TextBlock x:Name="QuantityText" Grid.Column="2" Classes="pos_ticket_total_label pos_lines_count" />
                 </Grid>
             </Border>
-            <Panel>
-                <ScrollViewer Classes="pos_ticket_lines">
-                    <StackPanel>
-                        <StackPanel x:Name="Rows" />
-                        <Border x:Name="DeskEntry" Classes="pos_desk_entry" IsVisible="False" />
-                    </StackPanel>
-                </ScrollViewer>
-                <TextBlock x:Name="EmptyText" Classes="pos_lines_empty" />
-            </Panel>
+            <Border x:Name="GridCard">
+                <DockPanel>
+                    <Border Classes="pos_ticket_header_row" DockPanel.Dock="Top">
+                        <Grid x:Name="HeaderGrid" />
+                    </Border>
+                    <Panel>
+                        <ScrollViewer Classes="pos_ticket_lines">
+                            <StackPanel>
+                                <StackPanel x:Name="Rows" />
+                                <Border x:Name="DeskEntry" Classes="pos_desk_entry" IsVisible="False" />
+                            </StackPanel>
+                        </ScrollViewer>
+                        <TextBlock x:Name="EmptyText" Classes="pos_lines_empty" />
+                    </Panel>
+                </DockPanel>
+            </Border>
         </DockPanel>
     </Border>
 </UserControl>

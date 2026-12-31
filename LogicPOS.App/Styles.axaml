@@ -2215,14 +2215,14 @@
         <Setter Property="FontWeight" Value="Bold" />
     </Style>
 
-    <!-- Lines window: menus, key bar and status, for keyboard and mouse -->
+    <!-- Lines window: menus, key bar and status, for keyboard and mouse. Same look as the new document -->
     <Style Selector="DockPanel.pos_desk">
-        <Setter Property="Background" Value="#F0F0F0" />
+        <Setter Property="Background" Value="#FFFFFF" />
     </Style>
 
     <Style Selector="Border.pos_desk_menu">
         <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="BorderBrush" Value="#C8C8C8" />
+        <Setter Property="BorderBrush" Value="#E4E7EA" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
     </Style>
 
@@ -2234,30 +2234,36 @@
     </Style>
 
     <Style Selector="Border.pos_desk_keys">
-        <Setter Property="Background" Value="#E4E4E4" />
-        <Setter Property="BorderBrush" Value="#C8C8C8" />
+        <Setter Property="Background" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#E4E7EA" />
         <Setter Property="BorderThickness" Value="0,1,0,0" />
-        <Setter Property="Padding" Value="8" />
+        <Setter Property="Padding" Value="8,12" />
     </Style>
 
     <Style Selector="Button.pos_desk_key">
         <Setter Property="Background" Value="#FFFFFF" />
-        <Setter Property="Foreground" Value="#000000" />
-        <Setter Property="BorderBrush" Value="#B0B0B0" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="4" />
+        <Setter Property="Foreground" Value="#2E5F8A" />
+        <Setter Property="BorderBrush" Value="#4477A4" />
+        <Setter Property="BorderThickness" Value="1.5" />
+        <Setter Property="CornerRadius" Value="8" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Height" Value="36" />
-        <Setter Property="Margin" Value="3,0" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="Margin" Value="4,0" />
         <Setter Property="Padding" Value="2,0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
+    <Style Selector="Button.pos_desk_key:pointerover">
+        <Setter Property="Background" Value="#EEF3F9" />
+    </Style>
+
     <Style Selector="Button.pos_desk_key.primary">
-        <Setter Property="Background" Value="#9BBE1D" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Background" Value="#4477A4" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+        <Setter Property="BorderThickness" Value="0" />
     </Style>
 
     <Style Selector="TextBlock.pos_desk_key_name">
@@ -2324,8 +2330,8 @@
     </Style>
 
     <Style Selector="Button.pos_pay_method_wide">
-        <Setter Property="Width" Value="340" />
-        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Width" Value="NaN" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
     </Style>
 
     <Style Selector="Image.pos_pay_method_icon">
@@ -2377,6 +2383,36 @@
         <Setter Property="FontSize" Value="14" />
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="HorizontalAlignment" Value="Right" />
+    </Style>
+
+    <Style Selector="StackPanel.pos_pay_choices">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="Spacing" Value="6" />
+    </Style>
+
+    <Style Selector="Button.pos_pay_choice">
+        <Setter Property="MinWidth" Value="58" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="Background" Value="#4A4A4A" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.pos_pay_choice.selected">
+        <Setter Property="Background" Value="#B7D84F" />
+        <Setter Property="Foreground" Value="#1F2933" />
+    </Style>
+
+    <Style Selector="Button.pos_pay_choice:disabled">
+        <Setter Property="Opacity" Value="0.4" />
     </Style>
 
     <Style Selector="Border.pos_pay_due_row">

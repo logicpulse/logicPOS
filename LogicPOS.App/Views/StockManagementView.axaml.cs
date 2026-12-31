@@ -2018,6 +2018,12 @@ public partial class StockManagementView : UserControl
             {
                 var supplier = ChosenOption(_supplierBox);
                 var date = ReadEditorDate();
+                if (supplier is null && string.IsNullOrWhiteSpace(_supplierBox?.Text) == false)
+                {
+                    EditorError("Selecione o fornecedor na lista.");
+                    return;
+                }
+
                 if (supplier is null || date is null)
                 {
                     EditorError("Preencha fornecedor e data.");
