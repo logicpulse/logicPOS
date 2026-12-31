@@ -14,23 +14,27 @@ public sealed class PosBill
     private readonly IReadOnlyList<PosTicketLine> _savedLines;
     private readonly PosTicket _ticket;
 
-    public PosBill(IReadOnlyList<PosTicketLine> savedLines, PosTicket ticket)
+    /// <param name="customerDiscount">Taken from the totals, as the document does. The lines keep their own value.</param>
+    public PosBill(IReadOnlyList<PosTicketLine> savedLines, PosTicket ticket, decimal customerDiscount = 0m)
     {
         _savedLines = savedLines;
         _ticket = ticket;
+        CustomerDiscount = customerDiscount;
     }
+
+    public decimal CustomerDiscount { get; }
 
     public IReadOnlyList<PosBillLine> Lines =>
         _savedLines.Select(line => new PosBillLine(line, IsSaved: true))
             .Concat(_ticket.Lines.Select(line => new PosBillLine(line, IsSaved: false)))
             .ToList();
 
-    public decimal Total => PosBillTotal.Of(_savedLines.Concat(_ticket.Lines));
+    public decimal Total => PosBillTotal.Of(_savedLines.Concat(_ticket.Lines), CustomerDiscount);
 
     /// <summary>One entry for each rate, from the lowest.</summary>
     public IReadOnlyList<PosBillVat> VatSummary =>
         _savedLines.Concat(_ticket.Lines)
-            .GroupBy(line => line.VatPercentage, line => line.Totals())
+            .GroupBy(line => line.VatPercentage, line => line.Totals(CustomerDiscount))
             .OrderBy(rate => rate.Key)
             .Select(rate => new PosBillVat(rate.Key, rate.Sum(line => line.TotalNet).Round(), rate.Sum(line => line.TotalTax).Round()))
             .ToList();

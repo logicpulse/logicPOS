@@ -179,7 +179,7 @@ public partial class PosWindow
             _orderListMode = false;
         }
 
-        var bill = new PosBill(_orderLines, _ticket);
+        var bill = new PosBill(_orderLines, _ticket, _saleCustomer?.Discount ?? 0m);
         var selected = LinesSelectedIndex;
         ApplyFrontOfficeRules();
         _linesView?.Show(bill, selected, CurrentTableCaption(), _saleCustomer?.Name, CanEditCell, _cellEdit);

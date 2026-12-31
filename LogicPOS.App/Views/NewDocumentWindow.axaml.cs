@@ -87,6 +87,9 @@ public partial class NewDocumentWindow : UserControl
 
     public Guid? CreatedDocumentId { get; private set; }
 
+    /// <summary>Null when the window closed without issuing, or kept a draft.</summary>
+    public string? CreatedDocumentType { get; private set; }
+
     public event Func<string, string?, Guid?, Task>? PreviewRequested;
 
     private Guid? _previewDraftId;
@@ -94,6 +97,8 @@ public partial class NewDocumentWindow : UserControl
     private Guid? _copyFromDocumentId;
     private Guid? _originFromDocumentId;
     private string? _originTargetType;
+    private IReadOnlyList<PosTicketLine>? _billLines;
+    private PosCustomer? _billCustomer;
     private Guid? _customerId;
     private bool _customerIsFinal;
     private PosCustomer? _customer;
@@ -160,12 +165,17 @@ public partial class NewDocumentWindow : UserControl
         DetachedFromVisualTree += (_, _) => LayoutUpdated -= OnNewDocLayoutUpdated;
     }
 
+    /// <param name="billLines">Lines of the sale on screen, to issue <paramref name="originTargetType"/> from them.</param>
     public Task<bool> ShowAsync(
         Guid? draftId = null,
         Guid? copyFromDocumentId = null,
         Guid? originFromDocumentId = null,
-        string? originTargetType = null)
+        string? originTargetType = null,
+        IReadOnlyList<PosTicketLine>? billLines = null,
+        PosCustomer? billCustomer = null)
     {
+        _billLines = billLines;
+        _billCustomer = billCustomer;
         _draggingDocument = false;
         _resizingDocument = false;
         _resizeEdge = null;
@@ -210,6 +220,7 @@ public partial class NewDocumentWindow : UserControl
         CreatedPdfPath = null;
         CreatedPdfTitle = null;
         CreatedDocumentId = null;
+        CreatedDocumentType = null;
         _closed = new TaskCompletionSource<bool>();
         _ = LoadAsync();
         FocusArticleSearch();
@@ -577,7 +588,7 @@ public partial class NewDocumentWindow : UserControl
     }
 
     /// <summary>Opened for a type, such as a credit note, whose source document is still to be picked.</summary>
-    private bool PicksOrigin => _originTargetType is not null && _originFromDocumentId is null;
+    private bool PicksOrigin => _originTargetType is not null && _originFromDocumentId is null && _billLines is null;
 
     private async Task LoadContentAsync(IServiceProvider services)
     {
@@ -694,7 +705,7 @@ public partial class NewDocumentWindow : UserControl
             _types.Clear();
             _types.AddRange(types);
             TypeBox.ItemsSource = _types.Select(type => type.Designation).ToList();
-            var preferred = PicksOrigin ? _originTargetType : DocumentDefaultStore.Read();
+            var preferred = PicksOrigin || _billLines is not null ? _originTargetType : DocumentDefaultStore.Read();
             if (SelectDocumentType(preferred) == false)
             {
                 SelectDocumentType("FS");
@@ -766,6 +777,7 @@ public partial class NewDocumentWindow : UserControl
         await FillPreservingErrors(lookupErrors, async () => await SeedDraftAsync(documents, customers));
         await FillPreservingErrors(lookupErrors, async () => await ApplyCopyFromAsync(documents, customers));
         await FillPreservingErrors(lookupErrors, async () => await ApplyOriginFromAsync(documents, customers));
+        ApplyBill();
         await FillPreservingErrors(lookupErrors, async () =>
         {
             await ApplyDefaultCustomerAsync(customers);
@@ -799,6 +811,31 @@ public partial class NewDocumentWindow : UserControl
             string.IsNullOrWhiteSpace(_company.City) ? PosDocumentRules.Unknown : _company.City,
             string.IsNullOrWhiteSpace(_company.Country) ? "Portugal" : _company.Country);
         SetWhen(FromDate, FromTime, dispatch);
+    }
+
+    private void ApplyBill()
+    {
+        if (_billLines is null)
+        {
+            return;
+        }
+
+        if (_billCustomer is not null)
+        {
+            ShowCustomer(_billCustomer);
+        }
+
+        foreach (var line in _billLines)
+        {
+            var article = _catalog.FirstOrDefault(item => item.Article.Id == line.ArticleId)?.Article;
+            _lines.Add(NewDocumentLine.FromBill(
+                line,
+                article is null ? string.Empty : FamilyNameOf(article),
+                _billCustomer?.Discount ?? 0m,
+                article?.VatExemptionReasonId));
+        }
+
+        RefreshLines();
     }
 
     private async Task ApplyCopyFromAsync(IPosDocumentService documents, IPosCustomerService customers)
@@ -3904,6 +3941,7 @@ public partial class NewDocumentWindow : UserControl
             CreatedPdfPath = path;
             CreatedPdfTitle = issued.Number;
             CreatedDocumentId = issued.DocumentId;
+            CreatedDocumentType = draft ? null : type.Acronym;
             _closed?.TrySetResult(true);
             return;
         }
@@ -4360,6 +4398,31 @@ public partial class NewDocumentWindow : UserControl
             NetUnitPrice = prices.NetUnitPrice;
         }
 
+        /// <summary>Keeps the price on the bill, so the document has the same total.</summary>
+        public static NewDocumentLine FromBill(PosTicketLine line, string family, decimal customerDiscount, Guid? articleExemptionId)
+        {
+            var copy = new NewDocumentLine(
+                new PosCopiedLine(
+                    line.ArticleId,
+                    line.Code,
+                    line.Designation,
+                    line.Quantity,
+                    line.NetUnitPrice,
+                    PosDocumentRules.CombineDiscounts(line.Discount, customerDiscount),
+                    line.VatRateId,
+                    line.VatPercentage,
+                    line.PriceIncludesVat),
+                family,
+                documentDiscount: 0m,
+                articleExemptionId)
+            {
+                ClassAcronym = line.ClassAcronym
+            };
+            copy.Price = copy.PriceIncludesVat ? line.DisplayUnitPrice : line.NetUnitPrice;
+            copy.RecalculateNet();
+            return copy;
+        }
+
         public static NewDocumentLine FromCopy(PosCopiedLine line, string family, decimal documentDiscount, Guid? articleExemptionId = null)
         {
             return new NewDocumentLine(line, family, documentDiscount, articleExemptionId);
@@ -4367,7 +4430,7 @@ public partial class NewDocumentWindow : UserControl
 
         public Guid ArticleId { get; }
 
-        public string ClassAcronym { get; }
+        public string ClassAcronym { get; private init; }
 
         public Guid VatRateId { get; private set; }
 

@@ -152,6 +152,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
         ChangeUser,
         OpenDrawer,
         Split,
+        CloseBill,
         Notice
     }
 
@@ -2410,11 +2411,19 @@ public partial class PosWindow : UserControl, IOfficeSurface
         _clockTimeLabel.Text = UiDateTimeFormat.FormatClockTime(now);
     }
 
-    public async Task ShowNewDocumentAsync(
+    public Task ShowNewDocumentAsync(
         Guid? draftId = null,
         Guid? copyFromDocumentId = null,
         Guid? originFromDocumentId = null,
         string? originTargetType = null)
+        => OpenNewDocumentAsync(draftId, copyFromDocumentId, originFromDocumentId, originTargetType);
+
+    private async Task OpenNewDocumentAsync(
+        Guid? draftId = null,
+        Guid? copyFromDocumentId = null,
+        Guid? originFromDocumentId = null,
+        string? originTargetType = null,
+        IReadOnlyList<PosTicketLine>? billLines = null)
     {
         if (RequireAccess(_access.AllowsNewDocument, "Não tem permissão para criar documentos.") == false)
         {
@@ -2423,7 +2432,13 @@ public partial class PosWindow : UserControl, IOfficeSurface
 
         NewDocumentOverlay.IsVisible = true;
         FitHostedOverlays();
-        var created = await NewDocumentHost.ShowAsync(draftId, copyFromDocumentId, originFromDocumentId, originTargetType);
+        var created = await NewDocumentHost.ShowAsync(
+            draftId,
+            copyFromDocumentId,
+            originFromDocumentId,
+            originTargetType,
+            billLines,
+            billLines is null ? null : _saleCustomer);
         NewDocumentOverlay.IsVisible = false;
         if (created)
         {
@@ -3400,6 +3415,11 @@ public partial class PosWindow : UserControl, IOfficeSurface
     private async Task SetCurrentTableAsync(PosTableSlot table)
     {
         var sameOrder = _openOrderId is not null && _openOrderId == table.OrderId;
+        if (_currentTable?.Id != table.Id)
+        {
+            _billDocumentType = null;
+        }
+
         _currentTable = table;
         _openOrderId = table.OrderId;
         _orderLines.Clear();
@@ -5507,6 +5527,28 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
+        var issueOnly = UsesLinesWindow && _billDocumentType is { } picked && PosDocumentRules.IsPaidOnIssue(picked) == false
+            ? _billDocumentTypes.FirstOrDefault(item => item.Acronym == picked)
+            : null;
+        if (issueOnly is not null && PosDocumentRules.InvoicesTheBill(issueOnly.Acronym) == false)
+        {
+            // Not a sale: the bill stays as it is, and nothing goes to the kitchen
+            if (PosDocumentRules.IsWayBill(issueOnly.Acronym))
+            {
+                await IssueBillGuideAsync(issueOnly);
+                return;
+            }
+
+            if (await ShowPaymentDialogAsync(new PaymentWindow(_orderLines.Concat(_ticket.Lines).ToList(), _saleCustomer, issueOnly: issueOnly)))
+            {
+                _billDocumentType = null;
+                RefreshLinesDesk();
+            }
+
+            FocusLinesEntry();
+            return;
+        }
+
         // GTK: an open ticket is finished into the table order before paying the order
         if (_ticket.HasLines && await SaveBeforePaymentAsync() == false)
         {
@@ -5518,11 +5560,24 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        var payment = new PaymentWindow(_orderLines.ToList(), _saleCustomer);
+        var payment = new PaymentWindow(_orderLines.ToList(), _saleCustomer, issueOnly: issueOnly);
+        if (UsesLinesWindow && issueOnly is null)
+        {
+            payment.UseDocumentType(_billDocumentType);
+        }
+
         var paid = await ShowPaymentDialogAsync(payment);
         if (paid == false)
         {
             FocusLinesEntry();
+            return;
+        }
+
+        _billDocumentType = null;
+        if (payment.SavedDraft)
+        {
+            RefreshLinesDesk();
+            AskToCloseBill("Quer fechar a conta? Acabe depois a fatura a partir do rascunho.");
             return;
         }
 
@@ -6112,6 +6167,10 @@ public partial class PosWindow : UserControl, IOfficeSurface
             case TicketPrompt.DeleteNewLine:
                 DeleteNewLine();
                 break;
+            case TicketPrompt.CloseBill:
+                CloseTicketDialog();
+                await CloseBillAsync();
+                return;
             case TicketPrompt.DeleteOpenOrder:
                 if (TryReadDeleteReason(out var deleteReason) == false)
                 {

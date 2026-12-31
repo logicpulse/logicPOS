@@ -200,19 +200,43 @@ public sealed class SettledSaleDocumentTypeTests
     [InlineData(80, false, null, "FS")]
     [InlineData(80, false, "FS", "FS")]
     [InlineData(80, false, "FR", "FR")]
-    [InlineData(80, false, "FT", "FT")]
     [InlineData(150, false, null, "FR")]
     [InlineData(150, false, "FS", "FR")]
-    [InlineData(150, false, "FT", "FT")]
     [InlineData(80, true, null, "FR")]
     [InlineData(80, true, "FS", "FR")]
-    [InlineData(80, true, "FT", "FT")]
     public void Payment_choice_never_puts_an_fs_over_the_cap(decimal total, bool angola, string? chosen, string expected)
     {
         var context = Ctx("restaurant", total) with { IsAngola = angola };
         Assert.Equal(expected, PosDocumentRules.ResolveChosenDocumentType(context, chosen));
         Assert.Equal(angola == false && total <= 100, PosDocumentRules.CanChooseSimplifiedInvoice(context));
     }
+
+    [Theory]
+    [InlineData("FS", true, true)]
+    [InlineData("FR", true, true)]
+    [InlineData("FT", false, true)]
+    [InlineData("OR", false, false)]
+    [InlineData("PF", false, false)]
+    [InlineData("PP", false, false)]
+    [InlineData("FP", false, false)]
+    [InlineData("GT", false, false)]
+    [InlineData("GR", false, false)]
+    [InlineData("GC", false, false)]
+    public void Only_fs_and_fr_are_paid_on_issue(string type, bool paid, bool invoicesTheBill)
+    {
+        Assert.Contains(type, PosDocumentRules.BillDocumentTypes);
+        Assert.Equal(paid, PosDocumentRules.IsPaidOnIssue(type));
+        Assert.Equal(invoicesTheBill, PosDocumentRules.InvoicesTheBill(type));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(10, 0, 10)]
+    [InlineData(0, 5, 5)]
+    [InlineData(10, 10, 19)]
+    [InlineData(100, 10, 100)]
+    public void Line_and_customer_discounts_combine(decimal line, decimal customer, decimal expected)
+        => Assert.Equal(expected, PosDocumentRules.CombineDiscounts(line, customer));
 
     [Fact]
     public void Unmarked_exemption_restores_the_cap()

@@ -24,6 +24,7 @@ public partial class PosLinesView : UserControl
     private bool _editingDiscount;
     private readonly bool _desk;
     private readonly ArticleThumbs _thumbs = new();
+    private bool _showingDocumentType;
 
     public PosLinesView()
         : this(desk: false)
@@ -198,6 +199,17 @@ public partial class PosLinesView : UserControl
             ResourceNames.GLOBAL_CUSTOMER,
             "Cliente",
             customer ?? PreferenceLabels.Text(ResourceNames.GLOBAL_FINAL_CONSUMER, "Consumidor Final"));
+        // Without it the total would not match the lines above and nothing would say why
+        var discount = bill.CustomerDiscount > 0m
+            ? Caption(ResourceNames.GLOBAL_DOCUMENTFINANCE_DISCOUNT_CUSTOMER, "Desconto Cliente", Percentage(bill.CustomerDiscount))
+            : null;
+        DeskDiscountText.Text = discount;
+        DeskDiscountText.IsVisible = discount is not null;
+        if (_desk == false && discount is not null)
+        {
+            CustomerText.Text += "  |  " + discount;
+        }
+
         CountText.Text = Caption(ResourceNames.POS_LINES_LABEL_COUNT, "Linhas", lines.Count.ToString(CultureInfo.CurrentCulture));
         QuantityText.Text = Caption(ResourceNames.GLOBAL_QUANTITY, "Quantidade", PosWindow.FormatQuantity(bill.Quantity));
         if (_desk)
@@ -211,10 +223,23 @@ public partial class PosLinesView : UserControl
         Dispatcher.UIThread.Post(() => target?.BringIntoView(), DispatcherPriority.Background);
     }
 
-    public void ShowHeader(string fiscalNumber, string documentType, string tableLabel)
+    /// <summary>The document type was picked in the header.</summary>
+    public event Action<string>? DocumentTypePicked;
+
+    public event Action? DocumentTypesClosed;
+
+    public void ShowHeader(string fiscalNumber, IReadOnlyList<PosDocumentTypeOption> documentTypes, string documentType, string tableLabel)
     {
         DeskFiscalNumberText.Text = fiscalNumber;
-        DeskDocumentText.Text = documentType;
+        _showingDocumentType = true;
+        if (DeskDocumentBox.ItemsSource is not IReadOnlyList<PosDocumentTypeOption> shown || shown.SequenceEqual(documentTypes) == false)
+        {
+            DeskDocumentBox.ItemsSource = documentTypes;
+        }
+
+        DeskDocumentBox.SelectedItem = documentTypes.FirstOrDefault(item => item.Acronym == documentType);
+        DeskDocumentBox.IsEnabled = documentTypes.Count > 1;
+        _showingDocumentType = false;
         DeskTableLabel.Text = tableLabel;
         DeskDateText.Text = UiDateTimeFormat.FormatShortDate(DateTime.Now);
     }
@@ -235,6 +260,16 @@ public partial class PosLinesView : UserControl
         DeskDocumentLabel.Text = PreferenceLabels.Text(ResourceNames.WINDOW_TITLE_DIALOG_DOCUMENT_FINANCE_PAGE1, "Documento");
         DeskDateLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_DATE, "Data");
         DeskTotalLabel.Text = PreferenceLabels.Text(ResourceNames.POS_LINES_LABEL_TOTAL_WITH_VAT, "Total com IVA");
+        AutomationProperties.SetName(DeskDocumentBox, DeskDocumentLabel.Text);
+        DeskDocumentBox.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(PosDocumentTypeOption.Designation));
+        DeskDocumentBox.SelectionChanged += (_, _) =>
+        {
+            if (_showingDocumentType == false && DeskDocumentBox.SelectedItem is PosDocumentTypeOption picked)
+            {
+                DocumentTypePicked?.Invoke(picked.Acronym);
+            }
+        };
+        DeskDocumentBox.DropDownClosed += (_, _) => DocumentTypesClosed?.Invoke();
         DeskCustomerField.PointerReleased += (_, _) =>
         {
             if (CustomerButton.IsEnabled)

@@ -1,6 +1,7 @@
 ﻿<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:svg="clr-namespace:Avalonia.Svg.Skia;assembly=Svg.Controls.Skia.Avalonia"
+        xmlns:views="clr-namespace:LogicPOS.App.Views"
         x:Class="LogicPOS.App.Views.PaymentWindow"
         Classes="pos_pay_window"
         Title="Pagamentos"
@@ -16,9 +17,9 @@
                 <Border Classes="login_alert_titlebar pos_pay_titlebar" DockPanel.Dock="Top">
                     <Grid ColumnDefinitions="*,Auto">
                         <StackPanel Classes="login_alert_title_row">
-                            <Image Classes="login_alert_title_icon"
+                            <Image x:Name="TitleIcon" Classes="login_alert_title_icon"
                                    Source="avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_window_payments.png" />
-                            <TextBlock Classes="login_alert_title" Text="Pagamentos" />
+                            <TextBlock x:Name="WindowTitle" Classes="login_alert_title" Text="Pagamentos" />
                         </StackPanel>
                         <Button x:Name="CloseHeaderButton" Grid.Column="1" Classes="bo_window_button" Click="OnCancelClick" ToolTip.Tip="Fechar">
                             <svg:Svg Classes="bo_window_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/botao_fechar_w.svg" />
@@ -27,7 +28,7 @@
                 </Border>
 
                 <Border Classes="pos_pay_footer" DockPanel.Dock="Bottom">
-                    <UniformGrid Classes="pos_pay_actions" Columns="8" Rows="1">
+                    <UniformGrid x:Name="ActionButtons" Classes="pos_pay_actions" Columns="8" Rows="1">
                         <Button x:Name="InvoiceButton" Classes="login_alert_action pos_pay_action" Click="OnInvoiceClick">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
@@ -56,7 +57,7 @@
                                 <TextBlock Classes="login_alert_action_text" Text="Pagamento Total" />
                             </StackPanel>
                         </Button>
-                        <Button Classes="login_alert_action pos_pay_action" Click="OnPartialPaymentClick">
+                        <Button x:Name="PartialPaymentButton" Classes="login_alert_action pos_pay_action" Click="OnPartialPaymentClick">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_pos_payment_partial.png" />
@@ -70,11 +71,25 @@
                                 <TextBlock Classes="login_alert_action_text" Text="Pagamento Misto" />
                             </StackPanel>
                         </Button>
+                        <Button x:Name="PreviewButton" Classes="login_alert_action pos_pay_action" IsVisible="False" Click="OnPreviewClick">
+                            <StackPanel Classes="login_alert_action_content">
+                                <Image Classes="login_alert_action_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_open_w.png" />
+                                <TextBlock Classes="login_alert_action_text" Text="Pré-visualizar" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="DraftButton" Classes="login_alert_action pos_pay_action" IsVisible="False" Click="OnSaveDraftClick">
+                            <StackPanel Classes="login_alert_action_content">
+                                <Image Classes="login_alert_action_icon"
+                                       Source="avares://LogicPOS.App/Assets/Images/Documents/icon_doc_edit_w.png" />
+                                <TextBlock Classes="login_alert_action_text" Text="Guardar rascunho" />
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="ConfirmButton" Classes="login_alert_action pos_pay_action pos_pay_action_ok" Click="OnConfirmClick">
                             <StackPanel Classes="login_alert_action_content">
                                 <Image Classes="login_alert_action_icon"
                                        Source="avares://LogicPOS.App/Assets/Images/Dialogs/icon_pos_dialog_action_ok.png" />
-                                <TextBlock Classes="login_alert_action_text" Text="Ok" />
+                                <TextBlock x:Name="ConfirmText" Classes="login_alert_action_text" Text="Ok" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="CancelButton" Classes="login_alert_action pos_pay_action" Click="OnCancelClick">
@@ -89,20 +104,19 @@
 
                 <ScrollViewer Classes="pos_pay_scroll">
                     <StackPanel Classes="pos_pay_body">
-                        <Grid ColumnDefinitions="350,*" Margin="0,0,0,10">
+                        <Grid x:Name="SummaryGrid" ColumnDefinitions="350,*" Margin="0,0,0,10">
                             <Grid x:Name="MethodGrid"
                                   ColumnDefinitions="112,112,112"
                                   RowDefinitions="76,76,76" />
-                            <Border Grid.Column="1" Classes="pos_pay_totals">
+                            <Border x:Name="SummaryCard" Grid.Column="1" Classes="pos_pay_totals">
                                 <StackPanel Spacing="8">
-                                    <TextBlock Classes="pos_pay_totals_title" Text="Resumo do Pagamento" />
+                                    <TextBlock x:Name="SummaryTitle" Classes="pos_pay_totals_title" Text="Resumo do Pagamento" />
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBlock Classes="pos_pay_caption" Text="Documento" VerticalAlignment="Center" />
                                         <TextBlock x:Name="DocumentTypeValue" Grid.Column="1" Classes="pos_pay_amount" Text="FS" IsVisible="False" />
                                         <StackPanel x:Name="DocumentTypeChoices" Grid.Column="1" Classes="pos_pay_choices">
                                             <Button x:Name="ChooseFsButton" Classes="pos_pay_choice" Tag="FS" Content="FS" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura simplificada" ToolTip.ShowOnDisabled="True" />
                                             <Button x:Name="ChooseFrButton" Classes="pos_pay_choice" Tag="FR" Content="FR" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura-recibo" />
-                                            <Button x:Name="ChooseFtButton" Classes="pos_pay_choice" Tag="FT" Content="FT" Click="OnDocumentTypeChoiceClick" ToolTip.Tip="Fatura que fica por pagar" />
                                         </StackPanel>
                                     </Grid>
                                     <Grid x:Name="PaperRow" ColumnDefinitions="*,Auto">
@@ -114,15 +128,15 @@
                                     </Grid>
                                     <Border Classes="pos_pay_due_row">
                                         <Grid ColumnDefinitions="*,Auto">
-                                            <TextBlock Classes="pos_pay_due_label" Text="Total a pagar" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="TotalCaption" Classes="pos_pay_due_label" Text="Total a pagar" VerticalAlignment="Center" />
                                             <TextBlock x:Name="TotalValue" Grid.Column="1" Classes="pos_pay_due_value" Text="0" />
                                         </Grid>
                                     </Border>
-                                    <Grid ColumnDefinitions="*,Auto">
+                                    <Grid x:Name="DeliveryRow" ColumnDefinitions="*,Auto">
                                         <TextBlock Classes="pos_pay_caption" Text="Valor entregue" VerticalAlignment="Center" />
                                         <TextBlock x:Name="DeliveryValue" Grid.Column="1" Classes="pos_pay_amount" Text="0" />
                                     </Grid>
-                                    <Grid ColumnDefinitions="*,Auto">
+                                    <Grid x:Name="ChangeRow" ColumnDefinitions="*,Auto">
                                         <TextBlock Classes="pos_pay_caption" Text="Troco" VerticalAlignment="Center" />
                                         <TextBlock x:Name="ChangeValue" Grid.Column="1" Classes="pos_pay_change" Text="0" />
                                     </Grid>
@@ -201,6 +215,10 @@
                 </ScrollViewer>
             </DockPanel>
         </Border>
+
+        <Panel x:Name="PdfOverlay" Classes="login_alert_overlay" IsVisible="False">
+            <views:PdfDocumentView x:Name="PdfHost" />
+        </Panel>
 
         <Panel x:Name="NoticeOverlay" Classes="login_alert_overlay" IsVisible="False">
             <Border Classes="login_alert_frame login_alert_message_box">

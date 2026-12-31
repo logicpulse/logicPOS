@@ -30,6 +30,8 @@ public partial class PosWindow
     private DockPanel? _linesDesk;
     private Menu? _linesMenu;
     private CompanyFiscalMarkState _companyMarks = CompanyFiscalMarkState.None;
+    private IReadOnlyList<PosDocumentTypeOption> _billDocumentTypes = [];
+    private string? _billDocumentType;
 
     private bool UsesLinesWindow => UsesLinesScreen && OperatingSystem.IsAndroid() == false;
 
@@ -51,6 +53,19 @@ public partial class PosWindow
         catch (Exception exception)
         {
             AppLogging.Warning(exception, "[PosWindow] Failed to load the company marks, the document type is the default one");
+        }
+
+        try
+        {
+            var types = await Task.Run(() => services.GetRequiredService<IPosDocumentService>().ListDocumentTypesAsync());
+            _billDocumentTypes = PosDocumentRules.BillDocumentTypes
+                .Select(acronym => types.FirstOrDefault(item => item.Acronym == acronym))
+                .OfType<PosDocumentTypeOption>()
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            AppLogging.Warning(exception, "[PosWindow] Failed to load the document types, only the default one is available");
         }
     }
 
@@ -85,6 +100,12 @@ public partial class PosWindow
     {
         EnsureLinesView(desk: true);
         _linesView!.SetFontSize(LinesDeskFontSize);
+        _linesView.DocumentTypePicked += type =>
+        {
+            _billDocumentType = type;
+            RefreshLinesDesk();
+        };
+        _linesView.DocumentTypesClosed += FocusLinesEntry;
 
         _padButtons.Clear();
         _toolbarButtons.Clear();
@@ -267,24 +288,94 @@ public partial class PosWindow
             customer.IsEnabled = _terminalOpen;
         }
 
-        _linesView?.ShowHeader(
-            _saleCustomer?.FiscalNumber ?? string.Empty,
-            LinesDocumentType(),
-            TableSingularLabel);
-    }
-
-    /// <summary>What the payment will issue, decided by the same rule.</summary>
-    private string LinesDocumentType()
-    {
-        var module = PaymentWindow.CurrentModule();
-        if (PosDocumentRules.ClosesWithPaymentTicketOnly(module))
+        if (PosDocumentRules.ClosesWithPaymentTicketOnly(PaymentWindow.CurrentModule()))
         {
-            return "Talão";
+            const string parkingTicket = "Talão";
+            _linesView?.ShowHeader(
+                _saleCustomer?.FiscalNumber ?? string.Empty,
+                [new PosDocumentTypeOption(Guid.Empty, parkingTicket, parkingTicket)],
+                parkingTicket,
+                TableSingularLabel);
+            return;
         }
 
+        var context = LinesSaleContext();
+        var type = LinesDocumentType(context);
+        var types = _billDocumentTypes
+            .Where(item => item.Acronym != "FS" || PosDocumentRules.CanChooseSimplifiedInvoice(context))
+            .Where(item => PosDocumentRules.InvoicesTheBill(item.Acronym) || _access.AllowsNewDocument)
+            .ToList();
+        if (types.All(item => item.Acronym != type))
+        {
+            types.Insert(0, new PosDocumentTypeOption(Guid.Empty, type, type));
+        }
+
+        _linesView?.ShowHeader(_saleCustomer?.FiscalNumber ?? string.Empty, types, type, TableSingularLabel);
+    }
+
+    /// <summary>A waybill needs the transport data, which the new document already asks for.</summary>
+    private async Task IssueBillGuideAsync(PosDocumentTypeOption guide)
+    {
+        await OpenNewDocumentAsync(originTargetType: guide.Acronym, billLines: _orderLines.Concat(_ticket.Lines).ToList());
+        if (NewDocumentHost.CreatedDocumentType is not { } issued)
+        {
+            FocusLinesEntry();
+            return;
+        }
+
+        _billDocumentType = null;
+        RefreshLinesDesk();
+        // The type can be changed in the window
+        if (PosDocumentRules.InvoicesTheBill(issued))
+        {
+            await CloseBillAsync();
+            return;
+        }
+
+        if (PosDocumentRules.IsWayBill(issued))
+        {
+            AskToCloseBill("Quer fechar a conta? Fature depois a partir da guia, para a fatura ficar ligada a ela.");
+        }
+    }
+
+    private void AskToCloseBill(string message)
+        => ShowQuestion(TicketPrompt.CloseBill, "Fechar a conta", message, question: true, confirmText: "Sim", showCancel: true);
+
+    /// <summary>The document was issued outside the payment, so the bill has nothing left to charge here.</summary>
+    private async Task CloseBillAsync()
+    {
+        _ticket.Clear();
+        if (_openOrderId is Guid orderId && AppComposition.Services?.GetService<IPosOrderService>() is { } orders)
+        {
+            try
+            {
+                await orders.CloseAsync(orderId);
+            }
+            catch (Exception exception)
+            {
+                AppLogging.Warning(exception, "[PosWindow] Failed to close the order after issuing the document");
+                await ReloadCurrentTableAsync();
+                ShowQuestion(TicketPrompt.Notice, "Ordens", $"O documento foi emitido, mas não foi possível fechar a ordem: {exception.Message}", question: false, confirmText: "Ok", showCancel: false);
+                return;
+            }
+        }
+
+        _saleCustomer = null;
+        await ReloadCurrentTableAsync();
+        FocusLinesEntry();
+    }
+
+    /// <summary>What «Emitir» will issue: the type picked, or the one the payment decides by the same rule.</summary>
+    private string LinesDocumentType(PosDocumentRules.SettledSaleContext context)
+        => _billDocumentType is { } picked && PosDocumentRules.IsPaidOnIssue(picked) == false
+            ? picked
+            : PosDocumentRules.ResolveChosenDocumentType(context, _billDocumentType);
+
+    private PosDocumentRules.SettledSaleContext LinesSaleContext()
+    {
         var lines = _orderLines.Concat(_ticket.Lines).ToList();
-        return PosDocumentRules.ResolveSettledSaleDocumentType(new PosDocumentRules.SettledSaleContext(
-            module,
+        return new PosDocumentRules.SettledSaleContext(
+            PaymentWindow.CurrentModule(),
             PosBillTotal.Of(lines, _saleCustomer?.Discount ?? 0m),
             PaymentWindow.IsAngolaSystem(),
             _companyMarks.RegimeArtigo53,
@@ -293,6 +384,6 @@ public partial class PosWindow
             PosDocumentRules.ResolveBuyerFiscalNumberForCap(
                 _saleCustomer?.FiscalNumber,
                 _saleCustomer is null,
-                _saleCustomer?.FiscalNumber)));
+                _saleCustomer?.FiscalNumber));
     }
 }

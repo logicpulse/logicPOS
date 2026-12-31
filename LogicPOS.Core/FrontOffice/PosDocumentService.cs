@@ -636,9 +636,24 @@ public static class PosDocumentRules
     public static string ResolveChosenDocumentType(SettledSaleContext context, string? chosen)
         => chosen switch
         {
-            "FT" or "FR" => chosen,
+            "FR" => chosen,
             _ => ResolveSettledSaleDocumentType(context)
         };
+
+    /// <summary>Types the lines screen can issue from the bill, in the order they are shown.</summary>
+    public static readonly IReadOnlyList<string> BillDocumentTypes = ["FS", "FR", "FT", "OR", "PF", "PP", "FP", "GT", "GR", "GC"];
+
+    /// <summary>Only these are paid on the spot. The others are issued without asking for a payment.</summary>
+    public static bool IsPaidOnIssue(string? acronym)
+        => NormalizeAcronym(acronym) is "FS" or "FR";
+
+    /// <summary>A budget, a proforma or a waybill does not invoice the sale, so the bill can stay open.</summary>
+    public static bool InvoicesTheBill(string? acronym)
+        => NormalizeAcronym(acronym) is "FS" or "FR" or "FT";
+
+    /// <summary>One line discount worth the line and the customer discounts, for a document without a global one.</summary>
+    public static decimal CombineDiscounts(decimal lineDiscount, decimal customerDiscount)
+        => 100m - ((100m - lineDiscount) * (100m - customerDiscount) / 100m);
 
     public static string? ValidateCompanyBuyerForSettledSale(
         SettledSaleContext context,

@@ -44,6 +44,7 @@ public partial class PaymentWindow : Window
     private readonly string? _shareLabel;
     private string _saleDocumentType = "FS";
     private string? _chosenDocumentType;
+    private readonly PosDocumentTypeOption? _issueOnly;
     private bool? _chosenA4;
     private int _customerSearch;
     private readonly List<PosCustomer> _customerMatches = new();
@@ -64,6 +65,9 @@ public partial class PaymentWindow : Window
 
     public bool PartialPayment { get; private set; }
 
+    /// <summary>Closed with a draft kept to finish later, instead of an issued document.</summary>
+    public bool SavedDraft { get; private set; }
+
     public IReadOnlyList<PartialPaidLine> PaidLines { get; private set; } = [];
 
     public IReadOnlyList<int> PaidLineIndexes => PaidLines.Select(line => line.Index).ToList();
@@ -73,8 +77,14 @@ public partial class PaymentWindow : Window
     {
     }
 
-    public PaymentWindow(IReadOnlyList<PosTicketLine> lines, PosCustomer? customer = null, string? shareLabel = null)
+    /// <param name="issueOnly">A document that is not paid on the spot: the same window, without the payment.</param>
+    public PaymentWindow(
+        IReadOnlyList<PosTicketLine> lines,
+        PosCustomer? customer = null,
+        string? shareLabel = null,
+        PosDocumentTypeOption? issueOnly = null)
     {
+        _issueOnly = issueOnly;
         _lines = lines;
         _preferredCustomer = customer;
         _shareLabel = shareLabel;
@@ -106,6 +116,11 @@ public partial class PaymentWindow : Window
         var portugal = AppComposition.Services?.GetService<ISystemInformationService>()?.IsPortugal() == true;
         _posPaymentMethods = PosPaymentMethods.For(portugal).ToList();
         BuildMethods(portugal);
+        if (_issueOnly is not null)
+        {
+            HidePayment(_issueOnly);
+        }
+
         FullPaymentButton.Click += OnFullPaymentClick;
         TouchFields.Attach(this);
         // Block Alt+F4 while issuing; after success always Close(true) so PosWindow clears the order.
@@ -129,6 +144,41 @@ public partial class PaymentWindow : Window
         Opened += async (_, _) => await LoadCustomerAsync();
         Opened += async (_, _) => await LoadCompanyMarksAsync();
         RefreshTotals();
+    }
+
+    /// <summary>The type was already picked with the bill, so the button for another invoice is not needed.</summary>
+    public void UseDocumentType(string? documentType)
+    {
+        _chosenDocumentType = documentType;
+        if (PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()) == false)
+        {
+            InvoiceButton.IsVisible = false;
+            ActionButtons.Columns = 7;
+        }
+
+        RefreshTotals();
+    }
+
+    private void HidePayment(PosDocumentTypeOption document)
+    {
+        Title = document.Designation;
+        WindowTitle.Text = document.Designation;
+        TitleIcon.Source = LoadBitmap("avares://LogicPOS.App/Assets/Images/Pos/Payments/icon_pos_toolbar_finance_document.png");
+        SummaryTitle.Text = "Resumo do documento";
+        TotalCaption.Text = "Total";
+        ConfirmText.Text = "Emitir";
+        InvoiceButton.IsVisible = FullPaymentButton.IsVisible = PartialPaymentButton.IsVisible = MixedPaymentButton.IsVisible = false;
+        PreviewButton.IsVisible = DraftButton.IsVisible = true;
+        ActionButtons.Columns = 6;
+        MethodGrid.IsVisible = DeliveryRow.IsVisible = ChangeRow.IsVisible = false;
+        SummaryGrid.ColumnDefinitions[0].Width = new GridLength(0);
+        SummaryCard.Margin = default;
+        SummaryCard.MinHeight = 0;
+        // Only an invoice has a ticket layout
+        if (PosDocumentRules.InvoicesTheBill(document.Acronym) == false)
+        {
+            _chosenA4 = true;
+        }
     }
 
     private async Task LoadCompanyMarksAsync()
@@ -413,7 +463,7 @@ public partial class PaymentWindow : Window
     private Task IssueChosenAsync(IReadOnlyList<PosTicketLine> lines, IReadOnlyList<PartialPaidLine>? partial)
         => _saleDocumentType == "FT"
             ? IssueInvoiceAsync(lines, partial)
-            : IssueAsync(_saleDocumentType, lines, partial);
+            : IssueAsync(_saleDocumentType, lines, partial, settledSale: _issueOnly is null);
 
     private void OnDocumentTypeChoiceClick(object? sender, RoutedEventArgs e)
     {
@@ -437,10 +487,10 @@ public partial class PaymentWindow : Window
     private void RefreshChoices()
     {
         var ticketOnly = PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule()) && _parkingInvoiceRequested == false;
-        DocumentTypeValue.IsVisible = ticketOnly;
-        DocumentTypeChoices.IsVisible = ticketOnly == false;
-        PaperRow.IsVisible = ticketOnly == false;
-        foreach (var button in new[] { ChooseFsButton, ChooseFrButton, ChooseFtButton })
+        DocumentTypeValue.IsVisible = ticketOnly || _issueOnly is not null;
+        DocumentTypeChoices.IsVisible = DocumentTypeValue.IsVisible == false;
+        PaperRow.IsVisible = ticketOnly == false && (_issueOnly is null || PosDocumentRules.InvoicesTheBill(_issueOnly.Acronym));
+        foreach (var button in new[] { ChooseFsButton, ChooseFrButton })
         {
             button.Classes.Set("selected", (string?)button.Tag == _saleDocumentType);
         }
@@ -604,9 +654,17 @@ public partial class PaymentWindow : Window
         var basis = lines ?? _lines;
         var payable = SettlementTotal(basis);
         var context = BuildSettledSaleContext(basis, payable);
-        _saleDocumentType = _parkingInvoiceRequested == false && PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule())
-            ? "Talão"
-            : PosDocumentRules.ResolveChosenDocumentType(context, _chosenDocumentType);
+        if (_issueOnly is not null)
+        {
+            _saleDocumentType = _issueOnly.Acronym;
+        }
+        else
+        {
+            _saleDocumentType = _parkingInvoiceRequested == false && PosDocumentRules.ClosesWithPaymentTicketOnly(CurrentModule())
+                ? "Talão"
+                : PosDocumentRules.ResolveChosenDocumentType(context, _chosenDocumentType);
+        }
+
         DocumentTypeValue.Text = _saleDocumentType;
         ChooseFsButton.IsEnabled = PosDocumentRules.CanChooseSimplifiedInvoice(context);
         RefreshChoices();
@@ -1022,6 +1080,8 @@ public partial class PaymentWindow : Window
             ConfirmButton.IsEnabled = enabled;
         }
 
+        PreviewButton.IsEnabled = DraftButton.IsEnabled = enabled;
+
         if (PartialConfirmButton is not null)
         {
             PartialConfirmButton.IsEnabled = enabled;
@@ -1068,6 +1128,99 @@ public partial class PaymentWindow : Window
         NoticeOkButton.IsVisible = confirm == false;
     }
 
+    private static List<PosSaleLine> ToSaleLines(IReadOnlyList<PosTicketLine> lines, decimal customerDiscount = 0m)
+        => lines.Select(line => new PosSaleLine(
+            line.ArticleId,
+            line.Quantity,
+            line.NetUnitPrice,
+            PosDocumentRules.CombineDiscounts(line.Discount, customerDiscount),
+            line.VatRateId,
+            unitPrice: line.DisplayUnitPrice,
+            priceWithVat: line.PriceIncludesVat)).ToList();
+
+    private async void OnPreviewClick(object? sender, RoutedEventArgs e)
+        => await RunDraftAsync(async (documents, draft) =>
+        {
+            string? path;
+            try
+            {
+                path = await documents.CreateA4FileAsync(draft.DocumentId);
+            }
+            finally
+            {
+                await documents.DeleteDraftAsync(draft.DocumentId);
+            }
+
+            if (path is null)
+            {
+                ShowNotice("Aviso", "Não foi possível gerar o PDF.", error: true);
+                return;
+            }
+
+            PdfOverlay.IsVisible = true;
+            await PdfHost.ShowAsync(path, "Pré-visualização");
+            PdfOverlay.IsVisible = false;
+        });
+
+    private async void OnSaveDraftClick(object? sender, RoutedEventArgs e)
+        => await RunDraftAsync((_, _) =>
+        {
+            DocumentListingRefresh.NotifyChanged(this);
+            SavedDraft = true;
+            _confirmPayment = true;
+            ShowNotice(
+                _issueOnly!.Designation,
+                "Rascunho guardado. Para o acabar, abra-o na lista de documentos.",
+                error: false);
+            return Task.CompletedTask;
+        });
+
+    /// <summary>The preview is made from a draft too, as in the new document.</summary>
+    private async Task RunDraftAsync(Func<IPosDocumentService, PosDocumentResult, Task> then)
+    {
+        if (_issueOnly is null || AppComposition.Services is not { } services || BeginIssuing() == false)
+        {
+            return;
+        }
+
+        try
+        {
+            if (_customerId is not Guid customerId)
+            {
+                ShowNotice("Aviso", "Selecione um cliente.", error: true);
+                return;
+            }
+
+            var documents = services.GetRequiredService<IPosDocumentService>();
+            // The new document, which opens the draft, has no global discount: it goes in the lines
+            var draft = await documents.IssueDocumentAsync(
+                _issueOnly.Acronym,
+                customerId,
+                ToSaleLines(_lines, DiscountPercent()),
+                new PosDocumentHeader { Notes = Notes.Text, IsDraft = true });
+            if (draft.Succeeded == false || draft.DocumentId == Guid.Empty)
+            {
+                ShowNotice(
+                    "Aviso",
+                    draft.NeedsSeriesConfirmation
+                        ? $"Não existe série ativa para «{draft.MissingSeriesDocumentType}»."
+                        : draft.Error ?? "Não foi possível gravar o documento.",
+                    error: true);
+                return;
+            }
+
+            await then(documents, draft);
+        }
+        catch (Exception exception)
+        {
+            ShowNotice("Aviso", exception.Message, error: true);
+        }
+        finally
+        {
+            ReleaseIssuingIfIdle();
+        }
+    }
+
     private async Task IssueWithSeriesAsync(
         string documentType,
         IReadOnlyList<PosTicketLine> lines,
@@ -1088,14 +1241,7 @@ public partial class PaymentWindow : Window
         try
         {
             var payable = SettlementTotal(lines);
-            var saleLines = lines.Select(line => new PosSaleLine(
-                line.ArticleId,
-                line.Quantity,
-                line.NetUnitPrice,
-                line.Discount,
-                line.VatRateId,
-                unitPrice: line.DisplayUnitPrice,
-                priceWithVat: line.PriceIncludesVat)).ToList();
+            var saleLines = ToSaleLines(lines);
             var documents = AppComposition.Services.GetRequiredService<IPosDocumentService>();
             PosDocumentResult result;
             if (settledSale)
@@ -1178,7 +1324,7 @@ public partial class PaymentWindow : Window
             else
             {
                 message = $"{result.Number}{Environment.NewLine}Total: {MoneyFormat.Format(payable)}";
-                title = "Fatura";
+                title = _issueOnly?.Designation ?? "Fatura";
             }
 
             DocumentListingRefresh.NotifyChanged(this);
@@ -1456,10 +1602,8 @@ public partial class PaymentWindow : Window
         var change = _cash && _mixedPayment == false ? _delivered - Payable : 0;
         TotalValue.Text = MoneyFormat.Format(Payable);
         ApplySaleDocumentType();
-        // An FT is not settled here, so nothing is handed over.
-        var settled = _saleDocumentType != "FT";
-        DeliveryValue.Text = MoneyFormat.Format(settled ? _delivered : 0);
-        ChangeValue.Text = MoneyFormat.Format(settled ? change : 0);
+        DeliveryValue.Text = MoneyFormat.Format(_delivered);
+        ChangeValue.Text = MoneyFormat.Format(change);
     }
 
     private bool HasCard()

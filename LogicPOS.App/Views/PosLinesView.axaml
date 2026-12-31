@@ -245,7 +245,7 @@
     <Border x:Name="Frame" Classes="pos_ticket_list">
         <DockPanel>
             <Border x:Name="DeskHeader" Classes="bo_new_doc_customer_card pos_desk_header" DockPanel.Dock="Top" IsVisible="False">
-                <Grid ColumnDefinitions="*,140,100,170,120" ColumnSpacing="12">
+                <Grid ColumnDefinitions="*,140,200,150,120" ColumnSpacing="12">
                     <StackPanel>
                         <StackPanel Classes="bo_new_doc_label pos_desk_label">
                             <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_clientes_b.svg" />
@@ -265,7 +265,7 @@
                             <svg:Svg Classes="bo_new_doc_label_icon" Path="avares://LogicPOS.App/Assets/Images/BackOffice/Menu/menu_informacoes_fiscais_tipos_documentos_b.svg" />
                             <TextBlock x:Name="DeskDocumentLabel" Classes="bo_new_doc_caption" />
                         </StackPanel>
-                        <Border Classes="pos_desk_field"><TextBlock x:Name="DeskDocumentText" /></Border>
+                        <ComboBox x:Name="DeskDocumentBox" Classes="bo_entity_input" Height="32" HorizontalAlignment="Stretch" />
                     </StackPanel>
                     <StackPanel Grid.Column="3">
                         <StackPanel Classes="bo_new_doc_label pos_desk_label">
@@ -309,6 +309,7 @@
                     <StackPanel Grid.Column="1" Margin="40,0,0,0" Spacing="4">
                         <TextBlock x:Name="DeskCountText" />
                         <TextBlock x:Name="DeskQuantityText" />
+                        <TextBlock x:Name="DeskDiscountText" />
                     </StackPanel>
                     <Border Grid.Column="2" Classes="bo_new_doc_total_box pos_desk_total_box">
                     <StackPanel>

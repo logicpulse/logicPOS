@@ -236,6 +236,18 @@ public sealed class PosBillTests
         Assert.Equal(bill.Total, bill.VatSummary.Sum(rate => rate.Net + rate.Vat));
     }
 
+    [Fact]
+    public void Customer_discount_is_in_the_totals_and_not_in_the_lines()
+    {
+        var bill = new PosBill([Saved("CAFE", price: 10.00m, quantity: 2m)], new PosTicket(), customerDiscount: 10m);
+        bill.Add(Article(CoffeeId, "PAO", 1.06m, priceIncludesVat: true, vat: 6m));
+
+        Assert.Equal(1.06m, bill.Lines[1].Line.Total);
+        Assert.Equal(PosBillTotal.Of(bill.Lines.Select(item => item.Line), 10m), bill.Total);
+        Assert.Equal(new PosBillVat(6m, 0.90m, 0.05m), bill.VatSummary[0]);
+        Assert.Equal(18.00m, bill.VatSummary[1].Net);
+    }
+
     private static PosTicketLine Saved(string code, Guid? articleId = null, decimal price = 1.00m, decimal quantity = 1m)
         => PosTicketLine.FromStored(
             new PosStoredLine(articleId ?? Guid.NewGuid(), quantity, price, vatPercentage: 23m, code: code),
