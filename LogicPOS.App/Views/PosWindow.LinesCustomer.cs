@@ -49,7 +49,6 @@ public partial class PosWindow
         ListHost.Children.Add(host);
         TouchFields.Attach(host);
         host.Children[0].Margin = new Avalonia.Thickness(4, 8, 4, 0);
-        _articleChoices = null;
         _customerChoices = [];
         _customerChoiceTerm = null;
         ListOverlay.IsVisible = true;

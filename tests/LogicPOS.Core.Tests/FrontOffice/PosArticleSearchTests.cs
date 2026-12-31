@@ -87,6 +87,29 @@ public sealed class PosArticleSearchTests
         Assert.Empty(result.Articles);
     }
 
+    [Theory]
+    [InlineData("caf", "CAFE,CAFEL")]
+    [InlineData("12", "123")]
+    [InlineData("56012", "CAFE")]
+    [InlineData("leite cafe", "CAFEL")]
+    [InlineData("agua", "AGUA")]
+    [InlineData("chocolate", "")]
+    [InlineData("  ", "")]
+    public void Part_of_a_code_barcode_or_name_is_suggested(string text, string expected)
+    {
+        Assert.Equal(expected, string.Join(',', PosArticleSearch.Suggest(Catalog, text, 50).Select(item => item.Code)));
+    }
+
+    [Fact]
+    public void Suggestions_put_the_closest_first_and_stop_at_the_limit()
+    {
+        var catalog = new PosCatalog([], [], [
+            Article("X1", "Caixa 10 un", null), Article("X2", "10 pregos", null), Article("100", "Broca", null), Article("10", "Martelo", null)]);
+
+        Assert.Equal(["10", "100", "X2", "X1"], PosArticleSearch.Suggest(catalog, "10", 50).Select(item => item.Code));
+        Assert.Equal(["10", "100"], PosArticleSearch.Suggest(catalog, "10", 2).Select(item => item.Code));
+    }
+
     private static PosArticle Article(string code, string designation, string? barcode) => new(
         Guid.NewGuid(),
         Guid.NewGuid(),

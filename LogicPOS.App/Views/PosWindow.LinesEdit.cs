@@ -59,6 +59,7 @@ public partial class PosWindow
         _scanner.Reset();
         _readerBurst.Reset();
         _cellBeforeReading.Reset();
+        HideSuggestions();
         _cellEdit = new PosLinesCell(new PosBill(_orderLines, _ticket).Lines[index], field);
         RefreshTicket();
         _cellEdit?.Box.SelectAll();
@@ -158,8 +159,7 @@ public partial class PosWindow
     /// </summary>
     private bool AcceptsReading(bool fromKeys)
     {
-        var choosing = _articleChoices is not null && ListOverlay.IsVisible;
-        if (choosing == false && _cellEdit is null && IsLinesEntryFocused == false)
+        if (_cellEdit is null && IsLinesEntryFocused == false)
         {
             return true;
         }
@@ -168,11 +168,6 @@ public partial class PosWindow
         if (fromKeys && _readerBurst.IsReader == false)
         {
             return false;
-        }
-
-        if (choosing)
-        {
-            ListOverlay.IsVisible = false;
         }
 
         if (_cellEdit is null)

@@ -2966,7 +2966,7 @@ public partial class PosWindow : UserControl, IOfficeSurface
             return;
         }
 
-        if (HandleArticleChoiceKey(e) || HandleCustomerChoiceKey(e))
+        if (HandleCustomerChoiceKey(e))
         {
             return;
         }

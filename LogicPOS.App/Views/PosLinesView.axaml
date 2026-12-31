@@ -133,6 +133,27 @@
             <Setter Property="MinHeight" Value="30" />
             <Setter Property="Padding" Value="8,4" />
         </Style>
+        <Style Selector="Border.pos_lines_suggest">
+            <Setter Property="MaxHeight" Value="260" />
+        </Style>
+        <Style Selector="Border.pos_lines_suggest Button.bo_suggest_row">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+        <Style Selector="Border.pos_lines_suggest Button.bo_suggest_row.selected">
+            <Setter Property="Background" Value="#EAF3CC" />
+            <Setter Property="BorderBrush" Value="#9BBE1D" />
+        </Style>
+        <Style Selector="Border.pos_desk_entry Border.pos_lines_suggest">
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Margin" Value="0,2,0,2" />
+            <Setter Property="Padding" Value="2" />
+        </Style>
+        <Style Selector="Border.pos_desk_entry Button.bo_suggest_row">
+            <Setter Property="CornerRadius" Value="2" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="6,2" />
+        </Style>
         <Style Selector="TextBlock.pos_desk_field_label">
             <Setter Property="Foreground" Value="#4A4A4A" />
             <Setter Property="FontSize" Value="12" />
@@ -205,9 +226,16 @@
                 </Grid>
             </Border>
             <Border x:Name="EntryBar" Classes="pos_lines_entry" DockPanel.Dock="Top">
-                <Panel x:Name="EntryHost">
-                    <TextBox x:Name="EntryBox" Classes="pos_lines_entry_box" />
-                </Panel>
+                <StackPanel x:Name="EntryStack">
+                    <Panel x:Name="EntryHost">
+                        <TextBox x:Name="EntryBox" Classes="pos_lines_entry_box" />
+                    </Panel>
+                    <Border x:Name="Suggestions" Classes="bo_new_doc_suggest pos_lines_suggest" IsVisible="False">
+                        <ScrollViewer>
+                            <StackPanel x:Name="SuggestionRows" />
+                        </ScrollViewer>
+                    </Border>
+                </StackPanel>
             </Border>
             <Border Classes="pos_ticket_header_row" DockPanel.Dock="Top">
                 <Grid x:Name="HeaderGrid" />

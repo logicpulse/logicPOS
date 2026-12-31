@@ -19,8 +19,11 @@ public partial class PosWindow
     private const int LinesPadButtonMinWidth = 90;
     private const int LinesGap = 12;
 
-    private IReadOnlyList<PosArticle>? _articleChoices;
-    private int _articleChoiceIndex;
+    private const int SuggestionLimit = 50;
+    // Longer than the gap between two keys of a reader, so a reading never flashes the list
+    private readonly DispatcherTimer _suggestTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private IReadOnlyList<PosArticle> _suggestions = [];
+    private int _suggestionIndex = -1;
     private readonly ReaderBurst _readerBurst = new();
     private FrontOfficeScreen _screen = FrontOfficeScreen.Tiles;
     private PosLinesView? _linesView;
@@ -81,6 +84,9 @@ public partial class PosWindow
             _linesView.CustomerPressed += () => ConfirmCellThenRun(ShowCustomerChoices);
             AddHandler(PointerPressedEvent, OnPressOutsideCell, RoutingStrategies.Tunnel);
             AddHandler(PointerReleasedEvent, OnReleaseOutsideCell, RoutingStrategies.Bubble, handledEventsToo: true);
+            _linesView.SuggestionPressed += article => ConfirmCellThenRun(() => ChooseSuggestion(article));
+            _linesView.Entry.TextChanged += (_, _) => RefreshSuggestionsLater();
+            _suggestTimer.Tick += (_, _) => SuggestArticles();
             WatchDialogsForLinesEntry();
         }
     }
@@ -247,7 +253,6 @@ public partial class PosWindow
                 {
                     if (ReferenceEquals(dialog, ListOverlay))
                     {
-                        _articleChoices = null;
                         _customerChoices = null;
                     }
 
@@ -277,7 +282,18 @@ public partial class PosWindow
                 return;
             }
 
+            if (_suggestions.Count > 0 && _suggestionIndex >= 0)
+            {
+                ChooseSuggestion(_suggestions[_suggestionIndex]);
+                return;
+            }
+
             var text = _linesView?.Entry.Text?.Trim();
+            if (OffersSuggestions(text))
+            {
+                return;
+            }
+
             ClearLinesEntry();
             if (string.IsNullOrEmpty(text) == false)
             {
@@ -301,6 +317,17 @@ public partial class PosWindow
             _scanner.Reset();
             _readerBurst.Reset();
         }
+        else if (e.Key == Key.Escape && _suggestions.Count > 0)
+        {
+            e.Handled = true;
+            HideSuggestions();
+        }
+        else if (e.Key is Key.Up or Key.Down && _suggestions.Count > 0)
+        {
+            e.Handled = true;
+            _suggestionIndex = Math.Clamp(_suggestionIndex + (e.Key == Key.Down ? 1 : -1), 0, _suggestions.Count - 1);
+            _linesView?.SelectSuggestion(_suggestionIndex);
+        }
         else if (e.Key is Key.Up or Key.Down)
         {
             e.Handled = true;
@@ -309,75 +336,106 @@ public partial class PosWindow
     }
 
     /// <summary>
-    /// Text typed in the entry line: an exact code or barcode first, then the name.
-    /// A reading never comes here, so a code that is not found never opens a list.
+    /// Text typed in the entry line: an exact code or barcode first, then the only name that has it.
+    /// A reading never comes here.
     /// </summary>
     private void SubmitLinesEntry(string text)
     {
-        if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
+        if (CanSellLines() == false)
         {
-            ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
             return;
         }
 
         var result = PosArticleSearch.Find(_catalog, text);
-        switch (result.Kind)
+        if (result.Kind == PosArticleSearchKind.Single)
         {
-            case PosArticleSearchKind.Single:
-                AddArticle(result.Articles[0]);
-                break;
-            case PosArticleSearchKind.Many:
-                ShowArticleChoices(result.Articles);
-                break;
-            default:
-                ShowQuestion(TicketPrompt.Notice, "Aviso", "Artigo não encontrado", question: false, confirmText: "Ok", showCancel: false);
-                break;
+            AddArticle(result.Articles[0]);
+            return;
         }
+
+        ShowQuestion(TicketPrompt.Notice, "Aviso", "Artigo não encontrado", question: false, confirmText: "Ok", showCancel: false);
     }
 
-    private void ShowArticleChoices(IReadOnlyList<PosArticle> articles)
+    private bool CanSellLines()
     {
-        RestoreListChrome();
-        ListTitle.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_ARTICLES, "Artigos");
-        ListTitleIcon.IsVisible = false;
-        ListDismissText.Text = "Fechar";
-        _articleChoices = articles;
-        _articleChoiceIndex = 0;
-        RenderArticleChoices();
-        ListOverlay.IsVisible = true;
-        FitHostedOverlays();
+        if (ClosedDayCommandGate.Allows(ClosedDayCommand.NewSale, _dayOpen) == false || _terminalOpen == false)
+        {
+            ShowQuestion(TicketPrompt.Notice, "Sessão", "Abra o dia e a sessão antes de registar artigos.", question: false, confirmText: "Ok", showCancel: false);
+            return false;
+        }
+
+        return true;
     }
 
-    private void RenderArticleChoices()
+    /// <summary>Offers the articles below the entry line, as the new document does while the operator types.</summary>
+    private void RefreshSuggestionsLater()
     {
-        ListHost.Children.Clear();
-        if (_articleChoices is null)
+        _suggestTimer.Stop();
+        if (string.IsNullOrWhiteSpace(_linesView?.Entry.Text))
+        {
+            HideSuggestions();
+            return;
+        }
+
+        // The mark was made on the previous text
+        _suggestionIndex = -1;
+        _linesView.SelectSuggestion(_suggestionIndex);
+
+        _suggestTimer.Start();
+    }
+
+    private void SuggestArticles()
+    {
+        _suggestTimer.Stop();
+        if (_readerBurst.IsReader)
         {
             return;
         }
 
-        for (var index = 0; index < _articleChoices.Count; index++)
-        {
-            var article = _articleChoices[index];
-            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*,90") };
-            row.Children.Add(new TextBlock { Text = article.Code, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis });
-            var designation = new TextBlock { Text = article.Designation, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
-            Grid.SetColumn(designation, 1);
-            row.Children.Add(designation);
-            var price = new TextBlock
-            {
-                Text = article.RequiresPriceEntry ? "-" : article.CatalogPrice.ToString("0.00"),
-                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-            };
-            Grid.SetColumn(price, 2);
-            row.Children.Add(price);
+        _suggestions = PosArticleSearch.Suggest(_catalog, _linesView?.Entry.Text, SuggestionLimit);
+        _suggestionIndex = -1;
+        _linesView?.ShowSuggestions(_suggestions, _suggestionIndex);
+    }
 
-            var button = CreateChoiceRow(row, index == _articleChoiceIndex);
-            var chosen = article;
-            button.Click += (_, _) => ChooseArticle(chosen);
-            ListHost.Children.Add(button);
+    /// <summary>
+    /// Enter with a text that is not one article only: the first article offered is marked and a second Enter
+    /// adds it, so part of a code never adds an article by itself.
+    /// </summary>
+    private bool OffersSuggestions(string? text)
+    {
+        if (PosArticleSearch.Find(_catalog, text).Kind == PosArticleSearchKind.Single)
+        {
+            return false;
         }
+
+        _scanner.Reset();
+        _readerBurst.Reset();
+        SuggestArticles();
+        if (_suggestions.Count == 0)
+        {
+            return false;
+        }
+
+        _suggestionIndex = 0;
+        _linesView?.SelectSuggestion(_suggestionIndex);
+        return true;
+    }
+
+    private void ChooseSuggestion(PosArticle article)
+    {
+        ClearLinesEntry();
+        if (CanSellLines())
+        {
+            AddArticle(article);
+        }
+    }
+
+    private void HideSuggestions()
+    {
+        _suggestTimer.Stop();
+        _suggestions = [];
+        _suggestionIndex = -1;
+        _linesView?.ShowSuggestions(_suggestions, _suggestionIndex);
     }
 
     private static Button CreateChoiceRow(Grid row, bool selected)
@@ -394,55 +452,11 @@ public partial class PosWindow
         return button;
     }
 
-    private void ChooseArticle(PosArticle article)
-    {
-        _articleChoices = null;
-        ListOverlay.IsVisible = false;
-        AddArticle(article);
-    }
-
-    /// <summary>Arrows, Enter and Escape while the result list is open.</summary>
-    private bool HandleArticleChoiceKey(KeyEventArgs e)
-    {
-        if (_articleChoices is not { Count: > 0 } choices || ListOverlay.IsVisible == false)
-        {
-            return false;
-        }
-
-        switch (e.Key)
-        {
-            case Key.Down or Key.Up:
-                _articleChoiceIndex = Math.Clamp(_articleChoiceIndex + (e.Key == Key.Down ? 1 : -1), 0, choices.Count - 1);
-                RenderArticleChoices();
-                (ListHost.Children[_articleChoiceIndex] as Control)?.BringIntoView();
-                break;
-            case Key.Enter or Key.Return when _readerBurst.IsReader && _scanner.TryHandleKey(e.Key, e.KeyModifiers, out _):
-                // A reading made with the list open is not a choice: AcceptsReading closed the list
-                break;
-            case Key.Enter or Key.Return:
-                ChooseArticle(choices[_articleChoiceIndex]);
-                break;
-            case Key.Escape:
-                ListOverlay.IsVisible = false;
-                break;
-            default:
-                if (_scanner.TryHandleKey(e.Key, e.KeyModifiers, out var handled) == false || handled == false)
-                {
-                    return false;
-                }
-
-                _readerBurst.Press(TimeSpan.FromMilliseconds(Environment.TickCount64));
-                break;
-        }
-
-        e.Handled = true;
-        return true;
-    }
-
     private void ClearLinesEntry()
     {
         _scanner.Reset();
         _readerBurst.Reset();
         _linesView?.Entry.Clear();
+        HideSuggestions();
     }
 }

@@ -61,7 +61,64 @@ public partial class PosLinesView : UserControl
     /// <summary>Raised when the operator opens a cell that can be changed; the last value tells a touch.</summary>
     public event Action<PosBillLine, PosLineField, bool>? CellPressed;
 
+    /// <summary>Raised when the operator presses an article offered below the entry line.</summary>
+    public event Action<PosArticle>? SuggestionPressed;
+
     public TextBox Entry => EntryBox;
+
+    /// <summary>Articles offered below the entry line while the operator types. An empty list hides them.</summary>
+    public void ShowSuggestions(IReadOnlyList<PosArticle> articles, int selectedIndex)
+    {
+        SuggestionRows.Children.Clear();
+        foreach (var article in articles)
+        {
+            SuggestionRows.Children.Add(CreateSuggestion(article));
+        }
+
+        Suggestions.IsVisible = articles.Count > 0;
+        SelectSuggestion(selectedIndex);
+        if (_desk && articles.Count > 0)
+        {
+            // The list only has a height after the next layout pass
+            Dispatcher.UIThread.Post(() => DeskEntry.BringIntoView(), DispatcherPriority.Background);
+        }
+    }
+
+    public void SelectSuggestion(int index)
+    {
+        for (var position = 0; position < SuggestionRows.Children.Count; position++)
+        {
+            SuggestionRows.Children[position].Classes.Set("selected", position == index);
+        }
+
+        if (index >= 0 && index < SuggestionRows.Children.Count)
+        {
+            SuggestionRows.Children[index].BringIntoView();
+        }
+    }
+
+    private Button CreateSuggestion(PosArticle article)
+    {
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("120,*,Auto"), ColumnSpacing = 12 };
+        string[] texts = [article.Code, article.Designation, article.RequiresPriceEntry ? "-" : article.CatalogPrice.ToString("0.00", CultureInfo.CurrentCulture)];
+        for (var column = 0; column < texts.Length; column++)
+        {
+            var block = new TextBlock
+            {
+                Classes = { "bo_suggest_code" },
+                Text = texts[column],
+                TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            };
+            Grid.SetColumn(block, column);
+            row.Children.Add(block);
+        }
+
+        var button = new Button { Classes = { "bo_suggest_row" }, Content = row, Focusable = false };
+        AutomationProperties.SetName(button, $"{article.Code}, {article.Designation}");
+        button.Click += (_, _) => SuggestionPressed?.Invoke(article);
+        return button;
+    }
 
     public void SetCanChooseCustomer(bool allowed) => CustomerButton.IsEnabled = allowed;
 
@@ -157,8 +214,8 @@ public partial class PosLinesView : UserControl
         TotalBar.IsVisible = EntryBar.IsVisible = Footer.IsVisible = false;
         DeskHeader.IsVisible = DeskFooter.IsVisible = DeskEntry.IsVisible = true;
         EntryBar.Child = null;
-        EntryHost.Margin = new Avalonia.Thickness(32, 0, 0, 0);
-        DeskEntry.Child = EntryHost;
+        EntryStack.Margin = new Avalonia.Thickness(32, 0, 0, 0);
+        DeskEntry.Child = EntryStack;
         HeaderGrid.Margin = new Avalonia.Thickness(36, 0, 0, 0);
         DeskCustomerLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_CUSTOMER, "Cliente");
         DeskFiscalNumberLabel.Text = PreferenceLabels.Text(ResourceNames.GLOBAL_FISCAL_NUMBER, "NIF");

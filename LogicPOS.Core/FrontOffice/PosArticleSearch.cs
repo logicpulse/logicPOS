@@ -47,6 +47,36 @@ public static class PosArticleSearch
             found);
     }
 
+    /// <summary>What to offer while the text is being typed: part of a code, a barcode or a name, the closest first.</summary>
+    public static IReadOnlyList<PosArticle> Suggest(PosCatalog catalog, string? text, int limit)
+    {
+        var words = Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0)
+        {
+            return [];
+        }
+
+        var phrase = string.Join(' ', words);
+        return catalog.Articles
+            .Select(article => (
+                Article: article,
+                Code: Normalize(article.Code),
+                Barcode: Normalize(article.Barcode),
+                Name: Normalize(article.Designation),
+                Alias: Normalize(article.Text)))
+            .Where(item => item.Barcode.StartsWith(phrase, StringComparison.Ordinal)
+                || words.All(word => item.Code.Contains(word, StringComparison.Ordinal)
+                    || item.Name.Contains(word, StringComparison.Ordinal)
+                    || item.Alias.Contains(word, StringComparison.Ordinal)))
+            .OrderBy(item => item.Code == phrase || item.Barcode == phrase ? 0
+                : item.Code.StartsWith(phrase, StringComparison.Ordinal) ? 1
+                : item.Name.StartsWith(phrase, StringComparison.Ordinal) || item.Alias.StartsWith(phrase, StringComparison.Ordinal) ? 2
+                : 3)
+            .Take(limit)
+            .Select(item => item.Article)
+            .ToList();
+    }
+
     /// <summary>Lower case, without accents, single spaces.</summary>
     private static string Normalize(string? text)
     {

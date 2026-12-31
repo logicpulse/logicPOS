@@ -229,7 +229,7 @@ public partial class PosWindow
         => Dispatcher.UIThread.Post(
             () =>
             {
-                if (dialog.IsVisible && IsLinesEntryFocused && _articleChoices is null && _customerChoices is null)
+                if (dialog.IsVisible && IsLinesEntryFocused && _customerChoices is null)
                 {
                     dialog.Focusable = true;
                     dialog.Focus();
